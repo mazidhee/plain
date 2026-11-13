@@ -464,6 +464,19 @@ enum SelfTest {
         ci.windows.append(.init(kind: .study, start: "15:00", end: "17:00"))
         check(Planner.windowProblems(ci.windows).contains(0) && Planner.windowProblems(ci.windows).contains(4), "overlapping blocks are flagged")
 
+        // Wren decides: no times given, the local fallback still makes a humane day.
+        var free = CheckInAnswers()
+        free.wrenDecides = true
+        let decided = LocalScheduler(settings: PlannerSettings(), routines: [])
+            .plan(day: day, answers: free, events: events.map(planner.fixedBlock), todos: [PlannerTodo(id: "w1", title: "Ship the report", area: "Work"), PlannerTodo(id: "s1", title: "Raft lesson", tags: ["tide"])], studyAvg: 45)
+        let dp = decided.blocks.filter { !$0.isFixed }
+        check(dp.contains { $0.kind == .work } && dp.contains { $0.kind == .study }, "Wren decides: work and study placed", "\(dp.map(\.title))")
+        check(dp.contains { $0.title == "Free time" } && dp.contains { $0.kind == .rest }, "Wren decides: free time and breaks kept")
+        var ci2 = CheckIn(target: day, phase: .asking, questions: [])
+        ci2.windows = [.init(kind: .work, start: "09:00", end: "10:00")]
+        ci2.wrenDecides = true
+        check(planner.answers(ci2).windows.isEmpty && planner.answers(ci2).wrenDecides, "Let Wren decide overrides set blocks")
+
         // The local scheduler: windows filled with matching to-dos, nothing on top of fixed events.
         let todos = [PlannerTodo(id: "w1", title: "Ship the report", area: "Work"), PlannerTodo(id: "w2", title: "Reply to Ada", area: "Work"),
                      PlannerTodo(id: "s1", title: "Raft lesson", tags: ["tide"])]

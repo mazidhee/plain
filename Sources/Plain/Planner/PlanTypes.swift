@@ -144,6 +144,8 @@ struct CheckInAnswers: Codable, Equatable {
     /// Protected windows for one kind of work: "work 08:00–12:00".
     struct Window: Codable, Equatable, Hashable { var kind: BlockKind; var start: String; var end: String }
     var windows: [Window] = []
+    /// The user didn't set times: Wren decides how much work and study the day needs, and when.
+    var wrenDecides = false
     /// Class events (by id) the user is skipping.
     var skippedClasses: [String] = []
     var energy: Energy = .normal

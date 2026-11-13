@@ -83,6 +83,8 @@ struct CheckIn: Equatable {
     var picks: [Question.Key: [String]] = [:]
     /// Work and study blocks, as many as the user wants, with their own times.
     var windows: [CheckInAnswers.Window] = []
+    /// "Not sure": Wren picks the times.
+    var wrenDecides = false
     var note = ""
     var progress: [String] = []
     var draft: DayPlan?
@@ -400,6 +402,33 @@ final class Planner: ObservableObject {
         checkIn = c
     }
 
+    /// Skips the questions: Wren triages the day from the calendar, to-dos, memory and routines.
+    func planForMe(_ date: Date? = nil) {
+        let target = Calendar.current.startOfDay(for: date ?? Day.tomorrow())
+        Task {
+            await MainActor.run { self.working = "Looking at the day" }
+            let evs = await events(on: target)
+            let tasks = await loadTodos() ?? todos
+            await MainActor.run {
+                self.todos = tasks
+                self.targetEvents = evs
+                self.working = nil
+                var c = CheckIn(target: target, phase: .drafting, questions: self.questions(for: target, events: evs, todos: tasks))
+                for q in c.questions { c.picks[q.key] = self.defaultPicks(q) }
+                c.picks[.priorities] = []
+                c.wrenDecides = true
+                self.checkIn = c
+            }
+            await self.draft()
+        }
+    }
+
+    func setWrenDecides(_ on: Bool) {
+        guard var c = checkIn else { return }
+        c.wrenDecides = on
+        checkIn = c
+    }
+
     func nextQuestion() {
         guard var c = checkIn else { return }
         if c.phase == .review { c.phase = .asking; checkIn = c; return }
@@ -426,8 +455,12 @@ final class Planner: ObservableObject {
         a.energy = CheckInAnswers.Energy(rawValue: c.picks[.energy]?.first ?? "normal") ?? .normal
         a.priorities = c.picks[.priorities] ?? []
         a.note = c.note
-        let bad = Self.windowProblems(c.windows)
-        a.windows = c.windows.enumerated().filter { !bad.contains($0.offset) }.map(\.element).sorted { $0.start < $1.start }
+        if c.wrenDecides {
+            a.wrenDecides = true
+        } else {
+            let bad = Self.windowProblems(c.windows)
+            a.windows = c.windows.enumerated().filter { !bad.contains($0.offset) }.map(\.element).sorted { $0.start < $1.start }
+        }
         return a
     }
 
@@ -485,6 +518,8 @@ final class Planner: ObservableObject {
     a time so their work, classes, study, rest and personal life fit together without overload.
     Rules:
     - Never overlap a fixed calendar event unless its id is in the skip list. Never move fixed events.
+    - Every day needs rest: a break after each focus stretch, real meals, and some free time. Keep evenings \
+      humane: at least an hour of unplanned or social time, and nothing demanding in the last hour of the day.
     - Protected windows are for that kind of work only. Fill a work window with one "work" block per stretch \
       of focus, each holding the to-dos that fit (items, in the order to do them), with short breaks between.
     - Use the user's focus length, then a break. Put lunch near the lunch time. Leave some slack; never fill \
@@ -536,9 +571,16 @@ final class Planner: ObservableObject {
 
     func draftWithClaude(target: Date, answers a: CheckInAnswers, events: [CalendarEvent], studyAvg: Int?, review: DayReview?) async throws -> DayPlan {
         var prompt = context(target: target, events: events, studyAvg: studyAvg)
-        prompt += "\n\nTonight's answers:"
+        if Calendar.current.isDateInToday(target) {
+            prompt += "\n\nIt is already \(Day.hhmm(Date())) today. Plan only from now on; nothing may start before \(Day.hhmm(Date().addingTimeInterval(600)))."
+        }
+        prompt += "\n\nThe user's answers:"
         prompt += "\n- Skipping these class ids: \(a.skippedClasses.isEmpty ? "none" : a.skippedClasses.joined(separator: ", "))"
-        prompt += "\n- Protected windows: \(a.windows.isEmpty ? "none" : a.windows.map { "\($0.kind.rawValue) \($0.start)–\($0.end)" }.joined(separator: "; "))"
+        if a.wrenDecides {
+            prompt += "\n- The user hasn't decided when to work or study. Triage the day for them: decide how much work and study it needs from deadlines, priorities and what's overdue; put deep work in their best hours (see memory, otherwise late morning); place study where it fits (Tide's usual length); batch small admin into one short block; protect breaks, meals, routines and free or social time. Group related to-dos into work or study blocks with items. Say briefly in reasoning why the day is shaped this way."
+        } else {
+            prompt += "\n- Protected windows: \(a.windows.isEmpty ? "none" : a.windows.map { "\($0.kind.rawValue) \($0.start)–\($0.end)" }.joined(separator: "; "))"
+        }
         prompt += "\n- Energy: \(a.energy.rawValue)"
         let titles = a.priorities.compactMap { id in todos.first { $0.id == id }?.title }
         prompt += "\n- Priorities in order: \(titles.isEmpty ? "none" : titles.joined(separator: "; "))"
@@ -558,11 +600,14 @@ final class Planner: ObservableObject {
         var fixed = events.filter { !$0.madeByPlain }.map(fixedBlock)
         for i in fixed.indices where skip.contains(fixed[i].eventID ?? "") { fixed[i].state = .removed; fixed[i].busy = false }
         let hard = fixed.filter { $0.state != .removed && $0.busy }
-        let lo = Day.at(target, settings.dayStart) ?? Day.at(target, 7), hi = Day.at(target, settings.dayEnd) ?? Day.at(target, 22)
+        var lo = Day.at(target, settings.dayStart) ?? Day.at(target, 7)
+        let hi = Day.at(target, settings.dayEnd) ?? Day.at(target, 22)
+        if Calendar.current.isDateInToday(target) { lo = max(lo, Date()) }
         var placed: [PlanBlock] = []
         for b in ans.blocks {
             guard let s = Day.at(target, b.start), let e = Day.at(target, b.end), e > s else { continue }
-            let start = max(s, lo.addingTimeInterval(-3600 * 2)), end = min(e, hi.addingTimeInterval(3600))
+            let earliest = Calendar.current.isDateInToday(target) ? lo : lo.addingTimeInterval(-3600 * 2)
+            let start = max(s, earliest), end = min(e, hi.addingTimeInterval(3600))
             guard end > start, !hard.contains(where: { $0.start < end && start < $0.end }) else { continue }
             guard !placed.contains(where: { $0.start < end && start < $0.end }) else { continue }
             let kind = BlockKind(rawValue: b.kind) ?? .focus
@@ -1066,7 +1111,11 @@ struct LocalScheduler {
         var out: [PlanBlock] = []
         let focus = a.energy == .low ? 30 : a.energy == .plenty ? max(settings.focusMinutes, 75) : settings.focusMinutes
         let brk = settings.breakMinutes
-        let lo = Day.at(day, settings.dayStart) ?? Day.at(day, 7, 30)
+        var lo = Day.at(day, settings.dayStart) ?? Day.at(day, 7, 30)
+        if Calendar.current.isDateInToday(day) {
+            let now = Date().addingTimeInterval(600)
+            lo = max(lo, Calendar.current.date(bySetting: .second, value: 0, of: now) ?? now)
+        }
         let hi = (Day.at(day, settings.dayEnd) ?? Day.at(day, 22)).addingTimeInterval(a.energy == .low ? -3600 : 0)
 
         func free(_ s: Date, _ e: Date) -> Bool { !taken.contains { $0.0 < e && s < $0.1 } }
@@ -1091,7 +1140,14 @@ struct LocalScheduler {
             take(PlanBlock(kind: .rest, title: "Lunch", start: s, end: s.addingTimeInterval(45 * 60), busy: false))
         }
 
-        for w in a.windows {
+        // Wren decides: a morning work stretch if there's work, study in the evening if there's study,
+        // and an hour kept free after dinner.
+        var windows = a.windows
+        if a.wrenDecides {
+            if todos.contains(where: { !$0.isStudy }) { windows.append(.init(kind: .work, start: Day.hhmm(lo.addingTimeInterval(3600)), end: "12:15")) }
+            if todos.contains(where: \.isStudy) || (studyAvg ?? 0) > 0 { windows.append(.init(kind: .study, start: "19:00", end: "20:15")) }
+        }
+        for w in windows {
             guard let ws = Day.at(day, w.start), let we = Day.at(day, w.end) else { continue }
             var t = ws
             let pool = queue.filter { w.kind == .study ? $0.isStudy : !$0.isStudy }
@@ -1121,7 +1177,7 @@ struct LocalScheduler {
 
         // Priorities not yet placed get the first free focus slots.
         var cursor = lo
-        for todo in queue.prefix(a.windows.isEmpty ? 5 : 2) where a.priorities.contains(todo.id) || a.windows.isEmpty {
+        for todo in queue.prefix(windows.isEmpty ? 5 : 2) where a.priorities.contains(todo.id) || windows.isEmpty {
             let m = min(focus, todo.guessMinutes)
             guard let s = slot(m, from: cursor, to: hi) else { break }
             take(PlanBlock(kind: m <= 20 ? .todo : .focus, title: todo.title, start: s, end: s.addingTimeInterval(Double(m * 60)),
@@ -1132,7 +1188,7 @@ struct LocalScheduler {
         }
 
         // Study in the evening when there's no study window.
-        if !a.windows.contains(where: { $0.kind == .study }), let m = studyAvg, m > 0,
+        if !windows.contains(where: { $0.kind == .study }), let m = studyAvg, m > 0,
            let s = slot(min(m, 60), from: Day.at(day, 19), to: hi) {
             take(PlanBlock(kind: .study, title: "Study in Tide", start: s, end: s.addingTimeInterval(Double(min(m, 60) * 60)), note: "Tide", busy: true))
         }
@@ -1149,6 +1205,10 @@ struct LocalScheduler {
             if let s = slot(r.minutes, from: from, to: to) {
                 take(PlanBlock(kind: .personal, title: r.title, start: s, end: s.addingTimeInterval(Double(r.minutes * 60)), note: "Routine", busy: false))
             }
+        }
+
+        if a.wrenDecides, let s = slot(60, from: Day.at(day, 20, 15), to: hi) {
+            take(PlanBlock(kind: .personal, title: "Free time", start: s, end: s.addingTimeInterval(3600), note: "Nothing planned", busy: false))
         }
 
         plan.blocks = (fixedBlocks + out).sorted { $0.start < $1.start }

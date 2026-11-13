@@ -304,6 +304,8 @@ struct DayPage: View {
                 if !Calendar.current.isDateInToday(planner.day) {
                     PButton("Today", .quiet) { planner.show(Date()) }
                 }
+                PButton("Plan it for me", .quiet) { planner.planForMe(planner.day) }
+                    .help("Wren picks the times from your calendar and to-dos, with breaks and free time. You approve it first.")
                 if isFuture && !planner.plan.isApproved {
                     PButton("Plan \(weekday)", .primary) { planner.beginCheckIn(for: planner.day) }
                 } else {
@@ -383,10 +385,13 @@ struct EmptyDay: View {
         VStack(spacing: 14) {
             WrenAvatar(size: 44)
             Text(future ? "Nothing planned yet" : "A clear day").font(.system(size: 17, weight: .semibold)).foregroundStyle(P.cream)
-            Text(future ? "Answer a few questions and Wren drafts the day around your calendar, Things and Tide."
-                        : "Connect a calendar to see your events here, or ask Wren to plan the rest of today.")
+            Text(future ? "Wren can work out the day from your calendar, to-dos and routines, with breaks and free time. Or answer a few questions to steer it."
+                        : "Wren can plan the rest of today around what's left, with breaks and free time.")
                 .font(.system(size: 13)).foregroundStyle(P.dust).multilineTextAlignment(.center).frame(maxWidth: 340)
-            PButton(future ? "Plan this day" : "Plan the rest of today", .primary) { planner.beginCheckIn(for: planner.day) }
+            HStack(spacing: 8) {
+                PButton("Plan it for me", .primary) { planner.planForMe(planner.day) }
+                PButton("Answer a few questions first") { planner.beginCheckIn(for: planner.day) }
+            }
         }
     }
 }

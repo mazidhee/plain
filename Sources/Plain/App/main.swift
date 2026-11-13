@@ -32,6 +32,7 @@ if args.contains("--selftest") {
         a.windows = [.init(kind: .work, start: "09:00", end: "12:00"), .init(kind: .study, start: "19:00", end: "20:30")]
         a.priorities = Array(planner.rankTodos(todos, on: target).prefix(2).map(\.id))
         a.note = "Friend coming over around 5pm for an hour. I want to read a novel in the evening."
+        if args.contains("--decide") { a = CheckInAnswers(); a.wrenDecides = true }
         let t0 = Date()
         do {
             let p = try await planner.draftWithClaude(target: target, answers: a, events: [], studyAvg: 45, review: nil)

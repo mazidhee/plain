@@ -173,12 +173,13 @@ struct QuestionStep: View {
                     }
                     HStack {
                         if checkIn.step > 0 { PButton("Back", .quiet) { planner.previousQuestion() } }
+                        else { PButton("Skip the questions, just plan it", .quiet) { planner.checkIn = nil; planner.planForMe(checkIn.target) } }
                         Spacer()
                         Text(hint(q, picks)).font(.system(size: 12)).foregroundStyle(P.dim)
                         Spacer()
                         PButton(checkIn.step == checkIn.questions.count - 1 ? "Draft the day" : "Next", .primary) { finish() }
                             .keyboardShortcut(.defaultAction)
-                            .disabled(q.key == .blocks && !Planner.windowProblems(checkIn.windows).isEmpty)
+                            .disabled(q.key == .blocks && !checkIn.wrenDecides && !Planner.windowProblems(checkIn.windows).isEmpty)
                     }
                     .padding(.top, 22)
                 }
@@ -199,6 +200,7 @@ struct QuestionStep: View {
     private func hint(_ q: CheckIn.Question, _ picks: [String]) -> String {
         if q.key == .note { return "Optional" }
         if q.key == .blocks {
+            if checkIn.wrenDecides { return "Wren will pick the times" }
             let w = checkIn.windows
             if !Planner.windowProblems(w).isEmpty { return "Fix the highlighted block first" }
             let work = w.filter { $0.kind == .work }.count, study = w.filter { $0.kind == .study }.count
@@ -218,13 +220,34 @@ struct BlocksEditor: View {
     var body: some View {
         let bad = Planner.windowProblems(checkIn.windows)
         VStack(alignment: .leading, spacing: 8) {
-            rows(bad).frame(height: checkIn.windows.count > 4 ? 4 * 60 : nil)
-            HStack(spacing: 8) {
-                PButton("Add a work block") { planner.addWindow(.work) }
-                PButton("Add a study block") { planner.addWindow(.study) }
-                Spacer()
+            Button { planner.setWrenDecides(!checkIn.wrenDecides) } label: {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Not sure? Let Wren decide").font(.system(size: 13.5, weight: .semibold)).foregroundStyle(P.cream)
+                        Text("Wren looks at your calendar and to-dos and picks the best times, with breaks and free time")
+                            .font(.system(size: 12.5)).foregroundStyle(P.dust)
+                    }
+                    Spacer()
+                    RoundedRectangle(cornerRadius: 5).fill(checkIn.wrenDecides ? P.lamp : .clear)
+                        .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(checkIn.wrenDecides ? P.lamp : P.rule2, lineWidth: 1.5))
+                        .overlay(Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(P.lampInk).opacity(checkIn.wrenDecides ? 1 : 0))
+                        .frame(width: 16, height: 16)
+                }
+                .padding(.horizontal, 14).padding(.vertical, 12)
+                .background(RoundedRectangle(cornerRadius: 10).fill(checkIn.wrenDecides ? P.lamp.opacity(0.08) : P.ink2))
+                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(checkIn.wrenDecides ? P.lamp : P.rule2))
+                .contentShape(Rectangle())
             }
-            .padding(.top, 4)
+            .buttonStyle(.plain)
+            if !checkIn.wrenDecides {
+                rows(bad).frame(height: checkIn.windows.count > 4 ? 4 * 60 : nil)
+                HStack(spacing: 8) {
+                    PButton("Add a work block") { planner.addWindow(.work) }
+                    PButton("Add a study block") { planner.addWindow(.study) }
+                    Spacer()
+                }
+                .padding(.top, 4)
+            }
         }
     }
 
@@ -331,7 +354,7 @@ struct DraftingStep: View {
         HStack(alignment: .top, spacing: 14) {
             WrenAvatar(size: 36)
             VStack(alignment: .leading, spacing: 4) {
-                Text("Drafting the day").font(.system(size: 20, weight: .semibold)).foregroundStyle(P.cream)
+                Text(checkIn.wrenDecides ? "Working out your day" : "Drafting the day").font(.system(size: 20, weight: .semibold)).foregroundStyle(P.cream)
                 Text("Nothing changes on your calendar until you approve it.").foregroundStyle(P.dust)
                 StepList(steps: checkIn.progress, pending: "Thinking it through with Claude").padding(.top, 14)
             }
