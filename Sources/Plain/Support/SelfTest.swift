@@ -404,6 +404,14 @@ enum SelfTest {
         check(ClaudeCLI.extractJSON("no json here") == nil, "no JSON, no data")
         check(!ClaudeCLI.childEnvironment().keys.contains("ANTHROPIC_API_KEY"), "API key stripped for Claude Code")
 
+        // iMessage text kept only in attributedBody.
+        var body = Data("streamtyped\u{81}\u{e8}\u{03}\u{84}\u{01}@\u{84}\u{84}\u{84}\u{12}NSAttributedString\u{00}\u{84}\u{84}\u{08}NSObject\u{00}\u{85}\u{92}\u{84}\u{84}\u{84}\u{08}NSString\u{01}\u{94}\u{84}\u{01}".utf8)
+        body.append(contentsOf: [0x2B, 11]); body.append(Data("hello wren!".utf8)); body.append(contentsOf: [0x86, 0x84])
+        check(IMessageBridge.text(fromAttributedBody: body) == "hello wren!", "iMessage text read from attributedBody")
+        var long = Data("NSString\u{01}".utf8); let words = String(repeating: "a", count: 300)
+        long.append(contentsOf: [0x2B, 0x81, 0x2C, 0x01]); long.append(Data(words.utf8))
+        check(IMessageBridge.text(fromAttributedBody: long) == words, "long iMessage text read")
+
         // Times.
         check(Day.at(day, "09:30").map(Day.hhmm) == "09:30", "hh:mm round trip")
         check(Day.duration(50) == "50m" && Day.duration(90) == "1h 30m" && Day.duration(120) == "2h", "durations")

@@ -192,7 +192,13 @@ struct MessageView: View {
                     .textSelection(.enabled)
                     .padding(.horizontal, 12).padding(.vertical, 9)
                     .background(UnevenRoundedRectangle(topLeadingRadius: 12, bottomLeadingRadius: 12, bottomTrailingRadius: 4, topTrailingRadius: 12).fill(P.ink3))
+                    .overlay(alignment: .bottomTrailing) {
+                        if let via = message.via {
+                            Text("from \(via)").font(.system(size: 10.5)).foregroundStyle(P.dim).offset(y: 16)
+                        }
+                    }
             }
+            .padding(.bottom, message.via == nil ? 0 : 12)
         } else {
             HStack(alignment: .top, spacing: 10) {
                 WrenAvatar(size: 24)

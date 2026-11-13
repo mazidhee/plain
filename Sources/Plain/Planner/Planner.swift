@@ -117,6 +117,8 @@ final class Planner: ObservableObject {
     let google = GoogleCalendar()
     let things = ThingsClient()
     weak var app: AppModel?
+    /// Texting Wren from the phone.
+    private(set) lazy var imessage = IMessageBridge(planner: self)
 
     @Published var day = Calendar.current.startOfDay(for: Date())
     @Published private(set) var plan: DayPlan
@@ -139,6 +141,8 @@ final class Planner: ObservableObject {
     @Published private(set) var nudge: PlanBlock?
 
     var onOpen: ((Bool) -> Void)?      // open the planner window; true starts the check-in
+    /// Set while a message from the phone waits for Wren's answer.
+    var onRemoteReply: ((WrenMessage) -> Void)?
     var onNudge: ((PlanBlock?) -> Void)?
     private var timer: Timer?
     private var promptedFor: String?
@@ -168,6 +172,7 @@ final class Planner: ObservableObject {
         timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in self?.tick() }
         Task { await refresh() }
         Task { let p = await ClaudeCLI.status(); await MainActor.run { self.claudeProblem = p } }
+        imessage.start()
     }
 
     func tick(now: Date = Date()) {
@@ -731,6 +736,10 @@ final class Planner: ObservableObject {
         let again = last != .distantPast
         notify(id: "nudge", title: again ? "Still on \(b.title)?" : "\(b.title) starts now",
                body: (b.items?.first?.title ?? b.note ?? "Until \(Day.time.string(from: b.end))"), action: "plain://plan")
+        // Away from the Mac: the reminder goes to the phone instead (once per block).
+        if imessage.enabled, !again, AppUsage.secondsIdle() > 300 {
+            imessage.reply("\(b.title) starts now, until \(Day.time.string(from: b.end))." + (b.items?.first.map { " First up: \($0.title)." } ?? ""))
+        }
     }
 
     /// Starts a Plain session for the reminder's block (its next unfinished item, if it holds several).
@@ -867,10 +876,11 @@ final class Planner: ObservableObject {
     Answer with JSON only: {"reply","timetable","until","routine","blocks","skip","remember"} (omit what you don't use).
     """
 
-    func send(_ text: String) {
+    func send(_ text: String, via: String? = nil) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
-        messages.append(WrenMessage(role: .me, text: t))
+        if via == nil { onRemoteReply = nil }
+        messages.append(WrenMessage(role: .me, text: t, via: via))
         saveThread()
         working = "Thinking"
         Task { await reply(to: t) }
@@ -891,6 +901,8 @@ final class Planner: ObservableObject {
             await MainActor.run {
                 self.working = nil
                 self.say("I couldn't reach Claude: \(error)")
+                if let m = self.messages.last { self.onRemoteReply?(m) }
+                self.onRemoteReply = nil
             }
         }
     }
@@ -920,8 +932,41 @@ final class Planner: ObservableObject {
             pending = next
             steps.append("Drafted the change. Dashed blocks are new")
         }
-        messages.append(WrenMessage(role: .wren, text: a.reply, steps: steps, timetable: classes))
+        let m = WrenMessage(role: .wren, text: a.reply, steps: steps, timetable: classes, via: onRemoteReply != nil ? "iMessage" : nil)
+        messages.append(m)
         saveThread()
+        onRemoteReply?(m)
+        onRemoteReply = nil
+    }
+
+    // MARK: Short answers for texts
+
+    func summaryForText(of date: Date) -> String {
+        let p = store.load(Day.key(date))
+        let list = (Calendar.current.isDate(date, inSameDayAs: day) ? blocks : (p?.blocks ?? []))
+            .filter { $0.state != .removed && $0.kind != .rest }
+            .filter { !Calendar.current.isDateInToday(date) || $0.end > Date() }
+        let name = Calendar.current.isDateInToday(date) ? "Today" : DateFormatter().weekdaySymbols[Calendar.current.component(.weekday, from: date) - 1]
+        guard !list.isEmpty else { return p?.isApproved == true ? "\(name) has nothing left on it." : "\(name) isn't planned yet." }
+        return "\(name):\n" + list.prefix(12).map { "\(Day.time.string(from: $0.start)) \($0.title)" }.joined(separator: "\n")
+    }
+
+    func nextForText() -> String {
+        let now = Date()
+        let list = (store.load(Day.key(now))?.blocks ?? []).filter { $0.state != .removed && $0.kind != .rest }
+        if let cur = list.first(where: { $0.start <= now && now < $0.end }) {
+            let after = list.first { $0.start >= cur.end }
+            return "Now: \(cur.title) until \(Day.time.string(from: cur.end))." + (after.map { " Then \($0.title) at \(Day.time.string(from: $0.start))." } ?? "")
+        }
+        if let n = list.first(where: { $0.start > now }) { return "Next: \(n.title) at \(Day.time.string(from: n.start))." }
+        return "Nothing else planned today."
+    }
+
+    func pendingSummaryForText() -> String {
+        guard let p = pending else { return "" }
+        let now = Date()
+        return "The new plan:\n" + p.blocks.filter { $0.state != .removed && $0.kind != .rest && $0.end > now && !$0.isFixed }
+            .prefix(10).map { "\(Day.time.string(from: $0.start)) \($0.title)" }.joined(separator: "\n")
     }
 
     func applyPending() {

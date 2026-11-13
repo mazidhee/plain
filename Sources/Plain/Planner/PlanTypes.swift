@@ -180,6 +180,8 @@ struct WrenMessage: Codable, Identifiable, Equatable {
     /// Classes parsed from a pasted timetable, waiting for a yes.
     var timetable: [TimetableClass]?
     var timetableAdded = false
+    /// "iMessage" when it came from (or went to) the phone.
+    var via: String?
 }
 
 /// A weekly class from a pasted timetable.

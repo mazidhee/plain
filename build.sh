@@ -60,6 +60,7 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
     <dict>
         <key>NSAllowsLocalNetworking</key><true/>
     </dict>
+    <key>NSAppleEventsUsageDescription</key><string>Plain sends Wren's replies to your phone through Messages.</string>
     <key>NSHumanReadableCopyright</key><string>Copyright © 2026 mazidhee. MIT licensed.</string>
 </dict>
 </plist>

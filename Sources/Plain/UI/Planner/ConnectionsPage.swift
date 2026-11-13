@@ -41,6 +41,8 @@ struct ConnectionsPage: View {
                     }
                     if let p = planner.claudeProblem { Text(p).font(.system(size: 12.5)).foregroundStyle(P.busy).padding(.top, 8) }
 
+                    IMessageSection(bridge: planner.imessage)
+
                     section("Evening check-in", "When Wren asks about tomorrow. If you're in a session, it waits until it ends.")
                     HStack(spacing: 12) {
                         TimeField(value: $settings.checkInTime)
@@ -293,5 +295,40 @@ struct Segmented: View {
         .padding(2)
         .background(RoundedRectangle(cornerRadius: 8).fill(P.ink2))
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(P.rule2))
+    }
+}
+
+/// Texting Wren from the phone over iMessage.
+struct IMessageSection: View {
+    @ObservedObject var bridge: IMessageBridge
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Text Wren from your phone").font(.system(size: 14, weight: .semibold)).foregroundStyle(P.cream)
+                Text("Send an iMessage to yourself and Wren answers in that thread, as long as this Mac is awake. If you're away when a block starts, the reminder comes to your phone too.")
+                    .font(.system(size: 13)).foregroundStyle(P.dust).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.top, 32)
+            HStack(spacing: 12) {
+                Toggle("", isOn: $bridge.enabled).toggleStyle(.switch).labelsHidden().tint(P.lamp)
+                Text("Your iMessage address").font(.system(size: 12.5)).foregroundStyle(P.dim)
+                TextField("you@icloud.com or +234…", text: $bridge.handle).textFieldStyle(.plain)
+                    .font(.system(size: 12.5)).foregroundStyle(P.cream)
+                    .padding(.horizontal, 10).padding(.vertical, 6).frame(width: 240)
+                    .background(RoundedRectangle(cornerRadius: 7).fill(P.ink2))
+                    .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(P.rule2))
+                if bridge.enabled && bridge.problem == nil { PButton("Send a test", .quiet) { bridge.test() } }
+            }
+            if let p = bridge.problem {
+                HStack(spacing: 10) {
+                    Text(p).font(.system(size: 12.5)).foregroundStyle(P.busy).fixedSize(horizontal: false, vertical: true)
+                    PButton("Open Privacy settings") { bridge.openPrivacySettings() }
+                }
+            } else if bridge.enabled {
+                Text(bridge.lastHeard.map { "Last message \(Day.time.string(from: $0)). " } ?? "Listening. " + "Try texting yourself \"today\" or \"a friend's over at 6\".")
+                    .font(.system(size: 12)).foregroundStyle(P.dim)
+            }
+        }
     }
 }
