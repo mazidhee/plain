@@ -148,7 +148,9 @@ struct QuestionStep: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(q.title).font(.system(size: 20, weight: .semibold)).foregroundStyle(P.cream).padding(.top, 2)
                     Text(q.why).foregroundStyle(P.dust).padding(.top, 6).padding(.bottom, 18).fixedSize(horizontal: false, vertical: true)
-                    if q.key == .note {
+                    if q.key == .blocks {
+                        BlocksEditor(planner: planner, checkIn: checkIn)
+                    } else if q.key == .note {
                         ZStack(alignment: .topLeading) {
                             if note.value.isEmpty {
                                 Text("Seeing Ada at 7, gym after work, want to read for an hour…").foregroundStyle(P.dim).allowsHitTesting(false)
@@ -176,13 +178,14 @@ struct QuestionStep: View {
                         Spacer()
                         PButton(checkIn.step == checkIn.questions.count - 1 ? "Draft the day" : "Next", .primary) { finish() }
                             .keyboardShortcut(.defaultAction)
+                            .disabled(q.key == .blocks && !Planner.windowProblems(checkIn.windows).isEmpty)
                     }
                     .padding(.top, 22)
                 }
             }
         }
         .background(KeyCatcher { key in
-            guard q.key != .note, let n = Int(key), n >= 1, n <= q.choices.count else { return false }
+            guard q.key != .note, q.key != .blocks, let n = Int(key), n >= 1, n <= q.choices.count else { return false }
             planner.pick(q.choices[n - 1].id)
             return true
         })
@@ -195,8 +198,92 @@ struct QuestionStep: View {
 
     private func hint(_ q: CheckIn.Question, _ picks: [String]) -> String {
         if q.key == .note { return "Optional" }
+        if q.key == .blocks {
+            let w = checkIn.windows
+            if !Planner.windowProblems(w).isEmpty { return "Fix the highlighted block first" }
+            let work = w.filter { $0.kind == .work }.count, study = w.filter { $0.kind == .study }.count
+            if w.isEmpty { return "No fixed blocks. I'll fit things around your day" }
+            return [work > 0 ? "\(work) work block\(work == 1 ? "" : "s")" : nil, study > 0 ? "\(study) study block\(study == 1 ? "" : "s")" : nil].compactMap { $0 }.joined(separator: ", ")
+        }
         if q.multi { return q.key == .classes ? "\(picks.count) of \(q.choices.count) going" : "\(picks.count) of \(q.max) picked" }
         return "Press a number to answer"
+    }
+}
+
+/// The day's work and study blocks: as many as the user wants, each with its own times.
+struct BlocksEditor: View {
+    @ObservedObject var planner: Planner
+    var checkIn: CheckIn
+
+    var body: some View {
+        let bad = Planner.windowProblems(checkIn.windows)
+        VStack(alignment: .leading, spacing: 8) {
+            rows(bad).frame(height: checkIn.windows.count > 4 ? 4 * 60 : nil)
+            HStack(spacing: 8) {
+                PButton("Add a work block") { planner.addWindow(.work) }
+                PButton("Add a study block") { planner.addWindow(.study) }
+                Spacer()
+            }
+            .padding(.top, 4)
+        }
+    }
+
+    /// Scrolls once there are more than four, so the sheet keeps its size.
+    @ViewBuilder private func rows(_ bad: Set<Int>) -> some View {
+        if checkIn.windows.count > 4 { ScrollView { list(bad) } } else { list(bad) }
+    }
+
+    private func list(_ bad: Set<Int>) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(checkIn.windows.enumerated()), id: \.offset) { i, w in
+                HStack(spacing: 12) {
+                    KindToggle(kind: w.kind) { k in planner.updateWindow(i) { $0.kind = k } }
+                    TimeField(value: Binding(get: { w.start }, set: { v in planner.updateWindow(i) { $0.start = v } }))
+                    Text("to").font(.system(size: 13)).foregroundStyle(P.dim)
+                    TimeField(value: Binding(get: { w.end }, set: { v in planner.updateWindow(i) { $0.end = v } }))
+                    Text(length(w)).font(.system(size: 12.5).monospacedDigit()).foregroundStyle(bad.contains(i) ? P.busy : P.dim)
+                    Spacer()
+                    Button { planner.removeWindow(i) } label: {
+                        Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(P.dim)
+                            .frame(width: 26, height: 26).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).help("Remove this block")
+                }
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .background(RoundedRectangle(cornerRadius: 10).fill(P.ink2))
+                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(bad.contains(i) ? P.busy.opacity(0.8) : P.rule2))
+            }
+        }
+    }
+
+    private func length(_ w: CheckInAnswers.Window) -> String {
+        guard let s = Day.at(Date(), w.start), let e = Day.at(Date(), w.end) else { return "" }
+        if e <= s { return "Ends before it starts" }
+        return Day.duration(Int(e.timeIntervalSince(s) / 60))
+    }
+}
+
+/// Work or Study, as a two-way switch tinted by the block's colour.
+struct KindToggle: View {
+    var kind: BlockKind
+    var onChange: (BlockKind) -> Void
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach([BlockKind.work, .study], id: \.self) { k in
+                Button { onChange(k) } label: {
+                    HStack(spacing: 6) {
+                        Circle().fill(P.color(k)).frame(width: 6, height: 6)
+                        Text(k == .work ? "Work" : "Study").font(.system(size: 12.5, weight: kind == k ? .semibold : .regular))
+                    }
+                    .foregroundStyle(kind == k ? P.cream : P.dim)
+                    .padding(.horizontal, 10).padding(.vertical, 4)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(kind == k ? P.ink3 : .clear))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(2)
+        .background(RoundedRectangle(cornerRadius: 8).fill(P.ink1))
     }
 }
 

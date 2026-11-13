@@ -71,8 +71,13 @@ enum PlannerSnapshot {
         var c = CheckIn(target: day, phase: .asking, questions: qs)
         for q in qs { c.picks[q.key] = planner.defaultPicks(q) }
         c.picks[.classes] = ["ds"]
+        c.windows = [.init(kind: .work, start: "07:30", end: "08:50"), .init(kind: .work, start: "11:50", end: "13:00"),
+                     .init(kind: .work, start: "16:00", end: "18:00"), .init(kind: .study, start: "19:00", end: "20:30")]
         planner.checkIn = c
         shot("planner-question")
+        c.step = qs.firstIndex { $0.key == .blocks } ?? 1
+        planner.checkIn = c
+        shot("planner-blocks")
 
         var review = DayReview(day: "2026-11-15")
         review.plannedFocus = 250; review.actualFocus = 205; review.studyMinutes = 70

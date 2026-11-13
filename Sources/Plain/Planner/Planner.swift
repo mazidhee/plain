@@ -66,7 +66,7 @@ struct CheckIn: Equatable {
     enum Phase: Equatable { case review, asking, drafting, ready, failed(String) }
     struct Choice: Equatable, Identifiable { var id: String; var title: String; var detail: String }
     struct Question: Equatable, Identifiable {
-        enum Key: String { case classes, work, study, energy, priorities, note }
+        enum Key: String { case classes, blocks, energy, priorities, note }
         var key: Key
         var title: String
         var why: String
@@ -81,6 +81,8 @@ struct CheckIn: Equatable {
     var step = 0
     var questions: [Question]
     var picks: [Question.Key: [String]] = [:]
+    /// Work and study blocks, as many as the user wants, with their own times.
+    var windows: [CheckInAnswers.Window] = []
     var note = ""
     var progress: [String] = []
     var draft: DayPlan?
@@ -271,6 +273,7 @@ final class Planner: ObservableObject {
                 let qs = self.questions(for: target, events: evs, todos: tasks)
                 var c = CheckIn(target: target, phase: review != nil ? .review : .asking, questions: qs, review: review)
                 for q in qs { c.picks[q.key] = self.defaultPicks(q) }
+                c.windows = self.usualWindows(before: target)
                 self.checkIn = c
                 self.targetEvents = evs
             }
@@ -300,16 +303,9 @@ final class Planner: ObservableObject {
                             choices: classes.map { .init(id: $0.id, title: $0.title, detail: Day.range($0.start, $0.end) + ($0.location.map { ", \($0)" } ?? "")) },
                             multi: true, max: classes.count))
         }
-        qs.append(.init(key: .work, title: "When do you want to work?", why: "I'll hold this time for work only and sort your work to-dos into it.",
-                        choices: [.init(id: "08:00-12:00", title: "8 am to 12 pm", detail: "Four hours, breaks included"),
-                                  .init(id: "10:00-12:00", title: "10 am to 12 pm", detail: "A shorter morning block"),
-                                  .init(id: "09:00-13:00", title: "9 am to 1 pm", detail: "Lunch right after"),
-                                  .init(id: "none", title: "No fixed block", detail: "Fit work around everything else")]))
-        qs.append(.init(key: .study, title: "And study?", why: "Tide lessons, reviews and anything tagged study go here.",
-                        choices: [.init(id: "19:00-20:30", title: "7 to 8:30 pm", detail: "After dinner"),
-                                  .init(id: "06:30-07:30", title: "6:30 to 7:30 am", detail: "Before the day starts"),
-                                  .init(id: "16:00-17:30", title: "4 to 5:30 pm", detail: "Late afternoon"),
-                                  .init(id: "none", title: "Not tomorrow", detail: "Leave study out")]))
+        qs.append(.init(key: .blocks, title: "When are you working and studying?",
+                        why: "Add as many blocks as you like and set their times. I'll keep each one for that kind of work and sort your to-dos into it.",
+                        choices: []))
         qs.append(.init(key: .energy, title: "How much energy do you expect?", why: "This sets how long focus runs before a break.",
                         choices: [.init(id: "plenty", title: "Plenty", detail: "Longer blocks, fewer breaks"),
                                   .init(id: "normal", title: "About normal", detail: "\(settings.focusMinutes) minutes, then a break"),
@@ -330,19 +326,49 @@ final class Planner: ObservableObject {
         switch q.key {
         case .classes: return q.choices.map(\.id)
         case .energy: return ["normal"]
-        case .work: return [lastAnswer(.work) ?? q.choices[0].id]
-        case .study: return [lastAnswer(.study) ?? q.choices[0].id]
+        case .blocks: return []
         case .priorities: return Array(q.choices.prefix(2).map(\.id))
         case .note: return []
         }
     }
 
-    /// The window picked last time, so the usual answer is already selected.
-    private func lastAnswer(_ key: CheckIn.Question.Key) -> String? {
-        guard let last = store.recent(before: Day.key(Day.tomorrow()), count: 1).first else { return nil }
-        let kind: BlockKind = key == .work ? .work : .study
-        guard let w = last.answers.windows.first(where: { $0.kind == kind }) else { return "none" }
-        return "\(w.start)-\(w.end)"
+    /// The blocks from the last planned day, so the usual pattern is already there to adjust.
+    func usualWindows(before day: Date) -> [CheckInAnswers.Window] {
+        if let last = store.recent(before: Day.key(day), count: 1).first, !last.answers.windows.isEmpty { return last.answers.windows }
+        return [.init(kind: .work, start: "09:00", end: "12:00"), .init(kind: .study, start: "19:00", end: "20:30")]
+    }
+
+    // Editing the check-in's blocks.
+    func addWindow(_ kind: BlockKind) {
+        guard var c = checkIn else { return }
+        let last = c.windows.filter { $0.kind == kind }.map(\.end).max() ?? (kind == .work ? "08:00" : "18:00")
+        let start = Day.at(c.target, last) ?? Day.at(c.target, 9)
+        let s = Calendar.current.date(byAdding: .minute, value: 60, to: start)!
+        let e = Calendar.current.date(byAdding: .minute, value: kind == .work ? 120 : 60, to: s)!
+        c.windows.append(.init(kind: kind, start: Day.hhmm(s), end: Day.hhmm(min(e, Day.at(c.target, 23, 30)))))
+        checkIn = c
+    }
+
+    func updateWindow(_ i: Int, _ change: (inout CheckInAnswers.Window) -> Void) {
+        guard var c = checkIn, c.windows.indices.contains(i) else { return }
+        change(&c.windows[i])
+        checkIn = c
+    }
+
+    func removeWindow(_ i: Int) {
+        guard var c = checkIn, c.windows.indices.contains(i) else { return }
+        c.windows.remove(at: i)
+        checkIn = c
+    }
+
+    /// Blocks that end before they start, or overlap another block.
+    static func windowProblems(_ ws: [CheckInAnswers.Window]) -> Set<Int> {
+        var bad = Set<Int>()
+        for (i, w) in ws.enumerated() {
+            if w.end <= w.start { bad.insert(i) }
+            for (j, o) in ws.enumerated() where j != i && w.start < o.end && o.start < w.end { bad.insert(i) }
+        }
+        return bad
     }
 
     /// Overdue first, then due soon, then important, then the rest by Things' order.
@@ -395,12 +421,8 @@ final class Planner: ObservableObject {
         a.energy = CheckInAnswers.Energy(rawValue: c.picks[.energy]?.first ?? "normal") ?? .normal
         a.priorities = c.picks[.priorities] ?? []
         a.note = c.note
-        for (key, kind) in [(CheckIn.Question.Key.work, BlockKind.work), (.study, .study)] {
-            if let w = c.picks[key]?.first, w != "none" {
-                let p = w.split(separator: "-").map(String.init)
-                if p.count == 2 { a.windows.append(.init(kind: kind, start: p[0], end: p[1])) }
-            }
-        }
+        let bad = Self.windowProblems(c.windows)
+        a.windows = c.windows.enumerated().filter { !bad.contains($0.offset) }.map(\.element).sorted { $0.start < $1.start }
         return a
     }
 

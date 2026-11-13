@@ -447,6 +447,15 @@ enum SelfTest {
         check(built.blocks.first { $0.eventID == "dm" }?.state == .removed, "skipped class marked removed")
         check(mine.last?.replaces == built.blocks.first { $0.eventID == "dm" }?.id, "replacement sits beside the skipped class")
 
+        // Blocks the user sets: as many as they like; broken or overlapping ones are flagged and left out.
+        var ci = CheckIn(target: day, phase: .asking, questions: [])
+        ci.windows = [.init(kind: .work, start: "14:00", end: "16:00"), .init(kind: .work, start: "08:00", end: "10:00"),
+                      .init(kind: .study, start: "19:00", end: "20:00"), .init(kind: .work, start: "21:00", end: "20:00")]
+        check(Planner.windowProblems(ci.windows) == [3], "a block ending before it starts is flagged")
+        check(planner.answers(ci).windows.map(\.start) == ["08:00", "14:00", "19:00"], "several work blocks kept, in order")
+        ci.windows.append(.init(kind: .study, start: "15:00", end: "17:00"))
+        check(Planner.windowProblems(ci.windows).contains(0) && Planner.windowProblems(ci.windows).contains(4), "overlapping blocks are flagged")
+
         // The local scheduler: windows filled with matching to-dos, nothing on top of fixed events.
         let todos = [PlannerTodo(id: "w1", title: "Ship the report", area: "Work"), PlannerTodo(id: "w2", title: "Reply to Ada", area: "Work"),
                      PlannerTodo(id: "s1", title: "Raft lesson", tags: ["tide"])]
