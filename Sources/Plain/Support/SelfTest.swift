@@ -23,6 +23,7 @@ enum SelfTest {
         rounds()
         sky()
         tideAPI()
+        planner()
         misc()
         print("selftest: \(passes) passed, \(failures) failed")
         return failures == 0
@@ -391,6 +392,79 @@ enum SelfTest {
         check(sessions?.sessions.first?.minutes == 25 && sessions?.sessions.first?.start == ISO8601DateFormatter().date(from: "2026-11-09T10:02:00Z"), "api sessions decode")
         check(ChartColor.activity("lesson") == ChartColor.series[0] && ChartColor.activity("nonsense") == ChartColor.series.last, "kind colours fixed")
         check(TideAPI.Failure.badToken.description.contains("token"), "api failure text")
+    }
+
+    static func planner() {
+        let day = Day.date("2026-11-16")!
+        func at(_ s: String) -> Date { Day.at(day, s)! }
+
+        // JSON in Claude's answer, with prose or fences around it.
+        let wrapped = "Here you go:\n```json\n{\"blocks\":[],\"reasoning\":\"ok\"}\n```"
+        check(ClaudeCLI.extractJSON(wrapped).flatMap { try? JSONDecoder().decode(Planner.DraftAnswer.self, from: $0) }?.reasoning == "ok", "extract JSON from a fenced reply")
+        check(ClaudeCLI.extractJSON("no json here") == nil, "no JSON, no data")
+        check(!ClaudeCLI.childEnvironment().keys.contains("ANTHROPIC_API_KEY"), "API key stripped for Claude Code")
+
+        // Times.
+        check(Day.at(day, "09:30").map(Day.hhmm) == "09:30", "hh:mm round trip")
+        check(Day.duration(50) == "50m" && Day.duration(90) == "1h 30m" && Day.duration(120) == "2h", "durations")
+
+        // Things to-dos.
+        let raw: [String: Any] = ["id": "a", "title": "Integrating mixpanel", "type": "to-do", "status": "open", "deadline": "2026-11-09",
+                                  "priority": "high", "project": ["title": "Metabase"], "area": ["title": "Work"], "tags": ["Important"]]
+        let t = PlannerTodo(json: raw)
+        check(t?.context == "Metabase" && t?.area == "Work" && t?.isImportant == true && t?.overdue(on: day) == true, "to-do parsed from Things")
+        check(PlannerTodo(json: ["id": "h", "title": "Heading", "type": "heading"]) == nil, "headings skipped")
+        check(PlannerTodo(id: "s", title: "Lesson", tags: ["tide"]).isStudy, "tide tag means study")
+
+        // Memory replaces a line about the same thing.
+        let mem = WrenMemory(url: FileManager.default.temporaryDirectory.appendingPathComponent("wren-memory-test.md"))
+        mem.lines = []
+        mem.learn(["Metabase tasks take you about 1.2x your estimate."])
+        mem.learn(["Metabase tasks take you about 1.4x your estimate.", "You study best after dinner."])
+        check(mem.lines.count == 2 && mem.lines[0].contains("1.4x"), "memory updates rather than duplicates", "\(mem.lines)")
+
+        // Claude's draft is checked: clashes with fixed events and each other are dropped, skips applied.
+        let planner = Planner(store: PlanStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent("plans-test-\(UUID().uuidString)")), memory: mem)
+        planner.preview(plan: DayPlan(day: "2026-11-16"), events: [], todos: [PlannerTodo(id: "mix", title: "Mixpanel", area: "Work")], messages: [], day: day)
+        let events = [
+            CalendarEvent(id: "ds", title: "Distributed Systems", start: at("09:00"), end: at("11:00"), busy: true, source: .outlook, tags: ["Class"]),
+            CalendarEvent(id: "dm", title: "Data Mining", start: at("14:00"), end: at("16:00"), busy: true, source: .outlook, tags: ["Class"]),
+        ]
+        typealias B = Planner.DraftAnswer.Block
+        let answer = Planner.DraftAnswer(blocks: [
+            B(kind: "focus", title: "Mixpanel", start: "08:00", end: "08:50", note: nil, thingsId: "mix", busy: true, items: nil, replaces: nil),
+            B(kind: "focus", title: "Clashes with class", start: "10:00", end: "10:30", note: nil, thingsId: nil, busy: true, items: nil, replaces: nil),
+            B(kind: "focus", title: "Overlaps the first", start: "08:30", end: "09:00", note: nil, thingsId: nil, busy: true, items: nil, replaces: nil),
+            B(kind: "focus", title: "In place of Data Mining", start: "14:15", end: "15:30", note: nil, thingsId: "ghost", busy: true, items: nil, replaces: nil),
+            B(kind: "bogus", title: "Bad time", start: "25:00", end: "26:00", note: nil, thingsId: nil, busy: nil, items: nil, replaces: nil),
+        ], skip: nil, reasoning: "r", learned: ["x"])
+        var answers = CheckInAnswers()
+        answers.skippedClasses = ["dm"]
+        let built = planner.build(answer, target: day, events: events, answers: answers)
+        let mine = built.blocks.filter { !$0.isFixed }
+        check(mine.map(\.title) == ["Mixpanel", "In place of Data Mining"], "draft keeps only blocks that fit", "\(mine.map(\.title))")
+        check(mine.first?.thingsID == "mix" && mine.last?.thingsID == nil, "unknown Things ids dropped")
+        check(built.blocks.first { $0.eventID == "dm" }?.state == .removed, "skipped class marked removed")
+        check(mine.last?.replaces == built.blocks.first { $0.eventID == "dm" }?.id, "replacement sits beside the skipped class")
+
+        // The local scheduler: windows filled with matching to-dos, nothing on top of fixed events.
+        let todos = [PlannerTodo(id: "w1", title: "Ship the report", area: "Work"), PlannerTodo(id: "w2", title: "Reply to Ada", area: "Work"),
+                     PlannerTodo(id: "s1", title: "Raft lesson", tags: ["tide"])]
+        var a = CheckInAnswers()
+        a.windows = [.init(kind: .work, start: "16:00", end: "18:30"), .init(kind: .study, start: "19:00", end: "20:00")]
+        a.priorities = ["w1"]
+        let local = LocalScheduler(settings: PlannerSettings(), routines: [Routine(title: "Read a novel", minutes: 50, when: .evening)])
+            .plan(day: day, answers: a, events: events.map(planner.fixedBlock), todos: todos, studyAvg: 60)
+        let placed = local.blocks.filter { !$0.isFixed }
+        let fixedBusy = local.blocks.filter { $0.isFixed && $0.busy }
+        check(!placed.contains { p in fixedBusy.contains { $0.start < p.end && p.start < $0.end } }, "local plan avoids fixed events")
+        let workItems = placed.filter { $0.kind == .work }.flatMap { $0.items ?? [] }.map(\.thingsID)
+        check(workItems.contains("w1") && workItems.contains("w2") && !workItems.contains("s1"), "work window holds work to-dos", "\(workItems)")
+        check(placed.contains { $0.kind == .study && ($0.items ?? []).contains { $0.thingsID == "s1" } }, "study window holds study to-dos")
+        check(placed.contains { $0.title == "Read a novel" && Day.hours($0.start) >= 18 }, "routine placed in the evening")
+        check(placed.contains { $0.title == "Lunch" }, "lunch placed")
+        let sorted = placed.sorted { $0.start < $1.start }
+        check(zip(sorted, sorted.dropFirst()).allSatisfy { $0.end <= $1.start }, "local blocks don't overlap")
     }
 
     static func misc() {

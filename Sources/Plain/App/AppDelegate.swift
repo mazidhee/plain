@@ -1,8 +1,9 @@
 import AppKit
 import Combine
 import SwiftUI
+import UserNotifications
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSWindowDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSWindowDelegate, UNUserNotificationCenterDelegate {
     let model = AppModel.shared
     private var statusItem: NSStatusItem!
     private let popover = NSPopover()
@@ -11,6 +12,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private var settingsWindow: NSWindow?
     private var dashboardWindow: NSWindow?
     private lazy var dashboardData = DashboardData(model: model)
+    private let planner = Planner.shared
+    private lazy var nudgePanel = NudgePanel(planner: planner)
     private var hotKey: HotKey?
     private let watcher = AppWatcher()
     private var cancellables = Set<AnyCancellable>()
@@ -75,6 +78,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
         // A session started from Things (plain://) or a time block drops the popover down for a moment.
         model.onOpenDashboard = { [weak self] in self?.openDashboard() }
+
+        // Wren: the planner, its evening check-in and the pop-out reminders.
+        planner.app = model
+        planner.onOpen = { [weak self] checkIn in
+            self?.openDashboard()
+            if checkIn { self?.planner.beginCheckIn() }
+        }
+        planner.onNudge = { [weak self] block in self?.nudgePanel.show(block) }
+        planner.start()
+        if Bundle.main.bundleIdentifier != nil {
+            UNUserNotificationCenter.current().delegate = self
+            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        }
         model.onExternalStart = { [weak self] in
             guard let self else { return }
             guard !self.popover.isShown else { return }
@@ -239,22 +255,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         return main
     }
 
-    /// The dashboard: a full window with a Dock icon while it's open; Plain goes back to being
-    /// menu-bar-only when it closes.
+    /// The planner: a full window with a Dock icon while it's open (the dashboard is its Stats page);
+    /// Plain goes back to being menu-bar-only when it closes.
     func openDashboard() {
         popover.performClose(nil)
         if dashboardWindow == nil {
-            let host = NSHostingController(rootView: DashboardView(model: model, data: dashboardData))
+            let host = NSHostingController(rootView: PlannerView(planner: planner, model: model, dashboard: dashboardData))
             let w = NSWindow(contentViewController: host)
-            w.title = "Plain Dashboard"
+            w.title = "Plain"
             w.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
             w.titlebarAppearsTransparent = true
             w.appearance = NSAppearance(named: .darkAqua)
             w.backgroundColor = NSColor(red: 0x1C / 255, green: 0x16 / 255, blue: 0x13 / 255, alpha: 1)
             w.isReleasedWhenClosed = false
-            w.minSize = NSSize(width: 980, height: 640)
-            w.setContentSize(NSSize(width: 1180, height: 860))
-            w.setFrameAutosaveName("PlainDashboard")
+            w.minSize = NSSize(width: 1120, height: 700)
+            w.setContentSize(NSSize(width: 1380, height: 880))
+            w.setFrameAutosaveName("PlainPlanner")
             w.delegate = self
             w.center()
             dashboardWindow = w
@@ -262,7 +278,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         dashboardWindow?.makeKeyAndOrderFront(nil)
-        dashboardData.load()
+        Task { await planner.refresh() }
+    }
+
+    // Notification clicks open what they point at (plain://plan?checkin=1).
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void) {
+        if let s = response.notification.request.content.userInfo["url"] as? String, let url = URL(string: s) {
+            DispatchQueue.main.async { self.open(url) }
+        }
+        done()
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent n: UNNotification, withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) {
+        done([.banner, .sound])
+    }
+
+    private func open(_ url: URL) {
+        if url.host == "plan" {
+            let checkIn = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.contains { $0.name == "checkin" } == true
+            planner.onOpen?(checkIn)
+        } else {
+            model.handle(url: url)
+        }
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -272,7 +309,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     @objc func handleURL(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
         guard let string = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue, let url = URL(string: string) else { return }
-        model.handle(url: url)
+        open(url)
     }
 
     /// Debug: writes the notch and island frames to a file every few seconds (PLAIN_REPORT_ISLAND=<path>).

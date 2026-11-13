@@ -1,0 +1,312 @@
+import SwiftUI
+
+enum PlannerPage: String { case day, connections, stats }
+
+/// The planner window: what still needs a home on the left, the day in the middle, Wren on the right.
+struct PlannerView: View {
+    @ObservedObject var planner: Planner
+    @ObservedObject var model: AppModel
+    var dashboard: DashboardData
+    @StateObject private var page: Box<PlannerPage>
+
+    init(planner: Planner, model: AppModel, dashboard: DashboardData, startPage: PlannerPage = .day) {
+        self.planner = planner
+        self.model = model
+        self.dashboard = dashboard
+        _page = StateObject(wrappedValue: Box(startPage))
+    }
+
+    var body: some View {
+        ZStack {
+            HStack(spacing: 0) {
+                Sidebar(planner: planner, page: page)
+                    .frame(width: 248)
+                Rectangle().fill(P.rule).frame(width: 1)
+                Group {
+                    switch page.value {
+                    case .day: DayPage(planner: planner, model: model)
+                    case .connections: ConnectionsPage(planner: planner)
+                    case .stats: DashboardView(model: model, data: dashboard).onAppear { dashboard.load() }
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                if page.value != .stats {
+                    Rectangle().fill(P.rule).frame(width: 1)
+                    WrenPane(planner: planner).frame(width: 352)
+                }
+            }
+            .background(P.ink0)
+            if planner.checkIn != nil {
+                Color.black.opacity(0.62).ignoresSafeArea()
+                    .transition(.opacity)
+                CheckInSheet(planner: planner)
+                    .transition(.scale(scale: 0.99).combined(with: .opacity))
+            }
+        }
+        .animation(.easeOut(duration: 0.25), value: planner.checkIn != nil)
+        .ignoresSafeArea(.container, edges: .top)
+        .preferredColorScheme(.dark)
+    }
+}
+
+// MARK: - Sidebar
+
+struct Sidebar: View {
+    @ObservedObject var planner: Planner
+    @ObservedObject var page: Box<PlannerPage>
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Color.clear.frame(height: 52)
+            VStack(spacing: 1) {
+                NavRow(icon: "calendar", title: "Day", on: page.value == .day) { page.value = .day }
+                NavRow(icon: "moon", title: "Plan tomorrow", detail: tomorrowDone ? "Done" : timeLabel(planner.settings.checkInTime), on: false) {
+                    page.value = .day
+                    planner.beginCheckIn()
+                }
+                NavRow(icon: "chart.bar", title: "Stats", on: page.value == .stats) { page.value = .stats }
+                NavRow(icon: "link", title: "Connections", on: page.value == .connections) { page.value = .connections }
+            }
+            .padding(.horizontal, 10)
+            .padding(.bottom, 12)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    let placed = placedIDs
+                    let open = planner.rankTodos(planner.todos, on: planner.day).filter { !placed.contains($0.id) }
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("Not on the calendar").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(P.cream)
+                        Spacer()
+                        Text("\(open.count)").font(.system(size: 12).monospacedDigit()).foregroundStyle(P.dim)
+                    }
+                    .padding(.horizontal, 10).padding(.top, 14).padding(.bottom, 6)
+                    if !planner.thingsOK {
+                        Text("Open Things 4 to see your to-dos here.").font(.system(size: 12)).foregroundStyle(P.dim).padding(.horizontal, 10)
+                    }
+                    let work = open.filter { !$0.isStudy }, study = open.filter(\.isStudy)
+                    group("From Things 4", work.prefix(14), P.color(.todo))
+                    if !study.isEmpty { group("To study", study.prefix(8), P.color(.study)) }
+                    if !planner.routines.isEmpty {
+                        Text("Routines").font(.system(size: 12)).foregroundStyle(P.dim).padding(.horizontal, 10).padding(.top, 14).padding(.bottom, 4)
+                        ForEach(planner.routines) { r in
+                            HStack {
+                                Circle().strokeBorder(P.color(.personal), lineWidth: 1.5).frame(width: 12, height: 12)
+                                Text(r.title).font(.system(size: 13)).foregroundStyle(P.cream)
+                                Spacer()
+                                Text("\(Day.duration(r.minutes)), \(r.when.rawValue)").font(.system(size: 11.5)).foregroundStyle(P.dim)
+                            }
+                            .padding(.horizontal, 10).padding(.vertical, 6)
+                        }
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.bottom, 16)
+            }
+            Rectangle().fill(P.rule).frame(height: 1)
+            VStack(alignment: .leading, spacing: 6) {
+                status(planner.outlook.isConnected || planner.google.isConnected,
+                       planner.outlook.isConnected ? "Outlook synced \(ago)" : planner.google.isConnected ? "Google synced \(ago)" : "No calendar connected")
+                status(planner.thingsOK, planner.thingsOK ? (planner.tideOK ? "Things 4 and Tide are open" : "Things 4 is open") : "Things 4 isn't running")
+            }
+            .padding(.horizontal, 20).padding(.vertical, 12)
+        }
+        .background(P.ink1)
+    }
+
+    private var tomorrowDone: Bool { planner.store.load(Day.key(Day.tomorrow()))?.isApproved == true }
+
+    private var placedIDs: Set<String> {
+        let bs = planner.blocks
+        return Set(bs.compactMap(\.thingsID) + bs.flatMap { $0.items ?? [] }.map(\.thingsID))
+    }
+
+    private var ago: String {
+        guard let t = planner.lastSync else { return "" }
+        let m = Int(Date().timeIntervalSince(t) / 60)
+        return m < 1 ? "just now" : "\(m) min ago"
+    }
+
+    private func timeLabel(_ hhmm: String) -> String { Day.at(Date(), hhmm).map { Day.time.string(from: $0) } ?? hhmm }
+
+    private func status(_ ok: Bool, _ text: String) -> some View {
+        HStack(spacing: 8) {
+            Circle().fill(ok ? P.free : P.dim).frame(width: 6, height: 6)
+            Text(text).font(.system(size: 12)).foregroundStyle(P.dim).lineLimit(1)
+        }
+    }
+
+    @ViewBuilder private func group<S: Sequence>(_ title: String, _ list: S, _ color: Color) -> some View where S.Element == PlannerTodo {
+        Text(title).font(.system(size: 12)).foregroundStyle(P.dim).padding(.horizontal, 10).padding(.top, 4).padding(.bottom, 4)
+        ForEach(Array(list)) { t in TodoRow(todo: t, color: color, day: planner.day) }
+    }
+}
+
+struct NavRow: View {
+    var icon: String
+    var title: String
+    var detail: String? = nil
+    var on: Bool
+    var action: () -> Void
+    @StateObject private var hover = Box(false)
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: icon).font(.system(size: 13)).frame(width: 16)
+                Text(title).font(.system(size: 13.5))
+                Spacer()
+                if let detail { Text(detail).font(.system(size: 12).monospacedDigit()).foregroundStyle(P.dim) }
+            }
+            .foregroundStyle(on || hover.value ? P.cream : P.dust)
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .background(RoundedRectangle(cornerRadius: 7).fill(on || hover.value ? P.ink3 : .clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover.value = $0 }
+    }
+}
+
+struct TodoRow: View {
+    var todo: PlannerTodo
+    var color: Color
+    var day: Date
+    @StateObject private var hover = Box(false)
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Circle().strokeBorder(color, lineWidth: 1.5).frame(width: 12, height: 12).padding(.top, 3)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(todo.title).font(.system(size: 13)).foregroundStyle(P.cream).fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 0) {
+                    if let d = todo.deadline {
+                        Text(todo.overdue(on: day) ? "Due \(Planner.shortDate.string(from: d))" : "Due \(Planner.shortDate.string(from: d))")
+                            .foregroundStyle(todo.overdue(on: day) ? P.busy : P.dim)
+                        if todo.context != nil { Text(", ").foregroundStyle(P.dim) }
+                    }
+                    if let c = todo.context { Text(c).foregroundStyle(P.dim) }
+                }
+                .font(.system(size: 11.5))
+                .lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            Text(Day.duration(todo.guessMinutes)).font(.system(size: 11.5).monospacedDigit()).foregroundStyle(P.dim).padding(.top, 2)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 7)
+        .background(RoundedRectangle(cornerRadius: 7).fill(hover.value ? P.ink2 : .clear))
+        .onHover { hover.value = $0 }
+        .onDrag { NSItemProvider(object: todo.id as NSString) }
+    }
+}
+
+// MARK: - The day page
+
+struct DayPage: View {
+    @ObservedObject var planner: Planner
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        let blocks = planner.blocks
+        VStack(alignment: .leading, spacing: 0) {
+            Color.clear.frame(height: 52)
+            HStack(alignment: .bottom, spacing: 16) {
+                VStack(alignment: .leading, spacing: 6) {
+                    (Text(weekday).font(.system(size: 26, weight: .semibold)).foregroundColor(P.cream)
+                     + Text(" " + dateText).font(.system(size: 26)).foregroundColor(P.dust))
+                        .tracking(-0.3)
+                    Text(summary(blocks)).font(.system(size: 13)).foregroundStyle(P.dust)
+                }
+                Spacer()
+                HStack(spacing: 2) {
+                    iconButton("chevron.left", "Previous day") { planner.show(Calendar.current.date(byAdding: .day, value: -1, to: planner.day)!) }
+                    iconButton("chevron.right", "Next day") { planner.show(Calendar.current.date(byAdding: .day, value: 1, to: planner.day)!) }
+                }
+                if !Calendar.current.isDateInToday(planner.day) {
+                    PButton("Today", .quiet) { planner.show(Date()) }
+                }
+                if isFuture && !planner.plan.isApproved {
+                    PButton("Plan \(weekday)", .primary) { planner.beginCheckIn(for: planner.day) }
+                } else {
+                    PButton("Replan with Wren") { planner.beginCheckIn(for: planner.day) }
+                }
+            }
+            .padding(.horizontal, 28)
+            .padding(.bottom, 16)
+
+            HStack(spacing: 18) {
+                legend(.work, "Work"); legend(.class, "Class"); legend(.study, "Tide"); legend(.todo, "To-do"); legend(.personal, "Personal")
+                HStack(spacing: 7) {
+                    RoundedRectangle(cornerRadius: 2).fill(.clear).frame(width: 8, height: 8)
+                        .overlay(Hatch().stroke(P.dim, lineWidth: 1).clipShape(RoundedRectangle(cornerRadius: 2)))
+                    Text("Break")
+                }
+                HStack(spacing: 7) {
+                    VStack(spacing: 0) { P.busy.frame(width: 3, height: 6); P.free.frame(width: 3, height: 6) }.clipShape(RoundedRectangle(cornerRadius: 1.5))
+                    Text("Teams status")
+                }
+                Spacer()
+                if let p = planner.problem { Text(p).foregroundStyle(P.busy).lineLimit(1).help(p) }
+            }
+            .font(.system(size: 12))
+            .foregroundStyle(P.dust)
+            .padding(.horizontal, 28)
+            .padding(.bottom, 14)
+            Rectangle().fill(P.rule).frame(height: 1)
+
+            if blocks.isEmpty {
+                EmptyDay(planner: planner, future: isFuture).frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                DayTimeline(planner: planner, blocks: blocks, day: planner.day, now: model.now) { b in planner.startBlock(b) }
+            }
+        }
+    }
+
+    private var isFuture: Bool { planner.day > Calendar.current.startOfDay(for: Date()) }
+
+    private var weekday: String { DateFormatter().weekdaySymbols[Calendar.current.component(.weekday, from: planner.day) - 1] }
+    private var dateText: String { let f = DateFormatter(); f.setLocalizedDateFormatFromTemplate("d MMMM"); return f.string(from: planner.day) }
+
+    private func summary(_ blocks: [PlanBlock]) -> String {
+        let live = blocks.filter { $0.state != .removed }
+        func mins(_ k: Set<BlockKind>) -> Int { live.filter { k.contains($0.kind) }.reduce(0) { $0 + $1.minutes } }
+        let classes = live.filter { $0.kind == .class }.count
+        let meetings = live.filter { $0.isFixed && $0.kind == .work }.count
+        var parts: [String] = []
+        if mins([.work, .focus, .todo]) > 0 { parts.append("\(Day.duration(mins([.work, .focus, .todo]))) of work") }
+        if classes > 0 { parts.append("\(classes) class\(classes == 1 ? "" : "es")") }
+        if meetings > 0 { parts.append("\(meetings) meeting\(meetings == 1 ? "" : "s")") }
+        if mins([.study]) > 0 { parts.append("\(Day.duration(mins([.study]))) with Tide") }
+        if mins([.rest]) > 0 { parts.append("\(Day.duration(mins([.rest]))) of breaks") }
+        if parts.isEmpty { return isFuture ? "Nothing planned yet." : "Nothing on the calendar." }
+        let last = parts.removeLast()
+        let sentence = parts.isEmpty ? last : parts.joined(separator: ", ") + " and " + last
+        return sentence.prefix(1).uppercased() + sentence.dropFirst() + "."
+    }
+
+    private func legend(_ k: BlockKind, _ t: String) -> some View {
+        HStack(spacing: 7) { RoundedRectangle(cornerRadius: 2).fill(P.color(k)).frame(width: 8, height: 8); Text(t) }
+    }
+
+    private func iconButton(_ name: String, _ help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: name).font(.system(size: 12, weight: .semibold)).foregroundStyle(P.dust).frame(width: 30, height: 30).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+    }
+}
+
+struct EmptyDay: View {
+    @ObservedObject var planner: Planner
+    var future: Bool
+    var body: some View {
+        VStack(spacing: 14) {
+            WrenAvatar(size: 44)
+            Text(future ? "Nothing planned yet" : "A clear day").font(.system(size: 17, weight: .semibold)).foregroundStyle(P.cream)
+            Text(future ? "Answer a few questions and Wren drafts the day around your calendar, Things and Tide."
+                        : "Connect a calendar to see your events here, or ask Wren to plan the rest of today.")
+                .font(.system(size: 13)).foregroundStyle(P.dust).multilineTextAlignment(.center).frame(maxWidth: 340)
+            PButton(future ? "Plan this day" : "Plan the rest of today", .primary) { planner.beginCheckIn(for: planner.day) }
+        }
+    }
+}

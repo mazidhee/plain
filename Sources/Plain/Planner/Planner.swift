@@ -1,0 +1,1034 @@
+import AppKit
+import Foundation
+import UserNotifications
+
+/// The planner's preferences, in UserDefaults next to Plain's own.
+final class PlannerSettings: ObservableObject {
+    private let d = UserDefaults.standard
+    @Published var checkInTime: String { didSet { d.set(checkInTime, forKey: "plannerCheckIn") } }
+    /// "every", "weekdays" (Sun–Thu evenings, planning Mon–Fri), or "off".
+    @Published var checkInDays: String { didSet { d.set(checkInDays, forKey: "plannerCheckInDays") } }
+    @Published var dayStart: String { didSet { d.set(dayStart, forKey: "plannerDayStart") } }
+    @Published var dayEnd: String { didSet { d.set(dayEnd, forKey: "plannerDayEnd") } }
+    @Published var lunch: String { didSet { d.set(lunch, forKey: "plannerLunch") } }
+    @Published var focusMinutes: Int { didSet { d.set(focusMinutes, forKey: "plannerFocus") } }
+    @Published var breakMinutes: Int { didSet { d.set(breakMinutes, forKey: "plannerBreak") } }
+    @Published var nudgeMinutes: Int { didSet { d.set(nudgeMinutes, forKey: "plannerNudge") } }
+    @Published var model: String { didSet { d.set(model, forKey: "plannerModel") } }
+    @Published var notesFolder: String { didSet { d.set(notesFolder, forKey: "plannerNotesFolder") } }
+    @Published var outlookClientID: String { didSet { d.set(outlookClientID, forKey: "outlookClientID") } }
+    @Published var googleClientID: String { didSet { d.set(googleClientID, forKey: "googleClientID") } }
+    @Published var googleClientSecret: String { didSet { d.set(googleClientSecret, forKey: "googleClientSecret") } }
+
+    init() {
+        d.register(defaults: [
+            "plannerCheckIn": "22:00", "plannerCheckInDays": "every", "plannerDayStart": "07:30", "plannerDayEnd": "22:00",
+            "plannerLunch": "12:30", "plannerFocus": 50, "plannerBreak": 10, "plannerNudge": 10, "plannerModel": "opus",
+            "plannerNotesFolder": Self.defaultNotesFolder,
+        ])
+        checkInTime = d.string(forKey: "plannerCheckIn") ?? "22:00"
+        checkInDays = d.string(forKey: "plannerCheckInDays") ?? "every"
+        dayStart = d.string(forKey: "plannerDayStart") ?? "07:30"
+        dayEnd = d.string(forKey: "plannerDayEnd") ?? "22:00"
+        lunch = d.string(forKey: "plannerLunch") ?? "12:30"
+        focusMinutes = d.integer(forKey: "plannerFocus")
+        breakMinutes = d.integer(forKey: "plannerBreak")
+        nudgeMinutes = max(3, d.integer(forKey: "plannerNudge"))
+        model = d.string(forKey: "plannerModel") ?? "opus"
+        notesFolder = d.string(forKey: "plannerNotesFolder") ?? Self.defaultNotesFolder
+        outlookClientID = d.string(forKey: "outlookClientID") ?? ""
+        googleClientID = d.string(forKey: "googleClientID") ?? ""
+        googleClientSecret = d.string(forKey: "googleClientSecret") ?? ""
+    }
+
+    /// A Daily folder inside Tide's Obsidian vault, when there is one.
+    static var defaultNotesFolder: String {
+        let settings = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Tide/settings.json")
+        if let data = try? Data(contentsOf: settings), let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let vault = j["vaultPath"] as? String, !vault.isEmpty {
+            return (vault as NSString).appendingPathComponent("Daily")
+        }
+        return (NSHomeDirectory() as NSString).appendingPathComponent("Documents/Plain Daily")
+    }
+
+    /// Whether the evening check-in runs tonight (planning tomorrow).
+    func checkInTonight(_ now: Date) -> Bool {
+        switch checkInDays {
+        case "off": return false
+        case "weekdays": return (1...5).contains(Calendar.current.component(.weekday, from: now))   // Sun–Thu
+        default: return true
+        }
+    }
+}
+
+/// The evening check-in: a look back at today, a few questions, then a draft of tomorrow.
+struct CheckIn: Equatable {
+    enum Phase: Equatable { case review, asking, drafting, ready, failed(String) }
+    struct Choice: Equatable, Identifiable { var id: String; var title: String; var detail: String }
+    struct Question: Equatable, Identifiable {
+        enum Key: String { case classes, work, study, energy, priorities, note }
+        var key: Key
+        var title: String
+        var why: String
+        var choices: [Choice]
+        var multi = false
+        var max = 1
+        var id: String { key.rawValue }
+    }
+
+    var target: Date
+    var phase: Phase
+    var step = 0
+    var questions: [Question]
+    var picks: [Question.Key: [String]] = [:]
+    var note = ""
+    var progress: [String] = []
+    var draft: DayPlan?
+    var review: DayReview?
+}
+
+/// How a day went against its plan.
+struct DayReview: Equatable {
+    var day: String
+    var plannedFocus = 0
+    var actualFocus = 0
+    var studyMinutes = 0
+    var done: [String] = []
+    var slipped: [PlanBlock] = []
+    var topApps: [(name: String, minutes: Int)] = []
+    var sessions: [CompletedSession] = []
+
+    static func == (a: DayReview, b: DayReview) -> Bool {
+        a.day == b.day && a.plannedFocus == b.plannedFocus && a.actualFocus == b.actualFocus && a.done == b.done && a.slipped == b.slipped
+    }
+}
+
+/// Wren: plans days with Claude, writes approved plans to the calendar and Things, nudges while
+/// blocks run, and writes the evening summary.
+final class Planner: ObservableObject {
+    static let shared = Planner()
+
+    let settings = PlannerSettings()
+    let store: PlanStore
+    let memory: WrenMemory
+    let outlook = OutlookCalendar()
+    let google = GoogleCalendar()
+    let things = ThingsClient()
+    weak var app: AppModel?
+
+    @Published var day = Calendar.current.startOfDay(for: Date())
+    @Published private(set) var plan: DayPlan
+    @Published private(set) var events: [CalendarEvent] = []
+    @Published private(set) var todos: [PlannerTodo] = []
+    @Published private(set) var messages: [WrenMessage] = []
+    @Published var routines: [Routine] { didSet { JSONFiles.save(routines, to: PlainPaths.file("routines.json")) } }
+    @Published var checkIn: CheckIn?
+    /// A change Wren proposed from the chat, shown dashed until applied.
+    @Published private(set) var pending: DayPlan?
+    @Published private(set) var working: String?
+    @Published private(set) var problem: String?
+    @Published private(set) var claudeProblem: String?
+    @Published private(set) var thingsOK = false
+    @Published private(set) var tideOK = false
+    @Published var outlookCode: OutlookCalendar.DeviceCode?
+    @Published var connecting: BlockSource?
+    @Published private(set) var lastSync: Date?
+    /// A block that wants attention now, for the pop-out reminder.
+    @Published private(set) var nudge: PlanBlock?
+
+    var onOpen: ((Bool) -> Void)?      // open the planner window; true starts the check-in
+    var onNudge: ((PlanBlock?) -> Void)?
+    private var timer: Timer?
+    private var promptedFor: String?
+
+    init(store: PlanStore = PlanStore(), memory: WrenMemory = WrenMemory()) {
+        self.store = store
+        self.memory = memory
+        let today = Day.key(Date())
+        plan = store.load(today) ?? DayPlan(day: today)
+        routines = JSONFiles.load([Routine].self, from: PlainPaths.file("routines.json")) ?? []
+        messages = JSONFiles.load([WrenMessage].self, from: PlainPaths.file("wren-thread.json")) ?? []
+    }
+
+    /// The calendar Wren writes to: Outlook when connected, else Google.
+    var writeAccount: CalendarAccount? {
+        if outlook.isConnected { return outlook }
+        if google.isConnected { return google }
+        return nil
+    }
+
+    var accounts: [CalendarAccount] { [outlook, google].filter(\.isConnected) }
+
+    // MARK: Starting and ticking
+
+    func start() {
+        timer?.invalidate()
+        timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in self?.tick() }
+        Task { await refresh() }
+        Task { let p = await ClaudeCLI.status(); await MainActor.run { self.claudeProblem = p } }
+    }
+
+    func tick(now: Date = Date()) {
+        eveningPrompt(now)
+        checkNudge(now)
+    }
+
+    // MARK: Loading a day
+
+    func show(_ date: Date) {
+        day = Calendar.current.startOfDay(for: date)
+        plan = store.load(Day.key(day)) ?? DayPlan(day: Day.key(day))
+        pending = nil
+        Task { await refresh() }
+    }
+
+    func refresh() async {
+        let from = day, to = Calendar.current.date(byAdding: .day, value: 1, to: day)!
+        var evs: [CalendarEvent] = []
+        var issue: String?
+        for acct in accounts {
+            do { evs += try await acct.events(from: from, to: to) } catch { issue = "\(error)" }
+        }
+        let tasks = await loadTodos()
+        let tide = (try? await TideAPI.summary(days: 1)) != nil
+        await MainActor.run {
+            self.events = evs.filter { !$0.isAllDay }.sorted { $0.start < $1.start }
+            if let tasks { self.todos = tasks; self.thingsOK = true } else { self.thingsOK = false }
+            self.tideOK = tide
+            self.problem = issue
+            self.lastSync = Date()
+        }
+    }
+
+    func loadTodos() async -> [PlannerTodo]? {
+        guard let list = try? await things.request("GET", "tasks", query: ["status": "open", "limit": "500"]) as? [[String: Any]] else { return nil }
+        return list.compactMap(PlannerTodo.init)
+    }
+
+    /// What the day view draws: the plan's own blocks (or a pending change), plus calendar events
+    /// the plan doesn't already hold.
+    var blocks: [PlanBlock] {
+        let base = pending ?? plan
+        let held = Set(base.blocks.compactMap(\.eventID))
+        let fixed = events.filter { !held.contains($0.id) && !$0.madeByPlain }.map(fixedBlock)
+        let mine = events.filter { $0.madeByPlain && !held.contains($0.id) }.map(fixedBlock)
+        return (base.blocks + fixed + mine).sorted { $0.start < $1.start }
+    }
+
+    var knownClasses: Set<String> {
+        get { Set(UserDefaults.standard.stringArray(forKey: "plannerClasses") ?? []) }
+        set { UserDefaults.standard.set(Array(newValue), forKey: "plannerClasses") }
+    }
+
+    func isClass(_ e: CalendarEvent) -> Bool {
+        e.tags.contains("Class") || knownClasses.contains(e.title.lowercased())
+            || e.title.range(of: #"^[A-Z]{2,4}\s?\d{3}"#, options: .regularExpression) != nil
+            || e.title.lowercased().contains("lecture") || e.title.lowercased().contains("tutorial")
+    }
+
+    func fixedBlock(_ e: CalendarEvent) -> PlanBlock {
+        let skipping = e.title.hasPrefix("Skipping: ")
+        return PlanBlock(id: "ev-\(e.id)", kind: isClass(e) ? .class : .work, title: e.title, start: e.start, end: e.end,
+                         note: e.location.flatMap { $0.isEmpty ? nil : $0 }, source: e.source, eventID: e.id,
+                         busy: e.busy, state: skipping ? .removed : .kept)
+    }
+
+    // MARK: The evening check-in
+
+    private func eveningPrompt(_ now: Date) {
+        guard settings.checkInTonight(now), let at = Day.at(now, settings.checkInTime), now >= at,
+              now < Day.at(now, 23, 59) else { return }
+        let target = Day.key(Day.tomorrow(after: now))
+        guard promptedFor != target, store.load(target)?.isApproved != true else { return }
+        if app?.isRunning == true { return }       // wait for the session to end
+        promptedFor = target
+        let weekday = DateFormatter().weekdaySymbols[Calendar.current.component(.weekday, from: Day.tomorrow(after: now)) - 1]
+        notify(id: "checkin", title: "Plan \(weekday) with Wren", body: "A look at today, a few quick questions, and tomorrow's ready.", action: "plain://plan?checkin=1")
+    }
+
+    func notify(id: String, title: String, body: String, action: String) {
+        guard Bundle.main.bundleIdentifier != nil else { return }
+        let c = UNMutableNotificationContent()
+        c.title = title
+        c.body = body
+        c.sound = .default
+        c.userInfo = ["url": action]
+        c.categoryIdentifier = "plain.planner"
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "\(id)-\(UUID().uuidString)", content: c, trigger: nil))
+    }
+
+    /// Opens the check-in for tomorrow (or for `date`).
+    func beginCheckIn(for date: Date? = nil) {
+        let target = Calendar.current.startOfDay(for: date ?? Day.tomorrow())
+        Task {
+            await MainActor.run { self.working = "Looking at tomorrow" }
+            let evs = await events(on: target)
+            let tasks = await loadTodos() ?? todos
+            let review = await reviewToday()
+            await MainActor.run {
+                self.todos = tasks
+                self.working = nil
+                let qs = self.questions(for: target, events: evs, todos: tasks)
+                var c = CheckIn(target: target, phase: review != nil ? .review : .asking, questions: qs, review: review)
+                for q in qs { c.picks[q.key] = self.defaultPicks(q) }
+                self.checkIn = c
+                self.targetEvents = evs
+            }
+            if review != nil { Task { await self.writeSummary(for: Date()) } }
+        }
+    }
+
+    /// Events on the check-in's day, kept while it runs.
+    private(set) var targetEvents: [CalendarEvent] = []
+
+    func events(on date: Date) async -> [CalendarEvent] {
+        var out: [CalendarEvent] = []
+        for acct in accounts {
+            if let e = try? await acct.events(from: date, to: Calendar.current.date(byAdding: .day, value: 1, to: date)!) { out += e }
+        }
+        return out.filter { !$0.isAllDay }.sorted { $0.start < $1.start }
+    }
+
+    func questions(for target: Date, events: [CalendarEvent], todos: [PlannerTodo]) -> [CheckIn.Question] {
+        let weekday = DateFormatter().weekdaySymbols[Calendar.current.component(.weekday, from: target) - 1]
+        var qs: [CheckIn.Question] = []
+        let classes = events.filter(isClass)
+        if !classes.isEmpty {
+            let list = classes.map { "\($0.title) at \(Day.time.string(from: $0.start))" }.joined(separator: ", ")
+            qs.append(.init(key: .classes, title: classes.count == 1 ? "Going to \(classes[0].title) on \(weekday)?" : "Which classes are you going to on \(weekday)?",
+                            why: "\(list). Any you skip, I'll take off the day and give the time to your work.",
+                            choices: classes.map { .init(id: $0.id, title: $0.title, detail: Day.range($0.start, $0.end) + ($0.location.map { ", \($0)" } ?? "")) },
+                            multi: true, max: classes.count))
+        }
+        qs.append(.init(key: .work, title: "When do you want to work?", why: "I'll hold this time for work only and sort your work to-dos into it.",
+                        choices: [.init(id: "08:00-12:00", title: "8 am to 12 pm", detail: "Four hours, breaks included"),
+                                  .init(id: "10:00-12:00", title: "10 am to 12 pm", detail: "A shorter morning block"),
+                                  .init(id: "09:00-13:00", title: "9 am to 1 pm", detail: "Lunch right after"),
+                                  .init(id: "none", title: "No fixed block", detail: "Fit work around everything else")]))
+        qs.append(.init(key: .study, title: "And study?", why: "Tide lessons, reviews and anything tagged study go here.",
+                        choices: [.init(id: "19:00-20:30", title: "7 to 8:30 pm", detail: "After dinner"),
+                                  .init(id: "06:30-07:30", title: "6:30 to 7:30 am", detail: "Before the day starts"),
+                                  .init(id: "16:00-17:30", title: "4 to 5:30 pm", detail: "Late afternoon"),
+                                  .init(id: "none", title: "Not tomorrow", detail: "Leave study out")]))
+        qs.append(.init(key: .energy, title: "How much energy do you expect?", why: "This sets how long focus runs before a break.",
+                        choices: [.init(id: "plenty", title: "Plenty", detail: "Longer blocks, fewer breaks"),
+                                  .init(id: "normal", title: "About normal", detail: "\(settings.focusMinutes) minutes, then a break"),
+                                  .init(id: "low", title: "Running low", detail: "30 minute blocks and an earlier finish")]))
+        let ranked = rankTodos(todos, on: target).prefix(6)
+        if !ranked.isEmpty {
+            qs.append(.init(key: .priorities, title: "What has to get done?", why: "Pick up to three. They get your best hours, in the order you pick them.",
+                            choices: ranked.map { t in .init(id: t.id, title: t.title, detail: [t.context, t.deadline.map { "due \(Self.shortDate.string(from: $0))" }].compactMap { $0 }.joined(separator: ", ")) },
+                            multi: true, max: 3))
+        }
+        qs.append(.init(key: .note, title: "Anything else I should know?", why: "Plans with friends, an appointment, a book you want to read. Or leave it blank.", choices: []))
+        return qs
+    }
+
+    static let shortDate: DateFormatter = { let f = DateFormatter(); f.setLocalizedDateFormatFromTemplate("d MMM"); return f }()
+
+    func defaultPicks(_ q: CheckIn.Question) -> [String] {
+        switch q.key {
+        case .classes: return q.choices.map(\.id)
+        case .energy: return ["normal"]
+        case .work: return [lastAnswer(.work) ?? q.choices[0].id]
+        case .study: return [lastAnswer(.study) ?? q.choices[0].id]
+        case .priorities: return Array(q.choices.prefix(2).map(\.id))
+        case .note: return []
+        }
+    }
+
+    /// The window picked last time, so the usual answer is already selected.
+    private func lastAnswer(_ key: CheckIn.Question.Key) -> String? {
+        guard let last = store.recent(before: Day.key(Day.tomorrow()), count: 1).first else { return nil }
+        let kind: BlockKind = key == .work ? .work : .study
+        guard let w = last.answers.windows.first(where: { $0.kind == kind }) else { return "none" }
+        return "\(w.start)-\(w.end)"
+    }
+
+    /// Overdue first, then due soon, then important, then the rest by Things' order.
+    func rankTodos(_ list: [PlannerTodo], on day: Date) -> [PlannerTodo] {
+        func score(_ t: PlannerTodo) -> Double {
+            var s = 0.0
+            if t.overdue(on: day) { s += 100 }
+            if let d = t.deadline { s += max(0, 50 - d.timeIntervalSince(day) / 86_400 * 8) }
+            if t.isImportant { s += 30 }
+            if let st = t.startDate, st <= day { s += 15 }
+            return s
+        }
+        return list.sorted { score($0) > score($1) }
+    }
+
+    func pick(_ id: String) {
+        guard var c = checkIn, c.step < c.questions.count else { return }
+        let q = c.questions[c.step]
+        var list = c.picks[q.key] ?? []
+        if q.multi {
+            if let i = list.firstIndex(of: id) { list.remove(at: i) } else if list.count < q.max { list.append(id) }
+        } else { list = [id] }
+        c.picks[q.key] = list
+        checkIn = c
+    }
+
+    func nextQuestion() {
+        guard var c = checkIn else { return }
+        if c.phase == .review { c.phase = .asking; checkIn = c; return }
+        if c.step < c.questions.count - 1 { c.step += 1; checkIn = c; return }
+        c.phase = .drafting
+        c.progress = []
+        checkIn = c
+        Task { await draft() }
+    }
+
+    func previousQuestion() {
+        guard var c = checkIn else { return }
+        if c.phase == .ready || c.phase == .drafting || { if case .failed = c.phase { return true }; return false }() {
+            c.phase = .asking; c.step = max(0, c.questions.count - 1)
+        } else { c.step = max(0, c.step - 1) }
+        checkIn = c
+    }
+
+    func answers(_ c: CheckIn) -> CheckInAnswers {
+        var a = CheckInAnswers()
+        let classIDs = c.questions.first { $0.key == .classes }?.choices.map(\.id) ?? []
+        let going = Set(c.picks[.classes] ?? classIDs)
+        a.skippedClasses = classIDs.filter { !going.contains($0) }
+        a.energy = CheckInAnswers.Energy(rawValue: c.picks[.energy]?.first ?? "normal") ?? .normal
+        a.priorities = c.picks[.priorities] ?? []
+        a.note = c.note
+        for (key, kind) in [(CheckIn.Question.Key.work, BlockKind.work), (.study, .study)] {
+            if let w = c.picks[key]?.first, w != "none" {
+                let p = w.split(separator: "-").map(String.init)
+                if p.count == 2 { a.windows.append(.init(kind: kind, start: p[0], end: p[1])) }
+            }
+        }
+        return a
+    }
+
+    private func progress(_ line: String) async {
+        await MainActor.run { self.checkIn?.progress.append(line) }
+    }
+
+    /// Builds tomorrow: Claude first, the local scheduler if Claude can't answer.
+    func draft() async {
+        guard let c = checkIn else { return }
+        let a = answers(c)
+        let evs = targetEvents
+        await progress("Read \(evs.count) event\(evs.count == 1 ? "" : "s") from your calendar")
+        await progress("Read \(todos.count) open to-dos from Things 4")
+        let studyAvg = (try? await TideAPI.summary(days: 14))?.totals.averagePerStudyDay
+        if let studyAvg { await progress("Checked Tide: about \(Day.duration(studyAvg)) a study day lately") }
+        var result: DayPlan
+        do {
+            result = try await draftWithClaude(target: c.target, answers: a, events: evs, studyAvg: studyAvg, review: c.review)
+            await progress("Placed everything around your fixed events")
+        } catch {
+            await progress("Claude couldn't plan (\(error)). Used Plain's own scheduler instead")
+            result = LocalScheduler(settings: settings, routines: routines).plan(day: c.target, answers: a, events: evs.map(fixedBlock), todos: rankTodos(todos, on: c.target), studyAvg: studyAvg)
+        }
+        result.answers = a
+        let final = result
+        await MainActor.run {
+            self.checkIn?.draft = final
+            self.checkIn?.phase = .ready
+        }
+    }
+
+    struct DraftAnswer: Decodable {
+        struct Block: Decodable {
+            var kind: String
+            var title: String
+            var start: String
+            var end: String
+            var note: String?
+            var thingsId: String?
+            var busy: Bool?
+            var items: [Item]?
+            var replaces: String?
+        }
+        struct Item: Decodable { var thingsId: String; var title: String; var minutes: Int? }
+        var blocks: [Block]
+        var skip: [String]?
+        var reasoning: String?
+        var learned: [String]?
+    }
+
+    static let system = """
+    You are Wren, the planning agent inside Plain, a focus app on the user's Mac. The user is a university \
+    student who also works (mostly in Microsoft Teams) and studies in an app called Tide. You plan one day at \
+    a time so their work, classes, study, rest and personal life fit together without overload.
+    Rules:
+    - Never overlap a fixed calendar event unless its id is in the skip list. Never move fixed events.
+    - Protected windows are for that kind of work only. Fill a work window with one "work" block per stretch \
+      of focus, each holding the to-dos that fit (items, in the order to do them), with short breaks between.
+    - Use the user's focus length, then a break. Put lunch near the lunch time. Leave some slack; never fill \
+      every minute. Stay inside the day's start and end.
+    - Priorities picked tonight go first, in the best hours. Overdue work before new work.
+    - Place routines (reading, gym) in their part of the day. Respect the note: plans with friends or going out \
+      become "personal" blocks; move work away from them.
+    - Use the user's memory lines to size and place things.
+    - kinds: work, study, todo (short admin), focus (one deep task), rest (breaks, meals), personal.
+    - busy is false for rest and short admin, true otherwise (it drives their Teams status).
+    - Times are 24-hour "HH:MM" on the target day.
+    - learned: 0 to 3 short, specific lines about how the user actually works, from how today went. Only \
+      what the evidence shows.
+    Answer with JSON only, no prose: {"blocks":[{"kind","title","start","end","note","thingsId","busy",\
+    "items":[{"thingsId","title","minutes"}]}],"skip":["event ids"],"reasoning":"two or three plain sentences \
+    to the user","learned":["…"]}
+    """
+
+    func context(target: Date, events: [CalendarEvent], studyAvg: Int?) -> String {
+        let df = DateFormatter(); df.dateFormat = "EEEE d MMMM yyyy"
+        var lines = ["Target day: \(df.string(from: target)) (\(Day.key(target)))",
+                     "Day runs \(settings.dayStart) to \(settings.dayEnd). Focus \(settings.focusMinutes) min, break \(settings.breakMinutes) min. Lunch around \(settings.lunch)."]
+        lines.append("\nFixed calendar events:")
+        lines += events.isEmpty ? ["(none)"] : events.map {
+            "- id=\($0.id) \(Day.hhmm($0.start))–\(Day.hhmm($0.end)) \($0.title)\(isClass($0) ? " [class]" : "")\($0.busy ? "" : " [free]")\($0.madeByPlain ? " [made by Plain earlier; replace it]" : "")"
+        }
+        let ranked = rankTodos(todos, on: target).prefix(40)
+        lines.append("\nOpen to-dos (Things 4), most pressing first:")
+        lines += ranked.map { t in
+            var bits = ["- thingsId=\(t.id) \"\(t.title)\""]
+            if let c = t.context { bits.append("in \(c)") }
+            if let a = t.area, a != t.context { bits.append("area \(a)") }
+            if let d = t.deadline { bits.append(t.overdue(on: target) ? "OVERDUE since \(Day.key(d))" : "due \(Day.key(d))") }
+            if t.isImportant { bits.append("important") }
+            if t.isStudy { bits.append("study") }
+            if t.trackedMinutes > 0 { bits.append("\(t.trackedMinutes) min tracked so far") }
+            return bits.joined(separator: ", ")
+        }
+        if let studyAvg { lines.append("\nTide: the user studies about \(studyAvg) minutes on a study day.") }
+        let rs = routines.filter { $0.applies(to: target) }
+        if !rs.isEmpty {
+            lines.append("\nRoutines for this day:")
+            lines += rs.map { "- \($0.title), \($0.minutes) min, \($0.when.rawValue)" }
+        }
+        let mem = memory.lines
+        if !mem.isEmpty { lines.append("\nWhat Wren has learned about the user:"); lines += mem.map { "- \($0)" } }
+        return lines.joined(separator: "\n")
+    }
+
+    func draftWithClaude(target: Date, answers a: CheckInAnswers, events: [CalendarEvent], studyAvg: Int?, review: DayReview?) async throws -> DayPlan {
+        var prompt = context(target: target, events: events, studyAvg: studyAvg)
+        prompt += "\n\nTonight's answers:"
+        prompt += "\n- Skipping these class ids: \(a.skippedClasses.isEmpty ? "none" : a.skippedClasses.joined(separator: ", "))"
+        prompt += "\n- Protected windows: \(a.windows.isEmpty ? "none" : a.windows.map { "\($0.kind.rawValue) \($0.start)–\($0.end)" }.joined(separator: "; "))"
+        prompt += "\n- Energy: \(a.energy.rawValue)"
+        let titles = a.priorities.compactMap { id in todos.first { $0.id == id }?.title }
+        prompt += "\n- Priorities in order: \(titles.isEmpty ? "none" : titles.joined(separator: "; "))"
+        if !a.note.isEmpty { prompt += "\n- Note from the user: \(a.note)" }
+        if let r = review {
+            prompt += "\n\nHow today went: planned \(r.plannedFocus) min of focus, did \(r.actualFocus). Finished: \(r.done.isEmpty ? "nothing logged" : r.done.joined(separator: "; ")). "
+            prompt += "Slipped: \(r.slipped.isEmpty ? "nothing" : r.slipped.map { "\($0.title) (\($0.minutes) min planned)" }.joined(separator: "; ")). Carry slipped work into the plan."
+        }
+        let ans = try await ClaudeCLI.askJSON(prompt, system: Self.system, as: DraftAnswer.self, model: settings.model)
+        return build(ans, target: target, events: events, answers: a)
+    }
+
+    /// Turns Claude's answer into a checked plan: times parsed, fixed events respected, skips applied.
+    func build(_ ans: DraftAnswer, target: Date, events: [CalendarEvent], answers a: CheckInAnswers) -> DayPlan {
+        var plan = DayPlan(day: Day.key(target))
+        let skip = Set((ans.skip ?? []) + a.skippedClasses)
+        var fixed = events.filter { !$0.madeByPlain }.map(fixedBlock)
+        for i in fixed.indices where skip.contains(fixed[i].eventID ?? "") { fixed[i].state = .removed; fixed[i].busy = false }
+        let hard = fixed.filter { $0.state != .removed && $0.busy }
+        let lo = Day.at(target, settings.dayStart) ?? Day.at(target, 7), hi = Day.at(target, settings.dayEnd) ?? Day.at(target, 22)
+        var placed: [PlanBlock] = []
+        for b in ans.blocks {
+            guard let s = Day.at(target, b.start), let e = Day.at(target, b.end), e > s else { continue }
+            let start = max(s, lo.addingTimeInterval(-3600 * 2)), end = min(e, hi.addingTimeInterval(3600))
+            guard end > start, !hard.contains(where: { $0.start < end && start < $0.end }) else { continue }
+            guard !placed.contains(where: { $0.start < end && start < $0.end }) else { continue }
+            let kind = BlockKind(rawValue: b.kind) ?? .focus
+            var block = PlanBlock(kind: kind, title: b.title, start: start, end: end, note: b.note, source: .wren,
+                                  thingsID: b.thingsId.flatMap { id in todos.contains { $0.id == id } ? id : nil },
+                                  busy: b.busy ?? kind.busyByDefault, state: .draft)
+            block.items = b.items?.filter { i in todos.contains { $0.id == i.thingsId } }
+                .map { BlockItem(thingsID: $0.thingsId, title: $0.title, minutes: $0.minutes ?? 30) }
+            if block.items?.isEmpty == true { block.items = nil }
+            placed.append(block)
+        }
+        // A replacement sits beside the class it replaces.
+        for i in placed.indices {
+            if let r = fixed.first(where: { $0.state == .removed && $0.start < placed[i].end && placed[i].start < $0.end }) { placed[i].replaces = r.id }
+        }
+        plan.blocks = (fixed + placed).sorted { $0.start < $1.start }
+        plan.reasoning = ans.reasoning ?? ""
+        plan.learned = ans.learned ?? []
+        return plan
+    }
+
+    // MARK: Approving
+
+    /// Writes the plan: calendar events for new blocks, skipped classes freed, times on Things to-dos.
+    func approve(_ draft: DayPlan) async {
+        await MainActor.run { self.working = "Putting it on your calendar" }
+        var p = draft
+        p.approvedAt = Date()
+        let acct = writeAccount
+        var written = 0, steps: [String] = [], failures: [String] = []
+        let old = store.load(p.day)
+        // Remove what an earlier approval of this day wrote, so a replan moves instead of doubling.
+        if let old, let acct {
+            for b in old.blocks where b.source == .wren && b.eventID != nil && !p.blocks.contains(where: { $0.eventID == b.eventID }) {
+                try? await acct.delete(b.eventID!)
+            }
+        }
+        for i in p.blocks.indices {
+            let b = p.blocks[i]
+            if b.isFixed {
+                if b.state == .removed, let id = b.eventID, !b.title.hasPrefix("Skipping: "),
+                   let ev = (targetEvents + events).first(where: { $0.id == id }), let a = accounts.first(where: { $0.source == b.source }) {
+                    do { try await a.skip(ev); steps.append("Freed \(ev.title) on the calendar") } catch { failures.append("\(error)") }
+                }
+                continue
+            }
+            p.blocks[i].state = .kept
+            guard let acct else { continue }
+            do {
+                if let id = b.eventID { try await acct.update(id, p.blocks[i]) } else { p.blocks[i].eventID = try await acct.create(p.blocks[i]) }
+                written += 1
+            } catch { failures.append("\(error)") }
+        }
+        if acct != nil, written > 0 { steps.insert("Added \(written) block\(written == 1 ? "" : "s") to \(acct!.source == .outlook ? "Outlook" : "Google")", at: 0) }
+        if acct == nil { steps.append("Kept the plan in Plain. Connect a calendar to have it written there") }
+        // Times on the Things to-dos, as reminders at the block's start.
+        var timed = 0
+        for b in p.blocks where b.source == .wren {
+            for (id, at) in ([b.thingsID].compactMap { $0 }.map { ($0, b.start) } + (b.items ?? []).map { ($0.thingsID, b.start) }) {
+                if (try? await things.request("PATCH", "tasks/\(id)", body: ["when": p.day, "reminder": HTTP.iso.string(from: at)])) != nil { timed += 1 }
+            }
+        }
+        if timed > 0 { steps.append("Put times on \(timed) to-do\(timed == 1 ? "" : "s") in Things 4") }
+        memory.learn(p.learned)
+        if !p.learned.isEmpty { steps.append("Learned: \(p.learned.joined(separator: " "))") }
+        store.save(p)
+        let saved = p
+        await MainActor.run {
+            self.working = nil
+            if Day.key(self.day) == saved.day { self.plan = saved }
+            self.pending = nil
+            self.checkIn = nil
+            let weekday = Day.date(saved.day).map { DateFormatter().weekdaySymbols[Calendar.current.component(.weekday, from: $0) - 1] } ?? "The day"
+            self.say(failures.isEmpty ? "\(weekday) is set. I'll remind you as each block starts." : "\(weekday) is mostly set, but \(failures.count) change\(failures.count == 1 ? "" : "s") didn't reach the calendar: \(failures.first!)", steps: steps)
+        }
+        await refresh()
+    }
+
+    // MARK: Plan vs actual
+
+    func reviewToday(now: Date = Date()) async -> DayReview? {
+        let key = Day.key(now)
+        guard let p = store.load(key), p.isApproved else { return nil }
+        let start = Calendar.current.startOfDay(for: now)
+        let sessions = (app?.store.sessions ?? []).filter { $0.start >= start && !$0.canceled }
+        let tide = (try? await TideAPI.sessions(from: start)) ?? []
+        let completed = (try? await things.request("GET", "tasks", query: ["status": "completed", "completed-since": key, "limit": "200"]) as? [[String: Any]]) ?? []
+        let doneIDs = Set(completed.compactMap { $0["id"] as? String })
+        var r = DayReview(day: key)
+        r.sessions = sessions
+        r.done = completed.compactMap { $0["title"] as? String }
+        r.studyMinutes = tide.filter { Calendar.current.isDate($0.start, inSameDayAs: now) }.reduce(0) { $0 + $1.minutes }
+        for b in p.blocks where b.source == .wren && [.work, .focus, .study, .todo].contains(b.kind) {
+            r.plannedFocus += b.minutes
+            let did = sessions.reduce(0.0) { sum, s in sum + max(0, min(s.end, b.end).timeIntervalSince(max(s.start, b.start))) } / 60
+            let ids = [b.thingsID].compactMap { $0 } + (b.items ?? []).map(\.thingsID)
+            let finished = !ids.isEmpty && ids.allSatisfy(doneIDs.contains)
+            if !finished && did < Double(b.minutes) * 0.5 && b.end < now { r.slipped.append(b) }
+        }
+        r.actualFocus = sessions.reduce(0) { $0 + $1.minutes } + r.studyMinutes
+        if let usage = app?.appUsage.allSegments(now: now) {
+            var byApp: [String: TimeInterval] = [:]
+            for s in usage where s.end > start { byApp[s.name, default: 0] += s.end.timeIntervalSince(max(s.start, start)) }
+            r.topApps = byApp.sorted { $0.value > $1.value }.prefix(6).map { ($0.key, Int($0.value / 60)) }.filter { $0.1 >= 5 }
+        }
+        return r
+    }
+
+    // MARK: Daily summary note
+
+    /// Writes "where my time and attention went" for `date` into the notes folder.
+    @discardableResult
+    func writeSummary(for date: Date) async -> URL? {
+        let key = Day.key(date)
+        let r = await reviewToday(now: date) ?? DayReview(day: key)
+        let start = Calendar.current.startOfDay(for: date)
+        let sessions = (app?.store.sessions ?? []).filter { $0.start >= start && $0.start < start.addingTimeInterval(86_400) && !$0.canceled }
+        var facts = ["Date: \(key)"]
+        facts.append("Focus sessions in Plain: " + (sessions.isEmpty ? "none" : sessions.map { "\($0.label) \($0.minutes) min (\(Day.hhmm($0.start)))" }.joined(separator: "; ")))
+        facts.append("Study in Tide: \(r.studyMinutes) min")
+        facts.append("Apps in front (min): " + (r.topApps.isEmpty ? "not tracked" : r.topApps.map { "\($0.name) \($0.minutes)" }.joined(separator: ", ")))
+        facts.append("Finished in Things: " + (r.done.isEmpty ? "nothing" : r.done.joined(separator: "; ")))
+        if r.plannedFocus > 0 { facts.append("Planned \(r.plannedFocus) min of focused work, did \(r.actualFocus)") }
+        facts.append("Slipped: " + (r.slipped.isEmpty ? "nothing" : r.slipped.map(\.title).joined(separator: "; ")))
+        let system = """
+        You write the user's end-of-day note: where their time and attention went, what got done, what slipped, \
+        and one or two honest observations. Second person, plain and warm, no hype, British spelling. Markdown with \
+        these headings: ## Where the time went, ## Done, ## Slipped, ## Noticed. Under 220 words. Use only the facts given.
+        """
+        var body: String
+        if let text = try? await ClaudeCLI.ask(facts.joined(separator: "\n"), system: system, model: settings.model), !text.isEmpty {
+            body = text
+        } else {
+            body = "## Where the time went\n" + (r.topApps.map { "- \($0.name): \(Day.duration($0.minutes))" }.joined(separator: "\n"))
+            body += "\n\n## Done\n" + (r.done.isEmpty ? "- Nothing ticked off in Things" : r.done.map { "- \($0)" }.joined(separator: "\n"))
+            body += "\n\n## Slipped\n" + (r.slipped.isEmpty ? "- Nothing" : r.slipped.map { "- \($0.title)" }.joined(separator: "\n"))
+        }
+        let df = DateFormatter(); df.dateFormat = "EEEE d MMMM"
+        let note = "---\ndate: \(key)\nfocus_minutes: \(r.actualFocus)\nstudy_minutes: \(r.studyMinutes)\n---\n\n# \(df.string(from: date))\n\n\(body)\n"
+        let folder = URL(fileURLWithPath: (settings.notesFolder as NSString).expandingTildeInPath, isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appendingPathComponent("\(key).md")
+        do { try note.write(to: url, atomically: true, encoding: .utf8) } catch { return nil }
+        if var p = store.load(key) { p.summaryPath = url.path; store.save(p) }
+        await MainActor.run { self.say("Today's note is in \(folder.lastPathComponent).", steps: ["Wrote \(key).md"]) }
+        return url
+    }
+
+    // MARK: Reminders while blocks run
+
+    func checkNudge(_ now: Date) {
+        let key = Day.key(now)
+        guard var p = store.load(key), p.isApproved else { if nudge != nil { nudge = nil; onNudge?(nil) }; return }
+        let active = p.blocks.firstIndex { b in
+            b.source == .wren && [.work, .focus, .study, .todo].contains(b.kind) && b.start <= now && now < b.end.addingTimeInterval(-300) && !b.skipped
+        }
+        guard let i = active else { if nudge != nil { nudge = nil; onNudge?(nil) }; return }
+        if app?.isRunning == true {
+            if !p.blocks[i].started { p.blocks[i].started = true; store.save(p); if key == Day.key(day) { plan = p } }
+            if nudge != nil { nudge = nil; onNudge?(nil) }
+            return
+        }
+        let last = p.blocks[i].nudgedAt ?? .distantPast
+        guard now.timeIntervalSince(last) >= Double(settings.nudgeMinutes * 60) else { return }
+        p.blocks[i].nudgedAt = now
+        store.save(p)
+        if key == Day.key(day) { plan = p }
+        let b = p.blocks[i]
+        nudge = b
+        onNudge?(b)
+        let again = last != .distantPast
+        notify(id: "nudge", title: again ? "Still on \(b.title)?" : "\(b.title) starts now",
+               body: (b.items?.first?.title ?? b.note ?? "Until \(Day.time.string(from: b.end))"), action: "plain://plan")
+    }
+
+    /// Starts a Plain session for the reminder's block (its next unfinished item, if it holds several).
+    func startNudged() {
+        guard let b = nudge, let app else { return }
+        let item = b.items?.first
+        let left = Int(b.end.timeIntervalSinceNow / 60)
+        let minutes = max(10, min(settings.focusMinutes, left))
+        let category: Category = b.kind == .study ? .study : .work
+        app.start(SessionPlan(title: item?.title ?? b.title, category: category, minutes: minutes, taskID: item?.thingsID ?? b.thingsID))
+        markBlock(b.id) { $0.started = true }
+        nudge = nil
+        onNudge?(nil)
+    }
+
+    /// "Start in Plain" on a block in the day view.
+    func startBlock(_ b: PlanBlock) {
+        guard let app else { return }
+        let item = b.items?.first
+        let left = Int(b.end.timeIntervalSince(max(Date(), b.start)) / 60)
+        app.start(SessionPlan(title: item?.title ?? b.title, category: b.kind == .study ? .study : .work,
+                              minutes: max(10, min(settings.focusMinutes, left)), taskID: item?.thingsID ?? b.thingsID))
+        if Calendar.current.isDateInToday(b.start) { markBlock(b.id) { $0.started = true } }
+    }
+
+    func snoozeNudge() { nudge = nil; onNudge?(nil) }
+
+    func skipNudged() {
+        guard let b = nudge else { return }
+        markBlock(b.id) { $0.skipped = true }
+        nudge = nil
+        onNudge?(nil)
+    }
+
+    private func markBlock(_ id: String, _ change: (inout PlanBlock) -> Void) {
+        let key = Day.key(Date())
+        guard var p = store.load(key), let i = p.blocks.firstIndex(where: { $0.id == id }) else { return }
+        change(&p.blocks[i])
+        store.save(p)
+        if key == Day.key(day) { plan = p }
+    }
+
+    // MARK: Talking to Wren
+
+    func say(_ text: String, steps: [String] = [], timetable: [TimetableClass]? = nil) {
+        messages.append(WrenMessage(role: .wren, text: text, steps: steps, timetable: timetable))
+        saveThread()
+    }
+
+    private func saveThread() { JSONFiles.save(Array(messages.suffix(200)), to: PlainPaths.file("wren-thread.json")) }
+
+    struct ChatAnswer: Decodable {
+        struct Class: Decodable { var weekday: Int; var start: String; var end: String; var title: String; var room: String? }
+        struct NewRoutine: Decodable { var title: String; var minutes: Int; var when: String?; var days: [Int]? }
+        var reply: String
+        var timetable: [Class]?
+        var until: String?
+        var routine: NewRoutine?
+        var blocks: [DraftAnswer.Block]?
+        var skip: [String]?
+        var remember: [String]?
+    }
+
+    static let chatSystem = """
+    You are Wren, the planning agent in Plain. You talk with the user about their day and change their plan \
+    when they ask. Today is given with the current time, the day's plan, the calendar and their to-dos.
+    - If they paste a class timetable, return it as "timetable" (weekday 1=Sunday … 7=Saturday, 24-hour times) \
+      and "until" (YYYY-MM-DD, the end of term if they say it, else 14 weeks from today). Don't change the plan.
+    - If they want something regular in their days (reading a novel, the gym), return "routine" \
+      {title, minutes, when: morning|afternoon|evening|any, days: [weekday numbers] or []}.
+    - If something came up (a friend is over, they're going out, a meeting appeared) or they ask to move things, \
+      return "blocks": the full new set of Wren's blocks for the rest of the viewed day from now on (same shape as \
+      planning: kind, title, start, end, note, thingsId, busy, items). Add a "personal" block for the new thing. \
+      Move displaced work later, or leave it out and say it goes to tomorrow.
+    - If they tell you a lasting fact about how they work, return it in "remember".
+    - "reply" is one to three short sentences to the user, plain and direct.
+    Answer with JSON only: {"reply","timetable","until","routine","blocks","skip","remember"} (omit what you don't use).
+    """
+
+    func send(_ text: String) {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        messages.append(WrenMessage(role: .me, text: t))
+        saveThread()
+        working = "Thinking"
+        Task { await reply(to: t) }
+    }
+
+    func reply(to text: String) async {
+        let now = Date()
+        let viewed = day
+        var prompt = "Now: \(Day.key(now)) \(Day.hhmm(now)). Viewing: \(Day.key(viewed)).\n"
+        prompt += context(target: viewed, events: events, studyAvg: nil)
+        let mine = (pending ?? plan).blocks.filter { !$0.isFixed }
+        prompt += "\n\nWren's blocks on the viewed day:\n" + (mine.isEmpty ? "(none)" : mine.map { "- \(Day.hhmm($0.start))–\(Day.hhmm($0.end)) [\($0.kind.rawValue)] \($0.title)" }.joined(separator: "\n"))
+        prompt += "\n\nConversation so far:\n" + messages.suffix(8).map { "\($0.role == .me ? "User" : "Wren"): \($0.text)" }.joined(separator: "\n")
+        do {
+            let a = try await ClaudeCLI.askJSON(prompt, system: Self.chatSystem, as: ChatAnswer.self, model: settings.model)
+            await MainActor.run { self.apply(a, viewed: viewed, now: now) }
+        } catch {
+            await MainActor.run {
+                self.working = nil
+                self.say("I couldn't reach Claude: \(error)")
+            }
+        }
+    }
+
+    private func apply(_ a: ChatAnswer, viewed: Date, now: Date) {
+        working = nil
+        var steps: [String] = []
+        var classes: [TimetableClass]?
+        if let t = a.timetable, !t.isEmpty {
+            classes = t.map { TimetableClass(weekday: $0.weekday, start: $0.start, end: $0.end, title: $0.title, room: $0.room) }
+            UserDefaults.standard.set(a.until, forKey: "plannerTermEnd")
+            steps.append("Read your timetable")
+        }
+        if let r = a.routine {
+            routines.append(Routine(title: r.title, minutes: max(10, r.minutes), when: Routine.When(rawValue: r.when ?? "evening") ?? .evening, days: r.days ?? []))
+            steps.append("Added \(r.title) to your routines")
+        }
+        if let rem = a.remember, !rem.isEmpty { memory.learn(rem); steps.append("Remembered: \(rem.joined(separator: " "))") }
+        if let blocks = a.blocks, !blocks.isEmpty {
+            // Keep what already happened; replace the rest of the day with Wren's new blocks.
+            let base = pending ?? plan
+            let past = base.blocks.filter { !$0.isFixed && $0.end <= now }
+            var next = build(DraftAnswer(blocks: blocks, skip: a.skip), target: viewed, events: events, answers: base.answers)
+            next.blocks = (past + next.blocks.filter { !$0.isFixed }).sorted { $0.start < $1.start }
+            next.answers = base.answers
+            next.approvedAt = nil
+            pending = next
+            steps.append("Drafted the change. Dashed blocks are new")
+        }
+        messages.append(WrenMessage(role: .wren, text: a.reply, steps: steps, timetable: classes))
+        saveThread()
+    }
+
+    func applyPending() {
+        guard let p = pending else { return }
+        Task { await approve(p) }
+    }
+
+    func discardPending() { pending = nil }
+
+    /// Adds a pasted timetable's classes as weekly events.
+    func addTimetable(_ messageID: UUID) {
+        guard let i = messages.firstIndex(where: { $0.id == messageID }), let classes = messages[i].timetable else { return }
+        guard let acct = writeAccount else { say("Connect Outlook or Google first, then I'll add these."); return }
+        working = "Adding your classes"
+        let until = (UserDefaults.standard.string(forKey: "plannerTermEnd")).flatMap(Day.date)
+            ?? Calendar.current.date(byAdding: .weekOfYear, value: 14, to: Date())!
+        Task {
+            var added = 0, failure: String?
+            for c in classes {
+                do { try await acct.addWeekly(c, from: Date(), until: until); added += 1 } catch { failure = "\(error)" }
+            }
+            await MainActor.run {
+                self.working = nil
+                self.knownClasses.formUnion(classes.map { $0.title.lowercased() })
+                self.messages[i].timetableAdded = failure == nil
+                self.saveThread()
+                self.say(failure == nil ? "Added \(added) weekly classes. They show as busy, so Teams shows you in class." : "Added \(added) of \(classes.count). The rest failed: \(failure!)")
+            }
+            await self.refresh()
+        }
+    }
+
+    // MARK: Connections
+
+    func connectOutlook() {
+        connecting = .outlook
+        Task {
+            do {
+                let code = try await outlook.startSignIn()
+                await MainActor.run {
+                    self.outlookCode = code
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(code.userCode, forType: .string)
+                    NSWorkspace.shared.open(URL(string: code.url)!)
+                }
+                try await outlook.finishSignIn(code)
+                await MainActor.run { self.outlookCode = nil; self.connecting = nil; self.say("Outlook is connected\(self.outlook.token?.email.map { " as \($0)" } ?? "").") }
+                await refresh()
+            } catch {
+                await MainActor.run { self.outlookCode = nil; self.connecting = nil; self.problem = "\(error)" }
+            }
+        }
+    }
+
+    func connectGoogle() {
+        connecting = .google
+        Task {
+            do {
+                try await google.signIn()
+                await MainActor.run { self.connecting = nil; self.say("Google is connected\(self.google.token?.email.map { " as \($0)" } ?? "").") }
+                await refresh()
+            } catch {
+                await MainActor.run { self.connecting = nil; self.problem = "\(error)" }
+            }
+        }
+    }
+
+    func disconnect(_ s: BlockSource) {
+        if s == .outlook { outlook.disconnect() } else { google.disconnect() }
+        objectWillChange.send()
+        Task { await refresh() }
+    }
+
+    func forgetMemory(_ line: String) { memory.lines = memory.lines.filter { $0 != line }; objectWillChange.send() }
+
+    // MARK: Previews and tests
+
+    /// Fills the planner with fixed data for snapshots, without touching disk or the network.
+    func preview(plan p: DayPlan, events evs: [CalendarEvent], todos ts: [PlannerTodo], messages ms: [WrenMessage], day d: Date) {
+        day = d; plan = p; events = evs; todos = ts; messages = ms; thingsOK = true; tideOK = true; lastSync = Date()
+    }
+
+    func previewPending(_ p: DayPlan?) { pending = p }
+}
+
+/// Plans a day without Claude: protected windows filled with matching to-dos, priorities in the
+/// first free hours, breaks after each focus block, lunch, routines and study in the evening.
+struct LocalScheduler {
+    var settings: PlannerSettings
+    var routines: [Routine]
+
+    func plan(day: Date, answers a: CheckInAnswers, events fixed: [PlanBlock], todos: [PlannerTodo], studyAvg: Int?) -> DayPlan {
+        var plan = DayPlan(day: Day.key(day))
+        var fixedBlocks = fixed
+        for i in fixedBlocks.indices where a.skippedClasses.contains(fixedBlocks[i].eventID ?? "") { fixedBlocks[i].state = .removed; fixedBlocks[i].busy = false }
+        var taken: [(Date, Date)] = fixedBlocks.filter { $0.state != .removed && $0.busy }.map { ($0.start, $0.end) }
+        var out: [PlanBlock] = []
+        let focus = a.energy == .low ? 30 : a.energy == .plenty ? max(settings.focusMinutes, 75) : settings.focusMinutes
+        let brk = settings.breakMinutes
+        let lo = Day.at(day, settings.dayStart) ?? Day.at(day, 7, 30)
+        let hi = (Day.at(day, settings.dayEnd) ?? Day.at(day, 22)).addingTimeInterval(a.energy == .low ? -3600 : 0)
+
+        func free(_ s: Date, _ e: Date) -> Bool { !taken.contains { $0.0 < e && s < $0.1 } }
+        func take(_ b: PlanBlock) { out.append(b); taken.append((b.start, b.end)) }
+        /// The first free stretch of `minutes` inside [from, to).
+        func slot(_ minutes: Int, from: Date, to: Date) -> Date? {
+            var t = from
+            while t.addingTimeInterval(Double(minutes * 60)) <= to {
+                let e = t.addingTimeInterval(Double(minutes * 60))
+                if free(t, e) { return t }
+                t = t.addingTimeInterval(5 * 60)
+            }
+            return nil
+        }
+
+        let byID = Dictionary(todos.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        var queue: [PlannerTodo] = a.priorities.compactMap { byID[$0] } + todos.filter { !a.priorities.contains($0.id) }
+        var used = Set<String>()
+
+        // Lunch first so windows flow around it.
+        if let l = Day.at(day, settings.lunch), let s = slot(45, from: l.addingTimeInterval(-1800), to: l.addingTimeInterval(5400)) {
+            take(PlanBlock(kind: .rest, title: "Lunch", start: s, end: s.addingTimeInterval(45 * 60), busy: false))
+        }
+
+        for w in a.windows {
+            guard let ws = Day.at(day, w.start), let we = Day.at(day, w.end) else { continue }
+            var t = ws
+            let pool = queue.filter { w.kind == .study ? $0.isStudy : !$0.isStudy }
+            var idx = 0
+            while t.addingTimeInterval(Double(25 * 60)) <= we {
+                let len = min(focus, Int(we.timeIntervalSince(t) / 60))
+                let e = t.addingTimeInterval(Double(len * 60))
+                guard free(t, e) else { t = t.addingTimeInterval(5 * 60); continue }
+                var items: [BlockItem] = []
+                var budget = len
+                while idx < pool.count, budget >= 10 {
+                    let todo = pool[idx]; idx += 1
+                    if used.contains(todo.id) { continue }
+                    let m = min(todo.guessMinutes, budget)
+                    items.append(BlockItem(thingsID: todo.id, title: todo.title, minutes: m)); used.insert(todo.id); budget -= m
+                }
+                let title = w.kind == .study ? (items.first?.title ?? "Study in Tide") : (items.count == 1 ? items[0].title : "Work")
+                var b = PlanBlock(kind: w.kind, title: title, start: t, end: e, note: w.kind == .study ? "Study block" : "Work block", busy: true)
+                b.items = items.isEmpty ? nil : items
+                take(b)
+                t = e
+                let be = t.addingTimeInterval(Double(brk * 60))
+                if be < we, free(t, be) { take(PlanBlock(kind: .rest, title: "Break", start: t, end: be, busy: false)); t = be }
+            }
+        }
+        queue.removeAll { used.contains($0.id) }
+
+        // Priorities not yet placed get the first free focus slots.
+        var cursor = lo
+        for todo in queue.prefix(a.windows.isEmpty ? 5 : 2) where a.priorities.contains(todo.id) || a.windows.isEmpty {
+            let m = min(focus, todo.guessMinutes)
+            guard let s = slot(m, from: cursor, to: hi) else { break }
+            take(PlanBlock(kind: m <= 20 ? .todo : .focus, title: todo.title, start: s, end: s.addingTimeInterval(Double(m * 60)),
+                           note: todo.context, thingsID: todo.id, busy: m > 20))
+            let be = s.addingTimeInterval(Double((m + brk) * 60))
+            if free(s.addingTimeInterval(Double(m * 60)), be) { take(PlanBlock(kind: .rest, title: "Break", start: s.addingTimeInterval(Double(m * 60)), end: be, busy: false)) }
+            cursor = be
+        }
+
+        // Study in the evening when there's no study window.
+        if !a.windows.contains(where: { $0.kind == .study }), let m = studyAvg, m > 0,
+           let s = slot(min(m, 60), from: Day.at(day, 19), to: hi) {
+            take(PlanBlock(kind: .study, title: "Study in Tide", start: s, end: s.addingTimeInterval(Double(min(m, 60) * 60)), note: "Tide", busy: true))
+        }
+
+        for r in routines where r.applies(to: day) {
+            let (from, to): (Date, Date) = {
+                switch r.when {
+                case .morning: return (lo, Day.at(day, 12))
+                case .afternoon: return (Day.at(day, 13), Day.at(day, 18))
+                case .evening: return (Day.at(day, 18), hi)
+                case .any: return (lo, hi)
+                }
+            }()
+            if let s = slot(r.minutes, from: from, to: to) {
+                take(PlanBlock(kind: .personal, title: r.title, start: s, end: s.addingTimeInterval(Double(r.minutes * 60)), note: "Routine", busy: false))
+            }
+        }
+
+        plan.blocks = (fixedBlocks + out).sorted { $0.start < $1.start }
+        plan.reasoning = "Planned by Plain's own scheduler: your windows first, then priorities in the free hours, with breaks after each block."
+        return plan
+    }
+}

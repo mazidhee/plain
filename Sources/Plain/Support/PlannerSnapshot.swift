@@ -1,0 +1,104 @@
+import SwiftUI
+
+/// `Plain --planner-snapshot <dir>`: the planner window in its main states, with made-up data.
+enum PlannerSnapshot {
+    static func run(to dir: URL) {
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let model = AppModel.shared
+        let planner = Planner.shared
+        planner.app = model
+        let day = Day.date("2026-11-16")!
+        func at(_ s: String) -> Date { Day.at(day, s)! }
+
+        let todos = [
+            PlannerTodo(id: "mix", title: "Integrating Mixpanel into Metabase", context: "Metabase", area: "Work", deadline: Day.date("2026-11-09"), tags: ["Important"]),
+            PlannerTodo(id: "pkg", title: "Package application for staging", context: "Bank reconciliation", area: "Work", deadline: Day.date("2026-11-09"), tags: ["Important"]),
+            PlannerTodo(id: "flag", title: "Automatic flag of data patterns", context: "Metabase", area: "Work"),
+            PlannerTodo(id: "pull", title: "Pull event from Mixpanel", context: "Work", area: "Work", tags: ["Important"]),
+            PlannerTodo(id: "risk", title: "Prepare for risk AC", context: "Work", area: "Work"),
+            PlannerTodo(id: "ver", title: "Reply to Veronica re risk AVP", context: "Work", area: "Work"),
+            PlannerTodo(id: "fey", title: "Internal reporting for Feyikemi", context: "Metabase", area: "Work"),
+            PlannerTodo(id: "raft", title: "Lesson: Raft log replication", context: "Distributed systems", tags: ["tide"]),
+            PlannerTodo(id: "sql", title: "Practice: SQL window functions", context: "Data engineering", tags: ["tide"]),
+        ]
+        let events = [
+            CalendarEvent(id: "ds", title: "Distributed Systems", start: at("09:00"), end: at("11:00"), location: "LT2", busy: true, source: .outlook, tags: ["Class"]),
+            CalendarEvent(id: "kenny", title: "Sync with Kenny", start: at("11:15"), end: at("11:45"), location: "Teams", busy: true, source: .outlook),
+            CalendarEvent(id: "dm", title: "Data Mining", start: at("14:00"), end: at("16:00"), location: "Lab 3", busy: true, source: .outlook, tags: ["Class"]),
+            CalendarEvent(id: "riskac", title: "Risk AC", start: at("16:15"), end: at("17:00"), location: "Teams", busy: true, source: .outlook),
+        ]
+        func b(_ k: BlockKind, _ t: String, _ a: String, _ e: String, note: String? = nil, items: [BlockItem]? = nil, busy: Bool? = nil) -> PlanBlock {
+            var x = PlanBlock(kind: k, title: t, start: at(a), end: at(e), note: note, busy: busy ?? k.busyByDefault, state: .kept)
+            x.items = items
+            return x
+        }
+        var plan = DayPlan(day: "2026-11-16")
+        plan.blocks = [
+            b(.work, "Work", "07:45", "08:50", note: "Work block", items: [BlockItem(thingsID: "mix", title: "Integrating Mixpanel into Metabase", minutes: 50), BlockItem(thingsID: "pull", title: "Pull event from Mixpanel", minutes: 15)]),
+            b(.rest, "Break", "11:00", "11:15"),
+            b(.focus, "Package application for staging", "11:50", "12:40", note: "Bank reconciliation"),
+            b(.rest, "Lunch", "12:40", "13:25"),
+            b(.todo, "Prepare for risk AC", "13:25", "13:55", note: "Before the 4:15 meeting", busy: false),
+            b(.rest, "Break", "16:00", "16:15"),
+            b(.todo, "Reply to Veronica, update Martins and Tolu", "17:00", "17:30", note: "Admin", busy: false),
+            b(.rest, "Dinner and a walk", "17:30", "18:45"),
+            b(.study, "Study", "19:00", "20:30", note: "Study block", items: [BlockItem(thingsID: "raft", title: "Lesson: Raft log replication", minutes: 50), BlockItem(thingsID: "sql", title: "Practice: SQL window functions", minutes: 30)]),
+            b(.personal, "Read: Things Fall Apart", "21:00", "21:50", note: "Routine", busy: false),
+        ]
+        plan.approvedAt = Date()
+        let msgs = [
+            WrenMessage(role: .me, text: "Here's my timetable\nMON 9-11 CSC412 Distributed Systems LT2\nMON 2-4 CSC431 Data Mining Lab 3\nTUE 10-12 CSC405 Software Architecture LT1"),
+            WrenMessage(role: .wren, text: "Three weekly classes. I'll add them as busy, so Teams shows you in class. They repeat until 11 December.",
+                        steps: ["Read your timetable"], timetable: [
+                            TimetableClass(weekday: 2, start: "09:00", end: "11:00", title: "Distributed Systems", room: "LT2"),
+                            TimetableClass(weekday: 2, start: "14:00", end: "16:00", title: "Data Mining", room: "Lab 3"),
+                            TimetableClass(weekday: 3, start: "10:00", end: "12:00", title: "Software Architecture", room: "LT1"),
+                        ]),
+            WrenMessage(role: .me, text: "I want to read a novel most evenings, about 50 minutes"),
+            WrenMessage(role: .wren, text: "Added. I'll find 50 quiet minutes each evening, after study.", steps: ["Added Read: Things Fall Apart to your routines"]),
+        ]
+        planner.routines = [Routine(title: "Read: Things Fall Apart", minutes: 50, when: .evening)]
+        planner.preview(plan: plan, events: events, todos: todos, messages: msgs, day: day)
+
+        let dashboard = DashboardData(model: model)
+        func shot(_ name: String, _ page: PlannerPage = .day) {
+            Snapshot.render(PlannerView(planner: planner, model: model, dashboard: dashboard, startPage: page).frame(width: 1380, height: 880), to: dir.appendingPathComponent("\(name).png"))
+        }
+        shot("planner-day")
+
+        // The check-in: a question, then the draft.
+        let qs = planner.questions(for: day, events: events, todos: todos)
+        var c = CheckIn(target: day, phase: .asking, questions: qs)
+        for q in qs { c.picks[q.key] = planner.defaultPicks(q) }
+        c.picks[.classes] = ["ds"]
+        planner.checkIn = c
+        shot("planner-question")
+
+        var review = DayReview(day: "2026-11-15")
+        review.plannedFocus = 250; review.actualFocus = 205; review.studyMinutes = 70
+        review.done = ["Write on rehab", "Find Veronica a time next week", "Review 24 flashcards"]
+        review.slipped = [b(.focus, "Local MLX Gemma 4", "20:40", "21:40")]
+        review.topApps = [("Ghostty", 142), ("Microsoft Teams", 96), ("Tide", 70), ("Safari", 41)]
+        planner.checkIn = CheckIn(target: day, phase: .review, questions: qs, review: review)
+        shot("planner-review")
+
+        var draft = plan
+        draft.approvedAt = nil
+        let skipped = planner.fixedBlock(events[2])
+        var removed = skipped; removed.state = .removed
+        var instead = b(.focus, "Automatic flag of data patterns", "14:15", "15:30", note: "In place of Data Mining")
+        instead.replaces = removed.id
+        draft.blocks = (draft.blocks.map { var x = $0; x.state = .draft; return x } + events.filter { $0.id != "dm" }.map(planner.fixedBlock) + [removed, instead]).sorted { $0.start < $1.start }
+        draft.reasoning = "Your two overdue tasks go first, before class, when you're freshest. Prep for risk AC sits just before the meeting. Study comes after dinner, as it has the last two weeks."
+        draft.learned = ["Metabase tasks take you about 1.4× the first estimate."]
+        c.phase = .ready
+        c.draft = draft
+        planner.checkIn = c
+        shot("planner-draft")
+
+        planner.checkIn = nil
+        shot("planner-connections", .connections)
+        Snapshot.render(NudgeCard(planner: planner, block: plan.blocks[0]).padding(20).background(Color(hex: 0x3a5068)), to: dir.appendingPathComponent("planner-nudge.png"))
+        print("Planner snapshots written to \(dir.path)")
+    }
+}

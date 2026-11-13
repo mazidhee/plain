@@ -14,6 +14,35 @@ if args.contains("--selftest") {
     NSApp.setActivationPolicy(.accessory)
     Snapshot.run(to: URL(fileURLWithPath: dir))
     exit(0)
+} else if let dir = argument(after: "--planner-snapshot") {
+    _ = NSApplication.shared
+    NSApp.setActivationPolicy(.accessory)
+    PlannerSnapshot.run(to: URL(fileURLWithPath: dir))
+    exit(0)
+} else if args.contains("--plan-check") {
+    // Drafts tomorrow from the real Things list with Claude, and prints it. Writes nothing.
+    let planner = Planner.shared
+    let done = DispatchSemaphore(value: 0)
+    Task {
+        let target = Day.tomorrow()
+        let todos = await planner.loadTodos() ?? []
+        print("Things: \(todos.count) open to-dos")
+        planner.preview(plan: DayPlan(day: Day.key(target)), events: [], todos: todos, messages: [], day: target)
+        var a = CheckInAnswers()
+        a.windows = [.init(kind: .work, start: "09:00", end: "12:00"), .init(kind: .study, start: "19:00", end: "20:30")]
+        a.priorities = Array(planner.rankTodos(todos, on: target).prefix(2).map(\.id))
+        a.note = "Friend coming over around 5pm for an hour. I want to read a novel in the evening."
+        let t0 = Date()
+        do {
+            let p = try await planner.draftWithClaude(target: target, answers: a, events: [], studyAvg: 45, review: nil)
+            print("Claude answered in \(Int(Date().timeIntervalSince(t0)))s")
+            for b in p.blocks { print("  \(Day.hhmm(b.start))–\(Day.hhmm(b.end)) [\(b.kind.rawValue)] \(b.title)\(b.items.map { " ← " + $0.map(\.title).joined(separator: "; ") } ?? "")") }
+            print("Reasoning: \(p.reasoning)")
+        } catch { print("Claude failed: \(error)") }
+        done.signal()
+    }
+    while done.wait(timeout: .now() + 0.1) == .timedOut { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+    exit(0)
 } else if let path = argument(after: "--make-icon") {
     AppIcon.write(to: URL(fileURLWithPath: path))
     exit(0)
