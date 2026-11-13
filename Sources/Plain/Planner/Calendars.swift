@@ -30,6 +30,9 @@ enum CalendarFailure: Error, CustomStringConvertible, Equatable {
 protocol CalendarAccount: AnyObject {
     var source: BlockSource { get }
     var token: OAuthToken? { get }
+    var isConnected: Bool { get }
+    /// How the calendar is named to the user: "Outlook", "Google", "Work (Exchange)".
+    var name: String { get }
     func events(from: Date, to: Date) async throws -> [CalendarEvent]
     func create(_ block: PlanBlock) async throws -> String
     func update(_ id: String, _ block: PlanBlock) async throws
@@ -111,6 +114,7 @@ enum HTTP {
 /// the user enters it at microsoft.com/devicelogin, and no password ever touches Plain.
 final class OutlookCalendar: CalendarAccount {
     let source = BlockSource.outlook
+    let name = "Outlook"
     static let keychainAccount = "outlook-oauth"
     static let scopes = "offline_access User.Read Calendars.ReadWrite"
     private(set) var token: OAuthToken? = OutlookCalendar.loadToken()
@@ -272,6 +276,7 @@ final class OutlookCalendar: CalendarAccount {
 /// A Google account, signed in in the browser and handed back to Plain on a one-time local port.
 final class GoogleCalendar: CalendarAccount {
     let source = BlockSource.google
+    let name = "Google"
     static let keychainAccount = "google-oauth"
     static let scopes = "openid email https://www.googleapis.com/auth/calendar.events"
     private(set) var token: OAuthToken? = GoogleCalendar.loadToken()

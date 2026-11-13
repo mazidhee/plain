@@ -45,6 +45,7 @@ enum P {
         switch b.source {
         case .outlook: return "O"
         case .google: return "G"
+        case .mac: return "◷"
         case .tide: return "T"
         case .things: return "✓"
         case .wren:

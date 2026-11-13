@@ -113,7 +113,11 @@ enum PlannerSnapshot {
         prof.snacks = 2; prof.maxGapHours = 3.5
         prof.training = .init(kind: "Gym, strength", minutes: 60, days: [2, 4, 6], when: .evening)
         planner.profile = prof
-        shot("planner-connections", .connections)
+        for t in SettingsTab.allCases {
+            ConnectionsPage.startTab = t
+            shot("planner-settings-\(t.rawValue)", .connections)
+        }
+        ConnectionsPage.startTab = .calendars
         Snapshot.render(YouSection(planner: planner).frame(width: 760).padding(.horizontal, 28).padding(.bottom, 20).background(P.ink0), to: dir.appendingPathComponent("planner-you.png"))
         Snapshot.render(TodoActions(planner: planner, todo: PlannerTodo(json: ["id": "mix", "title": "Integrating Mixpanel into Metabase", "deadline": "2026-11-09",
             "project": ["title": "Metabase"], "notes": "Leke asked for a way to bring Mixpanel into Metabase through the API."])!, day: day) {}, to: dir.appendingPathComponent("planner-todo-actions.png"))

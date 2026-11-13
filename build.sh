@@ -60,6 +60,8 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
     <dict>
         <key>NSAllowsLocalNetworking</key><true/>
     </dict>
+    <key>NSCalendarsFullAccessUsageDescription</key><string>Plain plans your day around the events in your calendars and adds the blocks you approve.</string>
+    <key>NSCalendarsUsageDescription</key><string>Plain plans your day around the events in your calendars and adds the blocks you approve.</string>
     <key>NSAppleEventsUsageDescription</key><string>Plain sends Wren's replies to your phone through Messages.</string>
     <key>NSHumanReadableCopyright</key><string>Copyright © 2026 mazidhee. MIT licensed.</string>
 </dict>

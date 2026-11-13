@@ -65,7 +65,7 @@ struct Sidebar: View {
                     planner.beginCheckIn()
                 }
                 NavRow(icon: "chart.bar", title: "Stats", on: page.value == .stats) { page.value = .stats }
-                NavRow(icon: "link", title: "Connections", on: page.value == .connections) { page.value = .connections }
+                NavRow(icon: "gearshape", title: "Settings", on: page.value == .connections) { page.value = .connections }
             }
             .padding(.horizontal, 10)
             .padding(.bottom, 12)
@@ -104,8 +104,7 @@ struct Sidebar: View {
             }
             Rectangle().fill(P.rule).frame(height: 1)
             VStack(alignment: .leading, spacing: 6) {
-                status(planner.outlook.isConnected || planner.google.isConnected,
-                       planner.outlook.isConnected ? "Outlook synced \(ago)" : planner.google.isConnected ? "Google synced \(ago)" : "No calendar connected")
+                status(!planner.accounts.isEmpty, planner.accounts.isEmpty ? "No calendar connected" : "Calendar synced \(ago)")
                 status(planner.thingsOK, planner.thingsOK ? (planner.tideOK ? "Things 4 and Tide are open" : "Things 4 is open") : "Things 4 isn't running")
             }
             .padding(.horizontal, 20).padding(.vertical, 12)

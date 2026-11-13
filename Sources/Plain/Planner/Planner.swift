@@ -1,3 +1,4 @@
+import EventKit
 import AppKit
 import Foundation
 import UserNotifications
@@ -117,6 +118,8 @@ final class Planner: ObservableObject {
     let memory: WrenMemory
     let outlook = OutlookCalendar()
     let google = GoogleCalendar()
+    /// The calendars already on this Mac, through Calendar.
+    let mac = MacCalendar()
     let things = ThingsClient()
     weak var app: AppModel?
     /// Texting Wren from the phone.
@@ -167,14 +170,22 @@ final class Planner: ObservableObject {
     var dayStart: String { profile.morning.isEmpty ? settings.dayStart : profile.wake }
     var dayEnd: String { profile.windDown.isEmpty ? settings.dayEnd : profile.bed }
 
-    /// The calendar Wren writes to: Outlook when connected, else Google.
+    /// The calendar Wren writes to: a direct Outlook sign-in when there is one, else the calendar
+    /// picked from this Mac, else Google.
     var writeAccount: CalendarAccount? {
         if outlook.isConnected { return outlook }
+        if mac.isConnected, mac.writeCalendar != nil { return mac }
         if google.isConnected { return google }
         return nil
     }
 
-    var accounts: [CalendarAccount] { [outlook, google].filter(\.isConnected) }
+    var accounts: [CalendarAccount] { [outlook, google, mac].filter(\.isConnected) }
+
+    /// One copy of each event when the same account comes in two ways (signed in and on the Mac).
+    static func dedupe(_ evs: [CalendarEvent]) -> [CalendarEvent] {
+        var seen = Set<String>()
+        return evs.filter { seen.insert("\($0.title.lowercased())|\(Int($0.start.timeIntervalSince1970))|\(Int($0.end.timeIntervalSince1970))").inserted }
+    }
 
     // MARK: Starting and ticking
 
@@ -183,6 +194,7 @@ final class Planner: ObservableObject {
         timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in self?.tick() }
         Task { await refresh() }
         Task { let p = await ClaudeCLI.status(); await MainActor.run { self.claudeProblem = p } }
+        mac.onChange = { [weak self] in Task { await self?.refresh() } }
         imessage.start()
         bedtime.start()
     }
@@ -211,7 +223,7 @@ final class Planner: ObservableObject {
         let tasks = await loadTodos()
         let tide = (try? await TideAPI.summary(days: 1)) != nil
         await MainActor.run {
-            self.events = evs.filter { !$0.isAllDay }.sorted { $0.start < $1.start }
+            self.events = Self.dedupe(evs.filter { !$0.isAllDay }).sorted { $0.start < $1.start }
             if let tasks { self.todos = tasks; self.thingsOK = true } else { self.thingsOK = false }
             self.tideOK = tide
             self.problem = issue
@@ -306,7 +318,7 @@ final class Planner: ObservableObject {
         for acct in accounts {
             if let e = try? await acct.events(from: date, to: Calendar.current.date(byAdding: .day, value: 1, to: date)!) { out += e }
         }
-        return out.filter { !$0.isAllDay }.sorted { $0.start < $1.start }
+        return Self.dedupe(out.filter { !$0.isAllDay }).sorted { $0.start < $1.start }
     }
 
     func questions(for target: Date, events: [CalendarEvent], todos: [PlannerTodo]) -> [CheckIn.Question] {
@@ -702,7 +714,7 @@ final class Planner: ObservableObject {
                 written += 1
             } catch { failures.append("\(error)") }
         }
-        if acct != nil, written > 0 { steps.insert("Added \(written) block\(written == 1 ? "" : "s") to \(acct!.source == .outlook ? "Outlook" : "Google")", at: 0) }
+        if acct != nil, written > 0 { steps.insert("Added \(written) block\(written == 1 ? "" : "s") to \(acct!.name)", at: 0) }
         if acct == nil { steps.append("Kept the plan in Plain. Connect a calendar to have it written there") }
         // Times on the Things to-dos, as reminders at the block's start.
         var timed = 0
@@ -1098,7 +1110,7 @@ final class Planner: ObservableObject {
     /// Adds a pasted timetable's classes as weekly events.
     func addTimetable(_ messageID: UUID) {
         guard let i = messages.firstIndex(where: { $0.id == messageID }), let classes = messages[i].timetable else { return }
-        guard let acct = writeAccount else { say("Connect Outlook or Google first, then I'll add these."); return }
+        guard let acct = writeAccount else { say("Connect a calendar in Connections first, then I'll add these."); return }
         working = "Adding your classes"
         let until = (UserDefaults.standard.string(forKey: "plannerTermEnd")).flatMap(Day.date)
             ?? Calendar.current.date(byAdding: .weekOfYear, value: 14, to: Date())!
@@ -1153,8 +1165,42 @@ final class Planner: ObservableObject {
         }
     }
 
+    /// Uses the calendars on this Mac: asks macOS once, then reads them all.
+    func connectMac() {
+        if mac.refused {
+            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars")!)
+            return
+        }
+        connecting = .mac
+        Task {
+            let ok = await mac.requestAccess()
+            await MainActor.run {
+                self.connecting = nil
+                self.mac.enabled = ok
+                self.objectWillChange.send()
+                if !ok { self.problem = "Plain needs Calendar access. Turn it on in System Settings, Privacy and Security, Calendars." }
+            }
+            await refresh()
+        }
+    }
+
+    func setWriteCalendar(_ c: EKCalendar) {
+        mac.writeCalendar = c
+        objectWillChange.send()
+    }
+
+    func showMacCalendar(_ c: EKCalendar, _ on: Bool) {
+        if on { mac.hiddenIDs.remove(c.calendarIdentifier) } else { mac.hiddenIDs.insert(c.calendarIdentifier) }
+        objectWillChange.send()
+        Task { await refresh() }
+    }
+
     func disconnect(_ s: BlockSource) {
-        if s == .outlook { outlook.disconnect() } else { google.disconnect() }
+        switch s {
+        case .outlook: outlook.disconnect()
+        case .mac: mac.enabled = false
+        default: google.disconnect()
+        }
         objectWillChange.send()
         Task { await refresh() }
     }

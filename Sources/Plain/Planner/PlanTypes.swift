@@ -28,7 +28,7 @@ enum BlockKind: String, Codable, CaseIterable {
 
 /// Where a block came from, or where it is written.
 enum BlockSource: String, Codable {
-    case outlook, google, things, tide, wren
+    case outlook, google, mac, things, tide, wren
 }
 
 /// One block on a day's plan.
@@ -58,7 +58,7 @@ struct PlanBlock: Codable, Identifiable, Equatable, Hashable {
 
     var minutes: Int { Int(end.timeIntervalSince(start) / 60) }
     /// Came from a calendar, rather than being suggested by Wren.
-    var isFixed: Bool { source == .outlook || source == .google }
+    var isFixed: Bool { source == .outlook || source == .google || source == .mac }
 }
 
 /// Something the user wants in their days that isn't a to-do: reading a novel, the gym.
