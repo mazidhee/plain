@@ -306,7 +306,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     private func open(_ url: URL) {
-        if url.host == "plan" {
+        if url.host == "wren", let say = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "say" })?.value {
+            planner.send(say)
+            openDashboard()
+        } else if url.host == "plan" {
             let checkIn = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.contains { $0.name == "checkin" } == true
             planner.onOpen?(checkIn)
         } else {
