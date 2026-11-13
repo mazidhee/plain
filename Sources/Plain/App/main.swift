@@ -33,6 +33,20 @@ if args.contains("--selftest") {
         a.priorities = Array(planner.rankTodos(todos, on: target).prefix(2).map(\.id))
         a.note = "Friend coming over around 5pm for an hour. I want to read a novel in the evening."
         if args.contains("--decide") { a = CheckInAnswers(); a.wrenDecides = true }
+        if args.contains("--life") {
+            var p = WrenProfile()
+            p.wake = "07:00"; p.bed = "23:30"; p.windDownMinutes = 45
+            p.morning = [.init(title: "Pray", minutes: 10), .init(title: "Shower", minutes: 15), .init(title: "Stretch", minutes: 10)]
+            p.windDown = [.init(title: "Phone away", minutes: 5), .init(title: "Read", minutes: 30), .init(title: "Plan check", minutes: 10)]
+            p.pantry = ["rice", "eggs", "bread", "plantain", "oats", "bananas", "chicken", "tomatoes", "pasta"]
+            p.dishes = [.init(name: "Jollof rice and chicken", minutes: 45, notes: nil), .init(name: "Fried plantain and eggs", minutes: 20, notes: nil),
+                        .init(name: "Oats with banana", minutes: 10, notes: nil), .init(name: "Pasta with tomato sauce", minutes: 25, notes: nil)]
+            p.cookingSkill = "Beginner: simple one-pot meals"
+            p.eatingGoal = "Eat more to gain weight; I tend to skip lunch"
+            p.mealsPerDay = 3; p.snacks = 2; p.maxGapHours = 3.5
+            p.training = .init(kind: "Gym, strength", minutes: 60, days: [1, 2, 3, 4, 5, 6, 7], when: .evening)
+            planner.profile = p
+        }
         let t0 = Date()
         do {
             let p = try await planner.draftWithClaude(target: target, answers: a, events: [], studyAvg: 45, review: nil)

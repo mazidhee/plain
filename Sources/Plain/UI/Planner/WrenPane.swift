@@ -67,7 +67,7 @@ struct WrenPane: View {
             HStack(spacing: 6) {
                 chip("Something came up") { draft.value = "Something came up: " }
                 chip("Block time") { draft.value = "Block time for work from " }
-                chip("Add a routine") { draft.value = "I want to make time for " }
+                chip("Meals and routines") { planner.startProfileSetup() }
             }
             VStack(alignment: .leading, spacing: 6) {
                 ZStack(alignment: .topLeading) {

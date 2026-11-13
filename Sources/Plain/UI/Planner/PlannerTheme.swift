@@ -23,7 +23,20 @@ enum P {
         case .study: return Color(hex: 0x7DB7DA)
         case .todo: return Color(hex: 0x9BC485)
         case .personal: return Color(hex: 0xE08FA8)
+        case .meal: return Color(hex: 0x8FCFB4)
+        case .workout: return Color(hex: 0xE5736A)
+        case .routine: return Color(hex: 0xC9B79C)
         case .rest: return dim
+        }
+    }
+
+    /// A symbol for blocks of life rather than work.
+    static func symbol(_ k: BlockKind) -> String? {
+        switch k {
+        case .meal: return "fork.knife"
+        case .workout: return "figure.run"
+        case .routine: return "sunrise.fill"
+        default: return nil
         }
     }
 
@@ -129,5 +142,25 @@ struct StepList: View {
                 HStack(spacing: 8) { Spinner(); Text(pending).font(.system(size: 12)).foregroundStyle(P.dim) }
             }
         }
+    }
+}
+
+/// The small badge at the start of a block: a source letter, or a symbol for meals, workouts and routines.
+struct BlockBadge: View {
+    var block: PlanBlock
+    var size: CGFloat = 14
+    var body: some View {
+        let removed = block.state == .removed
+        let night = block.kind == .routine && Day.hours(block.start) >= 15
+        Group {
+            if let sym = P.symbol(block.kind) {
+                Image(systemName: night ? "moon.fill" : sym).font(.system(size: size * 0.6, weight: .bold))
+            } else {
+                Text(P.glyph(block)).font(.system(size: size * 0.64, weight: .bold))
+            }
+        }
+        .foregroundStyle(P.ink0)
+        .frame(width: size, height: size)
+        .background(RoundedRectangle(cornerRadius: size * 0.28).fill(removed ? P.dim : P.color(block.kind)))
     }
 }

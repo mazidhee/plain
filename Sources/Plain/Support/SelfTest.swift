@@ -477,6 +477,58 @@ enum SelfTest {
         ci2.wrenDecides = true
         check(planner.answers(ci2).windows.isEmpty && planner.answers(ci2).wrenDecides, "Let Wren decide overrides set blocks")
 
+        // Urgent and important lead the ranking, ahead of merely overdue work.
+        var urgent = PlannerTodo(id: "u", title: "Fix payroll export", area: "Work"); urgent.tags = ["Urgent"]
+        var important = PlannerTodo(id: "i", title: "Quarterly report", area: "Work"); important.priority = "high"
+        let overdue = PlannerTodo(id: "o", title: "Old chore", area: "Work", deadline: Day.date("2026-11-01"))
+        let plainTodo = PlannerTodo(id: "p", title: "Tidy notes", area: "Work")
+        check(planner.rankTodos([plainTodo, overdue, important, urgent], on: day).map(\.id) == ["u", "i", "o", "p"], "urgent, then important, then overdue")
+        check(PlannerTodo(id: "x", title: "x", tags: ["ASAP"]).isUrgent && PlannerTodo(id: "y", title: "y", tags: ["Important"]).isImportant, "urgent and important tags read in any case")
+
+        // The profile: Wren's updates merge; lists grow without duplicates.
+        var prof = WrenProfile()
+        prof.merge(.init(wake: "06:30", pantry: ["Rice", "Eggs"], dishes: [.init(name: "Jollof rice", minutes: 40, notes: nil)]))
+        prof.merge(.init(pantry: ["eggs", "Plantain"], dishes: [.init(name: "jollof rice", minutes: 35, notes: "with chicken")], maxGapHours: 3.5))
+        check(prof.wake == "06:30" && prof.pantry == ["Rice", "Eggs", "Plantain"] && prof.dishes.count == 1 && prof.dishes[0].minutes == 35 && prof.maxGapHours == 3.5, "profile merges", "\(prof)")
+        check(prof.missing.contains { $0.contains("wind-down") }, "profile knows what's still missing")
+
+        // Bedtime: dims through the wind-down, grey at bed, late after, off by morning; bed after midnight works.
+        var sleeper = WrenProfile()
+        sleeper.wake = "07:00"; sleeper.bed = "23:30"; sleeper.windDownMinutes = 60
+        sleeper.morning = [.init(title: "Shower", minutes: 15)]; sleeper.windDown = [.init(title: "Read", minutes: 30)]
+        let nightOf = Day.date("2026-11-16")!
+        func stageAt(_ h: Int, _ m: Int, dayOffset: Int = 0) -> (Bedtime.Stage, Double) {
+            Bedtime.stage(sleeper, now: Day.at(Calendar.current.date(byAdding: .day, value: dayOffset, to: nightOf)!, h, m), snoozedUntil: nil)
+        }
+        check(stageAt(22, 0).0 == .off, "before wind-down: nothing")
+        let mid = stageAt(23, 0)
+        check(mid.0 == .windDown && mid.1 > 0.1 && mid.1 < 0.35, "wind-down dims part way", "\(mid)")
+        check(stageAt(23, 40).0 == .bedtime && stageAt(0, 30, dayOffset: 1).0 == .late, "bedtime, then late after midnight")
+        check(stageAt(7, 30, dayOffset: 1).0 == .off, "lifts at wake")
+        check(Bedtime.stage(sleeper, now: Day.at(nightOf, 23, 0), snoozedUntil: Day.at(nightOf, 23, 10)).1 < 0.15, "snooze lightens the screen")
+        sleeper.bed = "01:00"
+        check(stageAt(0, 30, dayOffset: 1).0 == .windDown && stageAt(1, 20, dayOffset: 1).0 == .bedtime, "bedtime after midnight")
+        sleeper.bed = "23:30"
+
+        // The day around the profile: routines at each end, meals never too far apart, training on its day.
+        var eater = sleeper
+        eater.mealsPerDay = 3; eater.snacks = 1; eater.maxGapHours = 4
+        eater.dishes = [.init(name: "Jollof rice", minutes: 40, notes: nil), .init(name: "Eggs and bread", minutes: 15, notes: nil)]
+        eater.training = .init(kind: "Gym", minutes: 60, days: [Calendar.current.component(.weekday, from: day)], when: .evening)
+        let lived = LocalScheduler(settings: PlannerSettings(), routines: [], profile: eater)
+            .plan(day: day, answers: CheckInAnswers(), events: events.map(planner.fixedBlock), todos: [PlannerTodo(id: "w1", title: "Ship the report", area: "Work")], studyAvg: nil)
+        let lb = lived.blocks.filter { !$0.isFixed }.sorted { $0.start < $1.start }
+        check(lb.first { $0.kind == .routine }.map { Day.hhmm($0.start) } == "07:00", "morning routine at wake")
+        check(lb.contains { $0.kind == .routine && Day.hhmm($0.end) == "23:30" && Day.hhmm($0.start) == "22:30" }, "wind-down ends at bedtime")
+        let meals = lb.filter { $0.kind == .meal }
+        check(meals.count >= 3, "meals placed", "\(meals.map(\.title))")
+        check(meals.contains { $0.title.contains("Jollof") }, "meals use dishes the user can cook")
+        let mealGaps = zip(meals, meals.dropFirst()).map { $1.start.timeIntervalSince($0.end) / 3600 }
+        check(mealGaps.allSatisfy { $0 <= 4.25 }, "never longer than the gap without food", "\(mealGaps)")
+        check(lb.contains { $0.kind == .workout && Day.hours($0.start) >= 17 }, "training on its day, in the evening")
+        check(!lb.contains { $0.kind != .routine && $0.start >= Day.at(day, 22, 30) }, "nothing else in the wind-down")
+        check(zip(lb, lb.dropFirst()).allSatisfy { $0.end <= $1.start }, "profile day has no overlaps")
+
         // The local scheduler: windows filled with matching to-dos, nothing on top of fixed events.
         let todos = [PlannerTodo(id: "w1", title: "Ship the report", area: "Work"), PlannerTodo(id: "w2", title: "Reply to Ada", area: "Work"),
                      PlannerTodo(id: "s1", title: "Raft lesson", tags: ["tide"])]

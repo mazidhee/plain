@@ -41,6 +41,8 @@ struct ConnectionsPage: View {
                     }
                     if let p = planner.claudeProblem { Text(p).font(.system(size: 12.5)).foregroundStyle(P.busy).padding(.top, 8) }
 
+                    YouSection(planner: planner)
+
                     IMessageSection(bridge: planner.imessage)
 
                     section("Evening check-in", "When Wren asks about tomorrow. If you're in a session, it waits until it ends.")
@@ -329,6 +331,166 @@ struct IMessageSection: View {
                 Text(bridge.lastHeard.map { "Last message \(Day.time.string(from: $0)). " } ?? "Listening. " + "Try texting yourself \"today\" or \"a friend's over at 6\".")
                     .font(.system(size: 12)).foregroundStyle(P.dim)
             }
+        }
+    }
+}
+
+/// Sleep, routines, food and training: what Wren plans the rest of life around.
+struct YouSection: View {
+    @ObservedObject var planner: Planner
+
+    private func bind<T>(_ kp: WritableKeyPath<WrenProfile, T>) -> Binding<T> {
+        Binding(get: { planner.profile[keyPath: kp] }, set: { planner.profile[keyPath: kp] = $0 })
+    }
+
+    var body: some View {
+        let p = planner.profile
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Sleep, meals and training").font(.system(size: 14, weight: .semibold)).foregroundStyle(P.cream)
+                    Text("Wren builds your days around these: your routines at each end, real meals spaced through the day, workouts on your days, and a bedtime it keeps.")
+                        .font(.system(size: 13)).foregroundStyle(P.dust).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 16)
+                PButton(p.isEmpty ? "Set up with Wren" : "Tell Wren more", p.isEmpty ? .primary : .normal) { planner.startProfileSetup() }
+            }
+            .padding(.top, 32).padding(.bottom, 14)
+
+            group("Sleep") {
+                HStack(spacing: 12) {
+                    label("Wake") { TimeField(value: bind(\.wake)) }
+                    label("Bed") { TimeField(value: bind(\.bed)) }
+                    label("Wind down") { Stepper("\(p.windDownMinutes) min before", value: bind(\.windDownMinutes), in: 15...120, step: 15).fixedSize() }
+                }
+                HStack(spacing: 18) {
+                    Toggle("Dim the screen as bedtime gets close", isOn: bind(\.enforceBedtime)).toggleStyle(.checkbox)
+                    Toggle("Turn it grey at bedtime", isOn: bind(\.grayAtBedtime)).toggleStyle(.checkbox).disabled(!p.enforceBedtime || !Grayscale.available)
+                }
+                .font(.system(size: 12.5)).foregroundStyle(P.dust)
+            }
+            group("Morning routine") { steps(\.morning, empty: "Tell Wren what you do after waking up.") }
+            group("Before bed") { steps(\.windDown, empty: "Tell Wren how you like to wind down.") }
+            group("Eating") {
+                if !p.eatingGoal.isEmpty { Text(p.eatingGoal).font(.system(size: 13)).foregroundStyle(P.cream) }
+                HStack(spacing: 12) {
+                    label("Meals") { Stepper("\(p.mealsPerDay)", value: bind(\.mealsPerDay), in: 1...6).fixedSize() }
+                    label("Snacks") { Stepper("\(p.snacks)", value: bind(\.snacks), in: 0...4).fixedSize() }
+                    label("Longest without food") { Stepper("\(String(format: "%g", p.maxGapHours)) hours", value: bind(\.maxGapHours), in: 2...8, step: 0.5).fixedSize() }
+                }
+            }
+            group("Food at home") {
+                if p.pantry.isEmpty { hint("Tell Wren what you usually have in.") }
+                FlowChips(items: p.pantry) { f in planner.profile.pantry.removeAll { $0 == f } }
+            }
+            group("What you can cook") {
+                if p.dishes.isEmpty { hint("Tell Wren what you can make and how long it takes.") }
+                ForEach(p.dishes, id: \.self) { d in
+                    HStack {
+                        Text(d.name).foregroundStyle(P.cream)
+                        Text("\(d.minutes) min" + (d.notes.map { ", \($0)" } ?? "")).foregroundStyle(P.dim)
+                        Spacer()
+                        removeButton { planner.profile.dishes.removeAll { $0 == d } }
+                    }
+                    .font(.system(size: 13))
+                }
+                if !p.cookingSkill.isEmpty { Text("Cooking: \(p.cookingSkill)").font(.system(size: 12.5)).foregroundStyle(P.dust).padding(.top, 4) }
+            }
+            group("Training") {
+                if let t = p.training {
+                    HStack {
+                        Text("\(t.kind), \(Day.duration(t.minutes)), \(t.when == .any ? "any time" : t.when.rawValue), \(t.days.isEmpty ? "every day" : t.days.map { TimetableClass.dayNames[$0] }.joined(separator: " "))")
+                            .font(.system(size: 13)).foregroundStyle(P.cream)
+                        Spacer()
+                        removeButton { planner.profile.training = nil }
+                    }
+                } else { hint("Tell Wren how and when you want to work out.") }
+            }
+        }
+    }
+
+    private func group<C: View>(_ title: String, @ViewBuilder _ c: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(P.dust)
+            c()
+        }
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .top) { Rectangle().fill(P.rule).frame(height: 1) }
+    }
+
+    private func steps(_ kp: WritableKeyPath<WrenProfile, [WrenProfile.Step]>, empty: String) -> some View {
+        let list = planner.profile[keyPath: kp]
+        return VStack(alignment: .leading, spacing: 6) {
+            if list.isEmpty { hint(empty) }
+            ForEach(Array(list.enumerated()), id: \.offset) { i, s in
+                HStack {
+                    Text(s.title).foregroundStyle(P.cream)
+                    Text(Day.duration(s.minutes)).foregroundStyle(P.dim)
+                    Spacer()
+                    removeButton { planner.profile[keyPath: kp].remove(at: i) }
+                }
+                .font(.system(size: 13))
+            }
+        }
+    }
+
+    private func label<C: View>(_ t: String, @ViewBuilder _ c: () -> C) -> some View {
+        HStack(spacing: 8) { Text(t).font(.system(size: 12.5)).foregroundStyle(P.dim); c() }.font(.system(size: 12.5))
+    }
+
+    private func hint(_ t: String) -> some View { Text(t).font(.system(size: 12.5)).foregroundStyle(P.dim) }
+
+    private func removeButton(_ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(P.dim).frame(width: 22, height: 22).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Remove")
+    }
+}
+
+/// Chips that wrap onto new lines, each with a remove button.
+struct FlowChips: View {
+    var items: [String]
+    var remove: (String) -> Void
+
+    var body: some View {
+        FlowLayout(spacing: 6) {
+            ForEach(items, id: \.self) { f in
+                HStack(spacing: 6) {
+                    Text(f).font(.system(size: 12.5)).foregroundStyle(P.cream)
+                    Button { remove(f) } label: { Image(systemName: "xmark").font(.system(size: 8, weight: .bold)).foregroundStyle(P.dim) }
+                        .buttonStyle(.plain)
+                }
+                .padding(.leading, 10).padding(.trailing, 8).padding(.vertical, 4)
+                .background(Capsule().fill(P.ink2)).overlay(Capsule().strokeBorder(P.rule2))
+            }
+        }
+    }
+}
+
+struct FlowLayout: Layout {
+    var spacing: CGFloat = 6
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? 600
+        var x: CGFloat = 0, y: CGFloat = 0, row: CGFloat = 0
+        for s in subviews {
+            let size = s.sizeThatFits(.unspecified)
+            if x + size.width > width, x > 0 { x = 0; y += row + spacing; row = 0 }
+            x += size.width + spacing
+            row = max(row, size.height)
+        }
+        return CGSize(width: width, height: y + row)
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX, y = bounds.minY, row: CGFloat = 0
+        for s in subviews {
+            let size = s.sizeThatFits(.unspecified)
+            if x + size.width > bounds.maxX, x > bounds.minX { x = bounds.minX; y += row + spacing; row = 0 }
+            s.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+            x += size.width + spacing
+            row = max(row, size.height)
         }
     }
 }

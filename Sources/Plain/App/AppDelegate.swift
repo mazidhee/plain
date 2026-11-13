@@ -24,6 +24,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
                                                      forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
     }
 
+    func applicationWillTerminate(_ notification: Notification) {
+        Grayscale.set(false)
+    }
+
     /// Clicking Plain in the Dock, or opening it again from Applications or Spotlight, opens the planner.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         openDashboard()

@@ -62,25 +62,36 @@ struct NudgeCard: View {
         let minutes = max(10, min(planner.settings.focusMinutes, left))
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
-                WrenAvatar(size: 38)
+                if block.kind.isLife {
+                    BlockBadge(block: block, size: 38)
+                } else {
+                    WrenAvatar(size: 38)
+                }
                 VStack(alignment: .leading, spacing: 3) {
                     HStack {
-                        Text(again ? "Still on it?" : "\(block.kind.label) block").font(.system(size: 12)).foregroundStyle(P.dust)
+                        Text(heading(again)).font(.system(size: 12)).foregroundStyle(P.dust)
                         Spacer()
                         Text("until \(Day.time.string(from: block.end))").font(.system(size: 12).monospacedDigit()).foregroundStyle(P.dim)
                     }
                     Text(block.items?.first?.title ?? block.title).font(.system(size: 14, weight: .semibold)).foregroundStyle(P.cream)
                         .fixedSize(horizontal: false, vertical: true)
+                    if block.kind.isLife, let n = block.note, !n.isEmpty {
+                        Text(n).font(.system(size: 12)).foregroundStyle(P.dim).lineLimit(2)
+                    }
                     if let rest = block.items?.dropFirst(), !rest.isEmpty {
                         Text("Then " + rest.prefix(2).map(\.title).joined(separator: ", ")).font(.system(size: 12)).foregroundStyle(P.dim).lineLimit(2)
                     }
                 }
             }
             HStack(spacing: 8) {
-                PButton("Start \(minutes) min", .primary) { planner.startNudged() }
+                if block.kind.isLife {
+                    PButton(block.kind == .meal ? "Eating now" : "Done", .primary) { planner.doneNudged() }
+                } else {
+                    PButton("Start \(minutes) min", .primary) { planner.startNudged() }
+                }
                 PButton("In \(planner.settings.nudgeMinutes) min") { planner.snoozeNudge() }
                 Spacer()
-                PButton("Skip block", .quiet) { planner.skipNudged() }
+                PButton(block.kind.isLife ? "Skip" : "Skip block", .quiet) { planner.skipNudged() }
             }
         }
         .padding(14)
@@ -88,5 +99,14 @@ struct NudgeCard: View {
         .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(hex: 0x2C2520).opacity(0.97)))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.08)))
         .preferredColorScheme(.dark)
+    }
+
+    private func heading(_ again: Bool) -> String {
+        switch block.kind {
+        case .meal: return again ? "Have you eaten?" : "Time to eat"
+        case .workout: return again ? "Still time to train" : "Workout time"
+        case .routine: return again ? "Still on your routine?" : (Day.hours(block.start) >= 15 ? "Wind-down" : "Morning routine")
+        default: return again ? "Still on it?" : "\(block.kind.label) block"
+        }
     }
 }

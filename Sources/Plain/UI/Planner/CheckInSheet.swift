@@ -481,8 +481,7 @@ struct MiniBlock: View {
             if tall || block.kind != .rest {
                 HStack(spacing: 6) {
                     if block.kind != .rest {
-                        Text(P.glyph(block)).font(.system(size: 8, weight: .bold)).foregroundStyle(P.ink0)
-                            .frame(width: 12, height: 12).background(RoundedRectangle(cornerRadius: 3).fill(block.state == .removed ? P.dim : c))
+                        BlockBadge(block: block, size: 12)
                     }
                     Text(block.title).font(.system(size: 11.5, weight: block.kind == .rest ? .regular : .semibold))
                         .foregroundStyle(block.state == .removed ? P.dim : block.kind == .rest ? P.dust : P.cream)

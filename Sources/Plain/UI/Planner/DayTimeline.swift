@@ -259,11 +259,7 @@ struct BlockView: View {
     private func title(_ c: Color, removed: Bool, rest: Bool, hideTiny: Bool) -> some View {
         HStack(spacing: 7) {
             if !rest {
-                Text(P.glyph(block))
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(P.ink0)
-                    .frame(width: 14, height: 14)
-                    .background(RoundedRectangle(cornerRadius: 4).fill(removed ? P.dim : c))
+                BlockBadge(block: block, size: 14)
             }
             if !hideTiny {
                 Text(block.title)

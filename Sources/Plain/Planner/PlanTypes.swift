@@ -2,7 +2,7 @@ import Foundation
 
 /// What a block on the day is, which decides its colour and whether Teams shows you busy.
 enum BlockKind: String, Codable, CaseIterable {
-    case work, `class`, study, todo, focus, rest, personal
+    case work, `class`, study, todo, focus, rest, personal, meal, workout, routine
 
     var label: String {
         switch self {
@@ -13,11 +13,17 @@ enum BlockKind: String, Codable, CaseIterable {
         case .focus: return "Focus"
         case .rest: return "Break"
         case .personal: return "Personal"
+        case .meal: return "Meal"
+        case .workout: return "Workout"
+        case .routine: return "Routine"
         }
     }
 
-    /// Busy in Teams unless it's a break or light admin.
-    var busyByDefault: Bool { self != .rest && self != .todo }
+    /// Busy in Teams unless it's a break, light admin, a meal or a routine.
+    var busyByDefault: Bool { ![.rest, .todo, .meal, .routine].contains(self) }
+
+    /// Blocks you do rather than work in: their reminders offer Done instead of a focus session.
+    var isLife: Bool { self == .meal || self == .workout || self == .routine }
 }
 
 /// Where a block came from, or where it is written.
@@ -108,7 +114,15 @@ struct PlannerTodo: Identifiable, Equatable, Hashable {
         self.id = id; self.title = title; self.context = context; self.area = area; self.deadline = deadline; self.tags = tags
     }
 
-    var isImportant: Bool { priority == "high" || priority == "urgent" || tags.contains { $0.lowercased() == "important" } }
+    /// Marked urgent in Things (priority or a tag like "urgent" or "asap").
+    var isUrgent: Bool {
+        priority == "urgent" || tags.contains { ["urgent", "asap", "critical", "p0"].contains($0.lowercased()) }
+            || title.lowercased().hasPrefix("urgent")
+    }
+    /// Marked important (high priority, or a tag like "important").
+    var isImportant: Bool {
+        isUrgent || priority == "high" || tags.contains { ["important", "high", "priority", "p1"].contains($0.lowercased()) }
+    }
     var isStudy: Bool { tags.contains { ["tide", "study"].contains($0.lowercased()) } || (area ?? "").lowercased().contains("learn") }
     func overdue(on day: Date) -> Bool { deadline.map { $0 < Calendar.current.startOfDay(for: day) } ?? false }
 
@@ -320,5 +334,84 @@ final class WrenMemory {
             all.append(line)
         }
         lines = all
+    }
+}
+
+/// Who the user is outside work: sleep, routines, food and training. Wren builds it from a
+/// conversation, the user can edit it in Connections, and every plan is shaped by it.
+struct WrenProfile: Codable, Equatable {
+    struct Step: Codable, Equatable, Hashable { var title: String; var minutes: Int }
+    struct Dish: Codable, Equatable, Hashable { var name: String; var minutes: Int; var notes: String? }
+    struct Training: Codable, Equatable {
+        var kind = "Workout"
+        var minutes = 45
+        /// Calendar weekdays (1 Sunday … 7 Saturday).
+        var days: [Int] = []
+        var when: Routine.When = .evening
+    }
+
+    var wake = "07:00"
+    var bed = "23:30"
+    var morning: [Step] = []
+    var windDown: [Step] = []
+    /// How long before bed the wind-down (and the screen dimming) starts.
+    var windDownMinutes = 45
+    var pantry: [String] = []
+    var dishes: [Dish] = []
+    var cookingSkill = ""
+    var mealsPerDay = 3
+    var snacks = 1
+    /// The longest stretch awake without food.
+    var maxGapHours = 4.0
+    var eatingGoal = ""
+    var training: Training?
+    var enforceBedtime = true
+    var grayAtBedtime = true
+
+    var isEmpty: Bool { morning.isEmpty && windDown.isEmpty && pantry.isEmpty && dishes.isEmpty && training == nil && eatingGoal.isEmpty }
+
+    /// What Wren still needs to ask about, in order.
+    var missing: [String] {
+        var m: [String] = []
+        if morning.isEmpty { m.append("wake time, bedtime and morning routine") }
+        if windDown.isEmpty { m.append("wind-down routine before bed") }
+        if pantry.isEmpty { m.append("food they usually have at home") }
+        if dishes.isEmpty { m.append("what they can cook, how long each takes, and their cooking skill") }
+        if eatingGoal.isEmpty { m.append("eating goal, meals a day and the longest they should go without eating") }
+        if training == nil { m.append("workouts: what, which days, how long, what time of day") }
+        return m
+    }
+
+    /// Merges a partial update from Wren: scalars replace, lists add (no duplicates).
+    mutating func merge(_ u: Update) {
+        if let v = u.wake { wake = v }
+        if let v = u.bed { bed = v }
+        if let v = u.morning { morning = v }
+        if let v = u.windDown { windDown = v }
+        if let v = u.windDownMinutes { windDownMinutes = max(10, min(120, v)) }
+        if let v = u.pantry { for f in v where !pantry.contains(where: { $0.lowercased() == f.lowercased() }) { pantry.append(f) } }
+        if let v = u.dishes { for d in v { dishes.removeAll { $0.name.lowercased() == d.name.lowercased() }; dishes.append(d) } }
+        if let v = u.cookingSkill { cookingSkill = v }
+        if let v = u.mealsPerDay { mealsPerDay = max(1, min(6, v)) }
+        if let v = u.snacks { snacks = max(0, min(4, v)) }
+        if let v = u.maxGapHours { maxGapHours = max(2, min(8, v)) }
+        if let v = u.eatingGoal { eatingGoal = v }
+        if let v = u.training { training = v }
+    }
+
+    struct Update: Codable, Equatable {
+        var wake: String?
+        var bed: String?
+        var morning: [Step]?
+        var windDown: [Step]?
+        var windDownMinutes: Int?
+        var pantry: [String]?
+        var dishes: [Dish]?
+        var cookingSkill: String?
+        var mealsPerDay: Int?
+        var snacks: Int?
+        var maxGapHours: Double?
+        var eatingGoal: String?
+        var training: Training?
     }
 }

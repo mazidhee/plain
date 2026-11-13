@@ -121,6 +121,8 @@ final class Planner: ObservableObject {
     weak var app: AppModel?
     /// Texting Wren from the phone.
     private(set) lazy var imessage = IMessageBridge(planner: self)
+    /// Dims and greys the screens at bedtime.
+    private(set) lazy var bedtime = Bedtime(planner: self)
 
     @Published var day = Calendar.current.startOfDay(for: Date())
     @Published private(set) var plan: DayPlan
@@ -128,6 +130,8 @@ final class Planner: ObservableObject {
     @Published private(set) var todos: [PlannerTodo] = []
     @Published private(set) var messages: [WrenMessage] = []
     @Published var routines: [Routine] { didSet { JSONFiles.save(routines, to: PlainPaths.file("routines.json")) } }
+    /// Sleep, routines, food and training.
+    @Published var profile: WrenProfile { didSet { JSONFiles.save(profile, to: PlainPaths.file("profile.json")) } }
     @Published var checkIn: CheckIn?
     /// A change Wren proposed from the chat, shown dashed until applied.
     @Published private(set) var pending: DayPlan?
@@ -155,8 +159,13 @@ final class Planner: ObservableObject {
         let today = Day.key(Date())
         plan = store.load(today) ?? DayPlan(day: today)
         routines = JSONFiles.load([Routine].self, from: PlainPaths.file("routines.json")) ?? []
+        profile = JSONFiles.load(WrenProfile.self, from: PlainPaths.file("profile.json")) ?? WrenProfile()
         messages = JSONFiles.load([WrenMessage].self, from: PlainPaths.file("wren-thread.json")) ?? []
     }
+
+    /// The day's edges: wake and bedtime once the profile has them, else the settings.
+    var dayStart: String { profile.morning.isEmpty ? settings.dayStart : profile.wake }
+    var dayEnd: String { profile.windDown.isEmpty ? settings.dayEnd : profile.bed }
 
     /// The calendar Wren writes to: Outlook when connected, else Google.
     var writeAccount: CalendarAccount? {
@@ -175,6 +184,7 @@ final class Planner: ObservableObject {
         Task { await refresh() }
         Task { let p = await ClaudeCLI.status(); await MainActor.run { self.claudeProblem = p } }
         imessage.start()
+        bedtime.start()
     }
 
     func tick(now: Date = Date()) {
@@ -382,9 +392,11 @@ final class Planner: ObservableObject {
     func rankTodos(_ list: [PlannerTodo], on day: Date) -> [PlannerTodo] {
         func score(_ t: PlannerTodo) -> Double {
             var s = 0.0
+            // Marked urgent or important in Things leads; overdue next; then deadlines.
+            if t.isUrgent { s += 400 }
+            if t.isImportant { s += 200 }
             if t.overdue(on: day) { s += 100 }
-            if let d = t.deadline { s += max(0, 50 - d.timeIntervalSince(day) / 86_400 * 8) }
-            if t.isImportant { s += 30 }
+            if let d = t.deadline { s += min(50, max(0, 50 - d.timeIntervalSince(day) / 86_400 * 8)) }
             if let st = t.startDate, st <= day { s += 15 }
             return s
         }
@@ -483,7 +495,7 @@ final class Planner: ObservableObject {
             await progress("Placed everything around your fixed events")
         } catch {
             await progress("Claude couldn't plan (\(error)). Used Plain's own scheduler instead")
-            result = LocalScheduler(settings: settings, routines: routines).plan(day: c.target, answers: a, events: evs.map(fixedBlock), todos: rankTodos(todos, on: c.target), studyAvg: studyAvg)
+            result = LocalScheduler(settings: settings, routines: routines, profile: profile).plan(day: c.target, answers: a, events: evs.map(fixedBlock), todos: rankTodos(todos, on: c.target), studyAvg: studyAvg)
         }
         result.answers = a
         let final = result
@@ -524,10 +536,19 @@ final class Planner: ObservableObject {
       of focus, each holding the to-dos that fit (items, in the order to do them), with short breaks between.
     - Use the user's focus length, then a break. Put lunch near the lunch time. Leave some slack; never fill \
       every minute. Stay inside the day's start and end.
-    - Priorities picked tonight go first, in the best hours. Overdue work before new work.
+    - Order of work: priorities picked tonight first, then everything marked URGENT, then IMPORTANT, then \
+      overdue, then by deadline. URGENT and IMPORTANT to-dos always get time on the day, in the best hours, \
+      before anything unmarked. Never leave out an URGENT one; if it truly can't fit, say so in reasoning.
     - Place routines (reading, gym) in their part of the day. Respect the note: plans with friends or going out \
       become "personal" blocks; move work away from them.
     - Use the user's memory lines to size and place things.
+    - The user's profile, when given, shapes the whole day: start with the morning routine at wake time \
+      (kind "routine"), end with the wind-down before bed (kind "routine", ending at bedtime), and nothing \
+      demanding during wind-down. Meals are kind "meal" titled with the actual food ("Lunch: jollof rice and \
+      eggs"), chosen from what they have and can cook, varied across the day, with cooking time included in \
+      the block. Space meals and snacks so they never go longer than the stated gap awake without eating; \
+      the first within an hour of waking. On training days add a "workout" block at their preferred time, \
+      not within an hour after a big meal, with a snack or meal after. Respect the eating goal.
     - kinds: work, study, todo (short admin), focus (one deep task), rest (breaks, meals), personal.
     - busy is false for rest and short admin, true otherwise (it drives their Teams status).
     - Times are 24-hour "HH:MM" on the target day.
@@ -541,7 +562,7 @@ final class Planner: ObservableObject {
     func context(target: Date, events: [CalendarEvent], studyAvg: Int?) -> String {
         let df = DateFormatter(); df.dateFormat = "EEEE d MMMM yyyy"
         var lines = ["Target day: \(df.string(from: target)) (\(Day.key(target)))",
-                     "Day runs \(settings.dayStart) to \(settings.dayEnd). Focus \(settings.focusMinutes) min, break \(settings.breakMinutes) min. Lunch around \(settings.lunch)."]
+                     "Day runs \(dayStart) to \(dayEnd). Focus \(settings.focusMinutes) min, break \(settings.breakMinutes) min. Lunch around \(settings.lunch)."]
         lines.append("\nFixed calendar events:")
         lines += events.isEmpty ? ["(none)"] : events.map {
             "- id=\($0.id) \(Day.hhmm($0.start))–\(Day.hhmm($0.end)) \($0.title)\(isClass($0) ? " [class]" : "")\($0.busy ? "" : " [free]")\($0.madeByPlain ? " [made by Plain earlier; replace it]" : "")"
@@ -553,7 +574,7 @@ final class Planner: ObservableObject {
             if let c = t.context { bits.append("in \(c)") }
             if let a = t.area, a != t.context { bits.append("area \(a)") }
             if let d = t.deadline { bits.append(t.overdue(on: target) ? "OVERDUE since \(Day.key(d))" : "due \(Day.key(d))") }
-            if t.isImportant { bits.append("important") }
+            if t.isUrgent { bits.append("URGENT") } else if t.isImportant { bits.append("IMPORTANT") }
             if t.isStudy { bits.append("study") }
             if t.trackedMinutes > 0 { bits.append("\(t.trackedMinutes) min tracked so far") }
             return bits.joined(separator: ", ")
@@ -564,9 +585,29 @@ final class Planner: ObservableObject {
             lines.append("\nRoutines for this day:")
             lines += rs.map { "- \($0.title), \($0.minutes) min, \($0.when.rawValue)" }
         }
+        lines += profileContext(for: target)
         let mem = memory.lines
         if !mem.isEmpty { lines.append("\nWhat Wren has learned about the user:"); lines += mem.map { "- \($0)" } }
         return lines.joined(separator: "\n")
+    }
+
+    func profileContext(for target: Date) -> [String] {
+        let p = profile
+        guard !p.isEmpty else { return [] }
+        var l = ["\nThe user's profile:", "- Wakes \(p.wake), in bed by \(p.bed). Wind-down starts \(p.windDownMinutes) min before bed."]
+        if !p.morning.isEmpty { l.append("- Morning routine: " + p.morning.map { "\($0.title) (\($0.minutes) min)" }.joined(separator: ", ")) }
+        if !p.windDown.isEmpty { l.append("- Wind-down: " + p.windDown.map { "\($0.title) (\($0.minutes) min)" }.joined(separator: ", ")) }
+        if !p.eatingGoal.isEmpty { l.append("- Eating goal: \(p.eatingGoal)") }
+        l.append("- \(p.mealsPerDay) meals and \(p.snacks) snack\(p.snacks == 1 ? "" : "s") a day; never more than \(String(format: "%g", p.maxGapHours)) hours awake without food.")
+        if !p.pantry.isEmpty { l.append("- Food at home: " + p.pantry.joined(separator: ", ")) }
+        if !p.dishes.isEmpty { l.append("- Can cook: " + p.dishes.map { "\($0.name) (\($0.minutes) min\($0.notes.map { ", \($0)" } ?? ""))" }.joined(separator: "; ")) }
+        if !p.cookingSkill.isEmpty { l.append("- Cooking skill: \(p.cookingSkill)") }
+        if let t = p.training {
+            let today = Calendar.current.component(.weekday, from: target)
+            let on = t.days.isEmpty || t.days.contains(today)
+            l.append("- Training: \(t.kind), \(t.minutes) min, \(t.when.rawValue), on \(t.days.isEmpty ? "any day" : t.days.map { TimetableClass.dayNames[$0] }.joined(separator: " ")). \(on ? "Today is a training day." : "Not a training day.")")
+        }
+        return l
     }
 
     func draftWithClaude(target: Date, answers a: CheckInAnswers, events: [CalendarEvent], studyAvg: Int?, review: DayReview?) async throws -> DayPlan {
@@ -600,8 +641,8 @@ final class Planner: ObservableObject {
         var fixed = events.filter { !$0.madeByPlain }.map(fixedBlock)
         for i in fixed.indices where skip.contains(fixed[i].eventID ?? "") { fixed[i].state = .removed; fixed[i].busy = false }
         let hard = fixed.filter { $0.state != .removed && $0.busy }
-        var lo = Day.at(target, settings.dayStart) ?? Day.at(target, 7)
-        let hi = Day.at(target, settings.dayEnd) ?? Day.at(target, 22)
+        var lo = Day.at(target, dayStart) ?? Day.at(target, 7)
+        let hi = Day.at(target, dayEnd) ?? Day.at(target, 22)
         if Calendar.current.isDateInToday(target) { lo = max(lo, Date()) }
         var placed: [PlanBlock] = []
         for b in ans.blocks {
@@ -762,10 +803,11 @@ final class Planner: ObservableObject {
         let key = Day.key(now)
         guard var p = store.load(key), p.isApproved else { if nudge != nil { nudge = nil; onNudge?(nil) }; return }
         let active = p.blocks.firstIndex { b in
-            b.source == .wren && [.work, .focus, .study, .todo].contains(b.kind) && b.start <= now && now < b.end.addingTimeInterval(-300) && !b.skipped
+            b.source == .wren && ([.work, .focus, .study, .todo].contains(b.kind) || b.kind.isLife)
+                && b.start <= now && now < b.end.addingTimeInterval(b.kind.isLife ? -60 : -300) && !b.skipped && !(b.kind.isLife && b.started)
         }
         guard let i = active else { if nudge != nil { nudge = nil; onNudge?(nil) }; return }
-        if app?.isRunning == true {
+        if app?.isRunning == true && !p.blocks[i].kind.isLife {
             if !p.blocks[i].started { p.blocks[i].started = true; store.save(p); if key == Day.key(day) { plan = p } }
             if nudge != nil { nudge = nil; onNudge?(nil) }
             return
@@ -795,6 +837,14 @@ final class Planner: ObservableObject {
         let minutes = max(10, min(settings.focusMinutes, left))
         let category: Category = b.kind == .study ? .study : .work
         app.start(SessionPlan(title: item?.title ?? b.title, category: category, minutes: minutes, taskID: item?.thingsID ?? b.thingsID))
+        markBlock(b.id) { $0.started = true }
+        nudge = nil
+        onNudge?(nil)
+    }
+
+    /// Done with a meal, workout or routine.
+    func doneNudged() {
+        guard let b = nudge else { return }
         markBlock(b.id) { $0.started = true }
         nudge = nil
         onNudge?(nil)
@@ -832,8 +882,8 @@ final class Planner: ObservableObject {
         var next = pending ?? plan
         let minutes = t.guessMinutes
         let busy = blocks.filter { $0.state != .removed }
-        let lo = max(Day.at(day, settings.dayStart) ?? Day.at(day, 8), Calendar.current.isDateInToday(day) ? roundUp(Date()) : .distantPast)
-        let hi = Day.at(day, settings.dayEnd) ?? Day.at(day, 22)
+        let lo = max(Day.at(day, dayStart) ?? Day.at(day, 8), Calendar.current.isDateInToday(day) ? roundUp(Date()) : .distantPast)
+        let hi = Day.at(day, dayEnd) ?? Day.at(day, 22)
         var s = lo
         while s.addingTimeInterval(Double(minutes * 60)) <= hi {
             let e = s.addingTimeInterval(Double(minutes * 60))
@@ -903,6 +953,7 @@ final class Planner: ObservableObject {
         var blocks: [DraftAnswer.Block]?
         var skip: [String]?
         var remember: [String]?
+        var profile: WrenProfile.Update?
     }
 
     static let chatSystem = """
@@ -918,7 +969,13 @@ final class Planner: ObservableObject {
       Move displaced work later, or leave it out and say it goes to tomorrow.
     - If they tell you a lasting fact about how they work, return it in "remember".
     - "reply" is one to three short sentences to the user, plain and direct.
-    Answer with JSON only: {"reply","timetable","until","routine","blocks","skip","remember"} (omit what you don't use).
+    - When they tell you about their sleep, routines, food, cooking or training, return "profile" with only \
+      what they said: {wake, bed ("HH:MM"), morning: [{title, minutes}], windDown: [{title, minutes}], \
+      windDownMinutes, pantry: [foods], dishes: [{name, minutes, notes}], cookingSkill, mealsPerDay, snacks, \
+      maxGapHours, eatingGoal, training: {kind, minutes, days: [weekday numbers], when}}.
+    - While setting up their profile ("Still to learn" is given), end your reply with one short, friendly \
+      question about the next missing thing, so it feels like a conversation, not a form.
+    Answer with JSON only: {"reply","timetable","until","routine","blocks","skip","remember","profile"} (omit what you don't use).
     """
 
     func send(_ text: String, via: String? = nil) {
@@ -938,6 +995,7 @@ final class Planner: ObservableObject {
         prompt += context(target: viewed, events: events, studyAvg: nil)
         let mine = (pending ?? plan).blocks.filter { !$0.isFixed }
         prompt += "\n\nWren's blocks on the viewed day:\n" + (mine.isEmpty ? "(none)" : mine.map { "- \(Day.hhmm($0.start))–\(Day.hhmm($0.end)) [\($0.kind.rawValue)] \($0.title)" }.joined(separator: "\n"))
+        if settingUp { prompt += "\n\nSetting up the profile. Still to learn: " + (profile.missing.isEmpty ? "nothing; wrap up and say what you'll do with it." : profile.missing.joined(separator: "; ")) }
         prompt += "\n\nConversation so far:\n" + messages.suffix(8).map { "\($0.role == .me ? "User" : "Wren"): \($0.text)" }.joined(separator: "\n")
         do {
             let a = try await ClaudeCLI.askJSON(prompt, system: Self.chatSystem, as: ChatAnswer.self, model: settings.model)
@@ -966,6 +1024,11 @@ final class Planner: ObservableObject {
             steps.append("Added \(r.title) to your routines")
         }
         if let rem = a.remember, !rem.isEmpty { memory.learn(rem); steps.append("Remembered: \(rem.joined(separator: " "))") }
+        if let u = a.profile {
+            profile.merge(u)
+            steps.append("Saved to your profile")
+            if profile.missing.isEmpty { settingUp = false }
+        }
         if let blocks = a.blocks, !blocks.isEmpty {
             // Keep what already happened; replace the rest of the day with Wren's new blocks.
             let base = pending ?? plan
@@ -1012,6 +1075,17 @@ final class Planner: ObservableObject {
         let now = Date()
         return "The new plan:\n" + p.blocks.filter { $0.state != .removed && $0.kind != .rest && $0.end > now && !$0.isFixed }
             .prefix(10).map { "\(Day.time.string(from: $0.start)) \($0.title)" }.joined(separator: "\n")
+    }
+
+    /// True while Wren is asking about sleep, routines, food and training.
+    @Published var settingUp = false
+
+    /// Starts the set-up conversation in the chat.
+    func startProfileSetup() {
+        settingUp = true
+        say(profile.isEmpty
+            ? "Let's set up the rest of your life around the work. A few questions, one at a time, and you can answer in your own words. First: what time do you usually wake up, what time do you want to be in bed, and what do you do in the first hour of the morning?"
+            : "Let's fill in what I don't know yet: \(profile.missing.first ?? "anything you'd like to change"). Tell me in your own words.")
     }
 
     func applyPending() {
@@ -1102,6 +1176,36 @@ final class Planner: ObservableObject {
 struct LocalScheduler {
     var settings: PlannerSettings
     var routines: [Routine]
+    var profile = WrenProfile()
+
+    struct MealSlot { var at: Date; var title: String; var minutes: Int; var note: String? }
+
+    /// Meals and snacks from waking to the wind-down, evenly spaced and never further apart than the
+    /// profile's gap; dishes rotate so the day isn't the same food three times.
+    func mealTimes(from: Date, to: Date) -> [MealSlot] {
+        let meals = max(1, profile.mealsPerDay), total = meals + profile.snacks
+        let span = max(1, to.timeIntervalSince(from) - 1800)
+        let step = min(profile.maxGapHours * 3600, span / Double(max(1, total - 1)))
+        let names = meals >= 3 ? ["Breakfast", "Lunch", "Dinner", "Supper", "Late meal", "Meal"] : ["Breakfast", "Dinner", "Meal"]
+        let dishes = profile.dishes
+        var out: [MealSlot] = []
+        var mealIndex = 0
+        // Snacks go between meals, spread through the day.
+        let snackAfter = Set((0..<profile.snacks).map { (($0 + 1) * total) / (profile.snacks + 1) })
+        for i in 0..<total {
+            let at = from.addingTimeInterval(min(1800, span) + Double(i) * step)
+            if snackAfter.contains(i) && out.count > 0 && profile.snacks > 0 && i < total - 1 {
+                out.append(MealSlot(at: at, title: "Snack", minutes: 15, note: profile.pantry.first.map { "From what you have: \($0)" }))
+                continue
+            }
+            let name = names[min(mealIndex, names.count - 1)]
+            let dish = dishes.isEmpty ? nil : dishes[mealIndex % dishes.count]
+            out.append(MealSlot(at: at, title: dish.map { "\(name): \($0.name)" } ?? name, minutes: max(20, dish?.minutes ?? 30) + 15,
+                                note: dish.map { "\($0.minutes) min to cook" }))
+            mealIndex += 1
+        }
+        return out
+    }
 
     func plan(day: Date, answers a: CheckInAnswers, events fixed: [PlanBlock], todos: [PlannerTodo], studyAvg: Int?) -> DayPlan {
         var plan = DayPlan(day: Day.key(day))
@@ -1111,12 +1215,17 @@ struct LocalScheduler {
         var out: [PlanBlock] = []
         let focus = a.energy == .low ? 30 : a.energy == .plenty ? max(settings.focusMinutes, 75) : settings.focusMinutes
         let brk = settings.breakMinutes
-        var lo = Day.at(day, settings.dayStart) ?? Day.at(day, 7, 30)
+        let usesProfile = !profile.isEmpty
+        let wake = Day.at(day, usesProfile ? profile.wake : settings.dayStart) ?? Day.at(day, 7, 30)
+        let bed = Day.at(day, usesProfile ? profile.bed : settings.dayEnd) ?? Day.at(day, 22)
+        var lo = wake
         if Calendar.current.isDateInToday(day) {
             let now = Date().addingTimeInterval(600)
             lo = max(lo, Calendar.current.date(bySetting: .second, value: 0, of: now) ?? now)
         }
-        let hi = (Day.at(day, settings.dayEnd) ?? Day.at(day, 22)).addingTimeInterval(a.energy == .low ? -3600 : 0)
+        // Work stops when the wind-down starts.
+        let windStart = bed.addingTimeInterval(Double(-(profile.windDown.isEmpty ? 0 : profile.windDownMinutes) * 60))
+        let hi = windStart.addingTimeInterval(a.energy == .low ? -3600 : 0)
 
         func free(_ s: Date, _ e: Date) -> Bool { !taken.contains { $0.0 < e && s < $0.1 } }
         func take(_ b: PlanBlock) { out.append(b); taken.append((b.start, b.end)) }
@@ -1135,8 +1244,38 @@ struct LocalScheduler {
         var queue: [PlannerTodo] = a.priorities.compactMap { byID[$0] } + todos.filter { !a.priorities.contains($0.id) }
         var used = Set<String>()
 
-        // Lunch first so windows flow around it.
-        if let l = Day.at(day, settings.lunch), let s = slot(45, from: l.addingTimeInterval(-1800), to: l.addingTimeInterval(5400)) {
+        // The day's frame first: morning routine, wind-down, meals and training, so work flows around them.
+        var firstFree = lo
+        if !profile.morning.isEmpty, wake >= lo {
+            let m = profile.morning.reduce(0) { $0 + $1.minutes }
+            take(PlanBlock(kind: .routine, title: "Morning routine", start: wake, end: wake.addingTimeInterval(Double(m * 60)),
+                           note: profile.morning.map(\.title).joined(separator: ", "), busy: false))
+            firstFree = wake.addingTimeInterval(Double(m * 60))
+        }
+        if !profile.windDown.isEmpty, windStart > lo {
+            take(PlanBlock(kind: .routine, title: "Wind down", start: windStart, end: bed,
+                           note: profile.windDown.map(\.title).joined(separator: ", "), busy: false))
+        }
+        if usesProfile {
+            for meal in mealTimes(from: firstFree, to: windStart) {
+                if let s = slot(meal.minutes, from: meal.at.addingTimeInterval(-1800), to: meal.at.addingTimeInterval(2700)) {
+                    take(PlanBlock(kind: .meal, title: meal.title, start: s, end: s.addingTimeInterval(Double(meal.minutes * 60)), note: meal.note, busy: false))
+                }
+            }
+            if let t = profile.training, t.days.isEmpty || t.days.contains(Calendar.current.component(.weekday, from: day)) {
+                let range: (Date, Date) = {
+                    switch t.when {
+                    case .morning: return (firstFree, Day.at(day, 12))
+                    case .afternoon: return (Day.at(day, 13), Day.at(day, 18))
+                    case .evening: return (Day.at(day, 17), hi)
+                    case .any: return (firstFree, hi)
+                    }
+                }()
+                if let s = slot(t.minutes, from: max(range.0, lo), to: range.1) {
+                    take(PlanBlock(kind: .workout, title: t.kind, start: s, end: s.addingTimeInterval(Double(t.minutes * 60)), busy: true))
+                }
+            }
+        } else if let l = Day.at(day, settings.lunch), let s = slot(45, from: l.addingTimeInterval(-1800), to: l.addingTimeInterval(5400)) {
             take(PlanBlock(kind: .rest, title: "Lunch", start: s, end: s.addingTimeInterval(45 * 60), busy: false))
         }
 
@@ -1212,7 +1351,7 @@ struct LocalScheduler {
         }
 
         plan.blocks = (fixedBlocks + out).sorted { $0.start < $1.start }
-        plan.reasoning = "Planned by Plain's own scheduler: your windows first, then priorities in the free hours, with breaks after each block."
+        plan.reasoning = (usesProfile ? "Meals are spaced so you're never more than \(String(format: "%g", profile.maxGapHours)) hours without food. " : "") + "Planned by Plain's own scheduler: your windows first, then priorities in the free hours, with breaks after each block."
         return plan
     }
 }

@@ -102,7 +102,19 @@ enum PlannerSnapshot {
         shot("planner-draft")
 
         planner.checkIn = nil
+        var prof = WrenProfile()
+        prof.wake = "07:00"; prof.bed = "23:30"
+        prof.morning = [.init(title: "Pray", minutes: 10), .init(title: "Shower", minutes: 15), .init(title: "Stretch", minutes: 10)]
+        prof.windDown = [.init(title: "Phone away", minutes: 5), .init(title: "Read", minutes: 30)]
+        prof.pantry = ["Rice", "Eggs", "Bread", "Plantain", "Oats", "Bananas", "Chicken", "Tomatoes", "Pasta"]
+        prof.dishes = [.init(name: "Jollof rice and chicken", minutes: 45, notes: nil), .init(name: "Fried plantain and eggs", minutes: 20, notes: nil)]
+        prof.cookingSkill = "Beginner, simple one-pot meals"
+        prof.eatingGoal = "Eat more to gain weight. I tend to skip lunch."
+        prof.snacks = 2; prof.maxGapHours = 3.5
+        prof.training = .init(kind: "Gym, strength", minutes: 60, days: [2, 4, 6], when: .evening)
+        planner.profile = prof
         shot("planner-connections", .connections)
+        Snapshot.render(YouSection(planner: planner).frame(width: 760).padding(.horizontal, 28).padding(.bottom, 20).background(P.ink0), to: dir.appendingPathComponent("planner-you.png"))
         Snapshot.render(TodoActions(planner: planner, todo: PlannerTodo(json: ["id": "mix", "title": "Integrating Mixpanel into Metabase", "deadline": "2026-11-09",
             "project": ["title": "Metabase"], "notes": "Leke asked for a way to bring Mixpanel into Metabase through the API."])!, day: day) {}, to: dir.appendingPathComponent("planner-todo-actions.png"))
         Snapshot.render(NudgeCard(planner: planner, block: plan.blocks[0]).padding(20).background(Color(hex: 0x3a5068)), to: dir.appendingPathComponent("planner-nudge.png"))
