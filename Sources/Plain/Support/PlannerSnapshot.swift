@@ -103,6 +103,8 @@ enum PlannerSnapshot {
 
         planner.checkIn = nil
         shot("planner-connections", .connections)
+        Snapshot.render(TodoActions(planner: planner, todo: PlannerTodo(json: ["id": "mix", "title": "Integrating Mixpanel into Metabase", "deadline": "2026-11-09",
+            "project": ["title": "Metabase"], "notes": "Leke asked for a way to bring Mixpanel into Metabase through the API."])!, day: day) {}, to: dir.appendingPathComponent("planner-todo-actions.png"))
         Snapshot.render(NudgeCard(planner: planner, block: plan.blocks[0]).padding(20).background(Color(hex: 0x3a5068)), to: dir.appendingPathComponent("planner-nudge.png"))
         print("Planner snapshots written to \(dir.path)")
     }

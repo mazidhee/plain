@@ -137,7 +137,7 @@ struct Sidebar: View {
 
     @ViewBuilder private func group<S: Sequence>(_ title: String, _ list: S, _ color: Color) -> some View where S.Element == PlannerTodo {
         Text(title).font(.system(size: 12)).foregroundStyle(P.dim).padding(.horizontal, 10).padding(.top, 4).padding(.bottom, 4)
-        ForEach(Array(list)) { t in TodoRow(todo: t, color: color, day: planner.day) }
+        ForEach(Array(list)) { t in TodoRow(planner: planner, todo: t, color: color, day: planner.day) }
     }
 }
 
@@ -168,10 +168,12 @@ struct NavRow: View {
 }
 
 struct TodoRow: View {
+    @ObservedObject var planner: Planner
     var todo: PlannerTodo
     var color: Color
     var day: Date
     @StateObject private var hover = Box(false)
+    @StateObject private var open = Box(false)
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
@@ -193,9 +195,87 @@ struct TodoRow: View {
             Text(Day.duration(todo.guessMinutes)).font(.system(size: 11.5).monospacedDigit()).foregroundStyle(P.dim).padding(.top, 2)
         }
         .padding(.horizontal, 10).padding(.vertical, 7)
-        .background(RoundedRectangle(cornerRadius: 7).fill(hover.value ? P.ink2 : .clear))
+        .background(RoundedRectangle(cornerRadius: 7).fill(hover.value || open.value ? P.ink2 : .clear))
+        .contentShape(Rectangle())
         .onHover { hover.value = $0 }
+        .onTapGesture { open.value = true }
         .onDrag { NSItemProvider(object: todo.id as NSString) }
+        .popover(isPresented: Binding(get: { open.value }, set: { open.value = $0 }), arrowEdge: .trailing) {
+            TodoActions(planner: planner, todo: todo, day: day) { open.value = false }
+        }
+        .help("Click for actions")
+    }
+}
+
+/// What you can do with a to-do straight from the left panel.
+struct TodoActions: View {
+    @ObservedObject var planner: Planner
+    var todo: PlannerTodo
+    var day: Date
+    var close: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(todo.title).font(.system(size: 14, weight: .semibold)).foregroundStyle(P.cream).fixedSize(horizontal: false, vertical: true)
+                Text(meta).font(.system(size: 12)).foregroundStyle(todo.overdue(on: day) ? P.busy : P.dim)
+                if !todo.notes.isEmpty {
+                    Text(todo.notes).font(.system(size: 12.5)).foregroundStyle(P.dust).lineLimit(4).padding(.top, 4)
+                }
+            }
+            .padding(16)
+            Rectangle().fill(P.rule).frame(height: 1)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Focus now").font(.system(size: 12)).foregroundStyle(P.dim)
+                HStack(spacing: 8) {
+                    ForEach([25, 50], id: \.self) { m in
+                        PButton("\(m) min", m == 50 ? .primary : .normal) { planner.focus(on: todo, minutes: m); close() }
+                    }
+                    Text("Runs in the menu bar").font(.system(size: 11.5)).foregroundStyle(P.dim)
+                }
+            }
+            .padding(16)
+            Rectangle().fill(P.rule).frame(height: 1)
+            VStack(spacing: 2) {
+                ActionRow(icon: "checkmark.circle", title: "Mark as done") { planner.complete(todo); close() }
+                ActionRow(icon: "calendar.badge.plus", title: Calendar.current.isDateInToday(day) ? "Find a time today" : "Find a time on this day") { planner.findTime(for: todo); close() }
+                ActionRow(icon: "arrow.up.forward.square", title: "Open in Things") { planner.openInThings(todo); close() }
+                if !todo.isStudy { ActionRow(icon: "bubble.left.and.bubble.right", title: "Open Teams") { planner.openTeams(); close() } }
+            }
+            .padding(8)
+        }
+        .frame(width: 300)
+        .background(P.ink1)
+        .preferredColorScheme(.dark)
+    }
+
+    private var meta: String {
+        var bits: [String] = []
+        if let c = todo.context { bits.append(c) }
+        if let d = todo.deadline { bits.append((todo.overdue(on: day) ? "Overdue since " : "Due ") + Planner.shortDate.string(from: d)) }
+        bits.append("about \(Day.duration(todo.guessMinutes))")
+        return bits.joined(separator: ", ")
+    }
+}
+
+struct ActionRow: View {
+    var icon: String
+    var title: String
+    var action: () -> Void
+    @StateObject private var hover = Box(false)
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: icon).font(.system(size: 13)).frame(width: 18).foregroundStyle(P.dust)
+                Text(title).font(.system(size: 13)).foregroundStyle(P.cream)
+                Spacer()
+            }
+            .padding(.horizontal, 8).padding(.vertical, 7)
+            .background(RoundedRectangle(cornerRadius: 7).fill(hover.value ? P.ink3 : .clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover.value = $0 }
     }
 }
 

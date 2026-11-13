@@ -756,6 +756,63 @@ final class Planner: ObservableObject {
         if Calendar.current.isDateInToday(b.start) { markBlock(b.id) { $0.started = true } }
     }
 
+    // MARK: Acting on a to-do from the left panel
+
+    /// Starts a Plain session on the to-do, which shows in the menu bar.
+    func focus(on t: PlannerTodo, minutes: Int) {
+        app?.start(SessionPlan(title: t.title, category: t.isStudy ? .study : .work, minutes: minutes, taskID: t.id))
+    }
+
+    func complete(_ t: PlannerTodo) {
+        todos.removeAll { $0.id == t.id }
+        Task {
+            do { try await things.complete(t.id) } catch {
+                await MainActor.run { self.problem = "Couldn't tick off \(t.title) in Things: \(error)"; self.todos.append(t) }
+            }
+        }
+    }
+
+    /// Puts the to-do in the first free stretch of the day shown (from now, if it's today), as a
+    /// change to approve.
+    func findTime(for t: PlannerTodo) {
+        var next = pending ?? plan
+        let minutes = t.guessMinutes
+        let busy = blocks.filter { $0.state != .removed }
+        let lo = max(Day.at(day, settings.dayStart) ?? Day.at(day, 8), Calendar.current.isDateInToday(day) ? roundUp(Date()) : .distantPast)
+        let hi = Day.at(day, settings.dayEnd) ?? Day.at(day, 22)
+        var s = lo
+        while s.addingTimeInterval(Double(minutes * 60)) <= hi {
+            let e = s.addingTimeInterval(Double(minutes * 60))
+            if !busy.contains(where: { $0.start < e && s < $0.end }) {
+                next.blocks.append(PlanBlock(kind: minutes <= 20 ? .todo : t.isStudy ? .study : .focus, title: t.title, start: s, end: e,
+                                             note: t.context, thingsID: t.id, busy: minutes > 20, state: .draft))
+                next.blocks.sort { $0.start < $1.start }
+                next.approvedAt = nil
+                pending = next
+                say("\(t.title) fits at \(Day.time.string(from: s)). It's dashed on the day until you put it on your calendar.")
+                return
+            }
+            s = s.addingTimeInterval(15 * 60)
+        }
+        say("There's no free \(Day.duration(minutes)) left on this day for \(t.title). Tell me what to move, or try tomorrow.")
+    }
+
+    private func roundUp(_ d: Date) -> Date {
+        let m = Calendar.current.component(.minute, from: d)
+        return Calendar.current.date(byAdding: .minute, value: (15 - m % 15) % 15 + 5, to: d)!
+    }
+
+    func openInThings(_ t: PlannerTodo) {
+        if let u = URL(string: "things4:///show?id=\(t.id)") { NSWorkspace.shared.open(u) }
+    }
+
+    func openTeams() {
+        if let u = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.microsoft.teams2")
+            ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.microsoft.teams") {
+            NSWorkspace.shared.openApplication(at: u, configuration: NSWorkspace.OpenConfiguration())
+        }
+    }
+
     func snoozeNudge() { nudge = nil; onNudge?(nil) }
 
     func skipNudged() {
