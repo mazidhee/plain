@@ -388,7 +388,7 @@ struct YouSection: View {
                 ForEach(p.dishes, id: \.self) { d in
                     HStack {
                         Text(d.name).foregroundStyle(P.cream)
-                        Text("\(d.minutes) min" + (d.notes.map { ", \($0)" } ?? "")).foregroundStyle(P.dim)
+                        Text(Day.duration(d.minutes) + (d.notes.map { ", \($0)" } ?? "")).foregroundStyle(P.dim)
                         Spacer()
                         removeButton { planner.profile.dishes.removeAll { $0 == d } }
                     }
