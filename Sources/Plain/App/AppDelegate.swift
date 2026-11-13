@@ -24,6 +24,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
                                                      forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL))
     }
 
+    /// Clicking Plain in the Dock, or opening it again from Applications or Spotlight, opens the planner.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        openDashboard()
+        return false
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         NSApp.mainMenu = Self.makeMainMenu()
@@ -87,6 +93,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         }
         planner.onNudge = { [weak self] block in self?.nudgePanel.show(block) }
         planner.start()
+        let launchEvent = NSAppleEventManager.shared().currentAppleEvent
+        let atLogin = launchEvent?.eventID == kAEOpenApplication
+            && launchEvent?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
+        if !atLogin && ProcessInfo.processInfo.environment["PLAIN_NO_WINDOW"] == nil {
+            DispatchQueue.main.async { self.openDashboard() }
+        }
         if Bundle.main.bundleIdentifier != nil {
             UNUserNotificationCenter.current().delegate = self
             UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }

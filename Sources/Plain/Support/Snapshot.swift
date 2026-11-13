@@ -418,33 +418,39 @@ struct Hero: View {
 
 /// `Plain --make-icon <png>`: the app icon, Wren at his laptop on a warm tile, 1024 px.
 enum AppIcon {
+    /// Full-bleed and opaque, so macOS applies its own rounded mask (an icon with its own tile and a
+    /// transparent margin gets shrunk into a grey tile in the Dock). Wren's head and shoulders, large,
+    /// in front of Plain's lamp light: a dark afro on warm amber stays readable down to 16 px.
     static func write(to url: URL) {
         let size = 1024
         let space = CGColorSpace(name: CGColorSpace.sRGB)!
         guard let ctx = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0, space: space,
                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
         ctx.interpolationQuality = .none
-        // Rounded tile with a warm lamp-lit gradient (macOS icon grid: 824 px tile, 100 px inset).
-        let tile = CGRect(x: 100, y: 100, width: 824, height: 824)
-        let path = CGPath(roundedRect: tile, cornerWidth: 185, cornerHeight: 185, transform: nil)
-        ctx.addPath(path)
-        ctx.clip()
-        let colors = [RGBA(0x3a2a30).nsColor.cgColor, RGBA(0x6b4237).nsColor.cgColor, RGBA(0xd98b52).nsColor.cgColor] as CFArray
-        let gradient = CGGradient(colorsSpace: space, colors: colors, locations: [0, 0.55, 1])!
-        ctx.drawLinearGradient(gradient, start: CGPoint(x: 512, y: 924), end: CGPoint(x: 512, y: 100), options: [])
-        // Lamp glow.
-        let glow = CGGradient(colorsSpace: space, colors: [RGBA(0xffe3a3, alpha: 0.45).nsColor.cgColor, RGBA(0xffe3a3, alpha: 0).nsColor.cgColor] as CFArray, locations: [0, 1])!
-        ctx.drawRadialGradient(glow, startCenter: CGPoint(x: 512, y: 560), startRadius: 0, endCenter: CGPoint(x: 512, y: 560), endRadius: 420, options: [])
-        // Desk.
-        ctx.setFillColor(RGBA(0x53351f).nsColor.cgColor)
-        ctx.fill(CGRect(x: 100, y: 100, width: 824, height: 196))
-        ctx.setFillColor(RGBA(0x9b6a45).nsColor.cgColor)
-        ctx.fill(CGRect(x: 100, y: 268, width: 824, height: 28))
-        // Wren, 28 px per cell, sitting on the desk.
-        let grid = Wren.frame(.work, tick: 1)
-        if let cg = PixelRenderer.cgImage(grid, palette: Wren.palette, scale: 28) {
-            let w = CGFloat(grid.width * 28), h = CGFloat(grid.height * 28)
-            ctx.draw(cg, in: CGRect(x: (1024 - w) / 2, y: 296, width: w, height: h))
+        // Lamp light, bright behind the head and still light at the edges so the hoodie stands out.
+        ctx.setFillColor(RGBA(0xEFA94F).nsColor.cgColor)
+        ctx.fill(CGRect(x: 0, y: 0, width: size, height: size))
+        let glow = CGGradient(colorsSpace: space, colors: [RGBA(0xFFE7B0).nsColor.cgColor, RGBA(0xF6C46A).nsColor.cgColor, RGBA(0xEFA94F).nsColor.cgColor] as CFArray,
+                              locations: [0, 0.5, 1])!
+        ctx.drawRadialGradient(glow, startCenter: CGPoint(x: 512, y: 600), startRadius: 0, endCenter: CGPoint(x: 512, y: 600), endRadius: 760, options: [.drawsAfterEndLocation])
+
+        // Head (with pupils) over hoodie shoulders, 22 x 18 cells.
+        var g = PixelGrid(width: 22, height: 18)
+        var head = PixelGrid(rows: Wren.head)
+        head.set(5, 8, "p")
+        head.set(12, 8, "p")
+        g.blit(head, x: 2, y: 0)
+        let shoulders: [(Int, Int)] = [(5, 16), (3, 18), (2, 19), (1, 20), (1, 20)]
+        for (row, span) in shoulders.enumerated() {
+            let y = 13 + row
+            for x in span.0...span.1 { g.set(x, y, x == span.0 || x == span.1 ? "C" : "c") }
+        }
+        for y in 13...15 { g.set(9, y, "d"); g.set(12, y, "d") }          // hoodie strings
+        g.set(8, 13, "C"); g.set(13, 13, "C")                           // collar shade
+        let cell = 42
+        if let cg = PixelRenderer.cgImage(g, palette: Wren.palette, scale: cell) {
+            let w = CGFloat(g.width * cell), h = CGFloat(g.height * cell)
+            ctx.draw(cg, in: CGRect(x: (CGFloat(size) - w) / 2, y: 0, width: w, height: h))
         }
         guard let image = ctx.makeImage() else { return }
         let rep = NSBitmapImageRep(cgImage: image)
