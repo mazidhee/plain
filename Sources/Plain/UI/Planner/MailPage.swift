@@ -245,13 +245,14 @@ struct MailReplyCard: View {
                     PButton("Not needed", .quiet) { planner.setMail(item.id) { $0.state = .dismissed; $0.handled = Date() } }
                 }
                 if live.why.hasPrefix("Didn't send") {
-                    Text(live.why).font(.system(size: 12)).foregroundStyle(P.busy).onAppear { sending.value = false }
+                    Text(live.why).font(.system(size: 12)).foregroundStyle(P.busy).fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
         .padding(compact ? 14 : 16)
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(P.ink1))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(live.urgent && live.state == .open ? P.lamp.opacity(0.35) : P.rule))
+        .onChange(of: live.why) { w in if w.hasPrefix("Didn't send") { sending.value = false } }
     }
 }
 

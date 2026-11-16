@@ -18,11 +18,22 @@ struct PlannerView: View {
         _page = StateObject(wrappedValue: Box(startPage))
     }
 
+    @StateObject private var paneOpen = Box(false)
+
     var body: some View {
-        ZStack {
+        GeometryReader { geo in layout(geo.size.width) }
+            .ignoresSafeArea(.container, edges: .top)
+    }
+
+    /// Wide windows show everything; narrower ones slim the side panels, then tuck Wren behind a button.
+    @ViewBuilder private func layout(_ width: CGFloat) -> some View {
+        let sidebar: CGFloat = width < 1180 ? 212 : 248
+        let side: CGFloat = width < 1320 ? 300 : 352
+        let tucked = width < 1120
+        ZStack(alignment: .bottomTrailing) {
             HStack(spacing: 0) {
                 Sidebar(planner: planner, page: page)
-                    .frame(width: 248)
+                    .frame(width: sidebar)
                 Rectangle().fill(P.rule).frame(width: 1)
                 Group {
                     switch page.value {
@@ -48,22 +59,53 @@ struct PlannerView: View {
                         Rectangle().fill(P.rule).frame(width: 1)
                         GroupDetails(harness: harness, group: g).frame(width: 300)
                     }
-                } else if page.value != .stats && page.value != .tasks {
+                } else if page.value != .stats && page.value != .tasks && !tucked {
                     Rectangle().fill(P.rule).frame(width: 1)
-                    WrenPane(planner: planner) { page.value = .chat }.frame(width: 352)
+                    WrenPane(planner: planner) { page.value = .chat }.frame(width: side)
                 }
             }
             .background(P.ink0)
+            if tucked && page.value != .stats && page.value != .tasks && page.value != .chat && page.value != .bots {
+                if paneOpen.value {
+                    HStack(spacing: 0) {
+                        Spacer()
+                        WrenPane(planner: planner) { page.value = .chat; paneOpen.value = false }
+                            .frame(width: min(360, width - 80))
+                            .background(P.ink1)
+                            .overlay(alignment: .leading) { Rectangle().fill(P.rule2).frame(width: 1) }
+                            .shadow(color: .black.opacity(0.35), radius: 24, x: -6)
+                            .overlay(alignment: .topTrailing) {
+                                HeaderIcon(symbol: "xmark", help: "Close") { withAnimation(.snappy(duration: 0.2)) { paneOpen.value = false } }
+                                    .padding(.top, 14).padding(.trailing, 10)
+                            }
+                    }
+                    .transition(.move(edge: .trailing))
+                } else {
+                    Button { withAnimation(.snappy(duration: 0.2)) { paneOpen.value = true } } label: {
+                        HStack(spacing: 8) {
+                            WrenAvatar(size: 22)
+                            Text("Ask \(planner.identity.displayName)").font(.system(size: 13, weight: .semibold)).foregroundStyle(P.cream)
+                        }
+                        .padding(.leading, 8).padding(.trailing, 14).frame(height: 40)
+                        .background(Capsule().fill(P.ink2))
+                        .overlay(Capsule().strokeBorder(P.rule2))
+                        .shadow(color: .black.opacity(0.3), radius: 12, y: 4)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(20)
+                    .transition(.opacity)
+                }
+            }
             if planner.checkIn != nil {
                 Color.black.opacity(0.62).ignoresSafeArea()
                     .transition(.opacity)
                 CheckInSheet(planner: planner)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .transition(.scale(scale: 0.99).combined(with: .opacity))
             }
         }
         .animation(.easeOut(duration: 0.25), value: planner.checkIn != nil)
         .onAppear { planner.pageRequest = { [weak page] p in page?.value = p } }
-        .ignoresSafeArea(.container, edges: .top)
         .preferredColorScheme(P.scheme)
         // A new theme redraws the whole window with its colours.
         .id(theme.theme.rawValue + (P.current.dark ? "d" : "l"))
@@ -266,8 +308,8 @@ struct NavRow: View {
         Button(action: action) {
             HStack(spacing: 10) {
                 Image(systemName: icon).font(.system(size: 13)).frame(width: 16)
-                Text(title).font(.system(size: 13.5))
-                Spacer()
+                Text(title).font(.system(size: 13.5)).lineLimit(1)
+                Spacer(minLength: 4)
                 if let detail { Text(detail).font(.system(size: 12).monospacedDigit()).foregroundStyle(P.dim) }
             }
             .foregroundStyle(on || hover.value ? P.cream : P.dust)

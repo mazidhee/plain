@@ -189,11 +189,33 @@ enum AppleMail {
         if let u = URL(string: "message://%3C\(enc)%3E") { NSWorkspace.shared.open(u) }
     }
 
+    /// Runs the script in its own osascript process, so macOS can ask "Plain wants to control Mail" and a
+    /// stuck Mail can't hang Plain: after 45 seconds it gives up and says why.
     private static func run(_ script: String, _ done: @escaping (String?) -> Void) {
         DispatchQueue.global().async {
-            var err: NSDictionary?
-            NSAppleScript(source: script)?.executeAndReturnError(&err)
-            let message = err.map { "\($0[NSAppleScript.errorMessage] ?? $0)" }
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+            p.arguments = ["-e", script]
+            let err = Pipe()
+            p.standardError = err
+            p.standardOutput = Pipe()
+            var message: String?
+            do {
+                try p.run()
+                let deadline = Date().addingTimeInterval(45)
+                while p.isRunning && Date() < deadline { Thread.sleep(forTimeInterval: 0.2) }
+                if p.isRunning {
+                    p.terminate()
+                    message = "Mail didn't answer. If macOS asked whether Plain may control Mail, allow it (System Settings → Privacy & Security → Automation), then try again."
+                } else if p.terminationStatus != 0 {
+                    let text = String(decoding: err.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+                    if text.contains("-1743") || text.localizedCaseInsensitiveContains("not authori") {
+                        message = "Plain isn't allowed to control Mail. Turn it on in System Settings → Privacy & Security → Automation → Plain → Mail."
+                    } else {
+                        message = text.components(separatedBy: ": ").last?.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: #"\s*\(-?\d+\)$"#, with: "", options: .regularExpression) ?? "Mail couldn't do it."
+                    }
+                }
+            } catch { message = "Couldn't start osascript: \(error.localizedDescription)" }
             DispatchQueue.main.async { done(message) }
         }
     }

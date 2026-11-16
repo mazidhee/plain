@@ -95,6 +95,7 @@ enum PlannerSnapshot {
             Snapshot.render(PlannerView(planner: planner, model: model, dashboard: dashboard, startPage: page).frame(width: 1380, height: 880), to: dir.appendingPathComponent("\(name).png"))
         }
         shot("planner-day")
+        Snapshot.render(PlannerView(planner: planner, model: model, dashboard: dashboard, startPage: .mail).frame(width: 1080, height: 760), to: dir.appendingPathComponent("planner-narrow.png"))
 
         // The check-in: a question, then the draft.
         let qs = planner.questions(for: day, events: events, todos: todos)

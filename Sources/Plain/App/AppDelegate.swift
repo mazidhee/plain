@@ -294,18 +294,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         popover.performClose(nil)
         if dashboardWindow == nil {
             let host = NSHostingController(rootView: PlannerView(planner: planner, model: model, dashboard: dashboardData))
+            host.sizingOptions = []     // the window decides its size, never the content
             let w = NSWindow(contentViewController: host)
             w.title = "Plain"
             w.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
             w.titlebarAppearsTransparent = true
-            w.appearance = NSAppearance(named: .darkAqua)
-            w.backgroundColor = NSColor(red: 0x1C / 255, green: 0x16 / 255, blue: 0x13 / 255, alpha: 1)
+            w.appearance = NSAppearance(named: P.current.dark ? .darkAqua : .aqua)
+            w.backgroundColor = NSColor(Color(hex: P.current.ink0))
             w.isReleasedWhenClosed = false
-            w.minSize = NSSize(width: 1120, height: 700)
-            w.setContentSize(NSSize(width: 1380, height: 880))
+            w.minSize = NSSize(width: 860, height: 560)
+            let screen = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+            w.setContentSize(NSSize(width: min(1380, screen.width - 40), height: min(880, screen.height - 40)))
             w.setFrameAutosaveName("PlainPlanner")
             w.delegate = self
-            w.center()
+            // A size saved on a bigger screen is brought back inside this one.
+            if !screen.contains(w.frame) {
+                let f = w.frame
+                let size = NSSize(width: min(f.width, screen.width - 20), height: min(f.height, screen.height - 20))
+                w.setFrame(NSRect(x: screen.midX - size.width / 2, y: screen.midY - size.height / 2, width: size.width, height: size.height), display: false)
+            }
             dashboardWindow = w
         }
         NSApp.setActivationPolicy(.regular)
