@@ -1178,7 +1178,9 @@ final class Planner: ObservableObject {
         guard settings.autoPlan != "off", checkIn == nil, !autoPlanning else { return }
         let cal = Calendar.current
         var target: Date?
-        if settings.checkInTonight(now), let at = Day.at(now, settings.autoPlanTime), now >= at, now < Day.at(now, 23, 59) {
+        // Plans at the earlier of its own time and the evening check-in, so moving one moves both.
+        let times = [settings.autoPlanTime, settings.checkInTime].compactMap { Day.at(now, $0) }
+        if settings.checkInTonight(now), let at = times.min(), now >= at, now < Day.at(now, 23, 59) {
             target = Day.tomorrow(after: now)
         } else if let wake = Day.at(now, profile.isEmpty ? settings.dayStart : profile.wake), now >= wake, cal.component(.hour, from: now) < 13,
                   (2...6).contains(cal.component(.weekday, from: now)) || settings.checkInDays == "every" {
@@ -1214,7 +1216,7 @@ final class Planner: ObservableObject {
         return lines.isEmpty ? "" : "How recent \(name)s went:\n" + lines.joined(separator: "\n")
     }
 
-    func autoPlanDay(_ target: Date) async {
+    func autoPlanDay(_ target: Date, note: String? = nil) async {
         await MainActor.run { self.autoPlanning = true }
         let evs = await events(on: target)
         let tasks = await loadTodos() ?? todos
@@ -1225,6 +1227,7 @@ final class Planner: ObservableObject {
         let pattern = weekdayPattern(for: target)
         a.note = "No check-in: plan this day on your own, the way this weekday usually goes, around the calendar. "
             + "Keep urgent and important to-dos first. " + (pattern.isEmpty ? "" : "\n" + pattern)
+            + (note.map { "\nWhat the user just asked for this day, which comes first: \($0)" } ?? "")
         await MainActor.run { self.todos = tasks; self.targetEvents = evs }
         let studyAvg = (try? await TideAPI.summary(days: 14))?.totals.averagePerStudyDay
         var result: DayPlan
@@ -1433,10 +1436,11 @@ final class Planner: ObservableObject {
         var mailReply: MailReply?
         var tidy: String?
         var handoff: String?
+        var planDay: String?
         struct Email: Decodable { var to: [String]; var subject: String; var body: String; var from: String? }
         struct MailReply: Decodable { var id: String; var text: String }
 
-        enum K: String, CodingKey { case reply, timetable, until, routine, blocks, skip, remember, profile, email, mailReply, tidy, handoff }
+        enum K: String, CodingKey { case reply, timetable, until, routine, blocks, skip, remember, profile, email, mailReply, tidy, handoff, planDay }
 
         /// Forgiving: a field Claude shaped differently ("remember" as one sentence, a bad block) is taken as
         /// it can be or left out, instead of losing the whole answer.
@@ -1465,6 +1469,7 @@ final class Planner: ObservableObject {
             mailReply = try? c.decode(MailReply.self, forKey: .mailReply)
             tidy = try? c.decode(String.self, forKey: .tidy)
             handoff = try? c.decode(String.self, forKey: .handoff)
+            planDay = try? c.decode(String.self, forKey: .planDay)
             if reply.isEmpty && blocks == nil && handoff == nil && email == nil { reply = "Done." }
         }
         private struct EmailOne: Decodable { var to: String; var subject: String; var body: String; var from: String? }
@@ -1483,7 +1488,11 @@ final class Planner: ObservableObject {
       and "until" (YYYY-MM-DD, the end of term if they say it, else 14 weeks from today). Don't change the plan.
     - If they want something regular in their days (reading a novel, the gym), return "routine" \
       {title, minutes, when: morning|afternoon|evening|any, days: [weekday numbers] or []}.
-    - If something came up (a friend is over, they're going out, a meeting appeared) or they ask to move things, \
+    - If they ask you to plan a day ("plan tomorrow", "plan my Friday"), return "planDay": "today", "tomorrow" or \
+      "YYYY-MM-DD". You plan that whole day straight away from their calendar, to-dos, routines and what they said; \
+      never tell them to switch views first. Still save routines and profile facts they gave. In "reply" say you're on it.
+    - If something came up (a friend is over, they're going out, a meeting appeared) or they ask to move things \
+      on the viewed day, \
       return "blocks": the full new set of Wren's blocks for the rest of the viewed day from now on (same shape as \
       planning: kind, title, start, end, note, thingsId, busy, items). Add a "personal" block for the new thing. \
       Move displaced work later, or leave it out and say it goes to tomorrow.
@@ -1507,7 +1516,7 @@ final class Planner: ObservableObject {
       (a bot with the terminal, the web and the screen) do it in the background and the answer comes back here. \
       Reading and looking run straight away; deleting, moving, installing or sending always ask them first. \
       In "reply" say you're on it, in a few words.
-    Answer with JSON only: {"reply","timetable","until","routine","blocks","skip","remember","profile","email","mailReply","tidy","handoff"} (omit what you don't use).
+    Answer with JSON only: {"reply","timetable","until","routine","blocks","skip","remember","profile","email","mailReply","tidy","handoff","planDay"} (omit what you don't use).
     """
 
     private var remoteVia: String?
@@ -1599,6 +1608,36 @@ final class Planner: ObservableObject {
         onRemoteReply = nil
         if let folder = a.tidy { proposeTidy(folder) }
         if let job = a.handoff?.trimmingCharacters(in: .whitespacesAndNewlines), !job.isEmpty { handOff(job) }
+        if let d = a.planDay, let date = Self.dayFrom(d) { planFromChat(date) }
+    }
+
+    /// "today", "tomorrow", a weekday or "2026-11-18" → that day.
+    static func dayFrom(_ s: String) -> Date? {
+        let t = s.lowercased().trimmingCharacters(in: .whitespaces)
+        let cal = Calendar.current
+        if t == "today" { return cal.startOfDay(for: Date()) }
+        if t == "tomorrow" { return Day.tomorrow() }
+        if let d = Day.date(t) { return d }
+        let names = DateFormatter().weekdaySymbols.map { $0.lowercased() }
+        if let i = names.firstIndex(where: { t.hasPrefix($0.prefix(3)) }) {
+            for k in 1...7 { if let d = cal.date(byAdding: .day, value: k, to: cal.startOfDay(for: Date())), cal.component(.weekday, from: d) == i + 1 { return d } }
+        }
+        return nil
+    }
+
+    /// Plans a whole day asked for in the chat, with what they said, then shows it.
+    func planFromChat(_ date: Date) {
+        let said = messages.last(where: { $0.role == .me })?.text
+        let remote = remoteVia
+        working = "Planning \(Calendar.current.isDateInToday(date) ? "today" : Calendar.current.isDateInTomorrow(date) ? "tomorrow" : Day.dayLabel(date))"
+        Task {
+            await autoPlanDay(date, note: said)
+            await MainActor.run {
+                self.working = nil
+                self.show(date)
+                if remote != nil { self.remoteNotify(self.summaryForText(of: date)) }
+            }
+        }
     }
 
     /// Gives a job to the hands bot, and brings its answer back into this chat (and to the phone if it came from there).

@@ -148,8 +148,13 @@ if let bot = argument(after: "--mcp") {
     p.send(text)
     let t0 = Date()
     while (p.working != nil || p.messages.last?.role != .wren) && Date().timeIntervalSince(t0) < 240 { RunLoop.main.run(until: Date().addingTimeInterval(0.5)) }
-    if let m = p.messages.last { print("steps: \(m.steps)\nanswer: \(m.text)") }
+    while (p.working != nil || p.autoPlanning) && Date().timeIntervalSince(t0) < 400 { RunLoop.main.run(until: Date().addingTimeInterval(0.5)) }
+    for m in p.messages where m.role == .wren { print("steps: \(m.steps)\nanswer: \(m.text)\n") }
     print("pending change: \(p.pending.map { "\($0.blocks.count) blocks" } ?? "none")")
+    if let t = p.store.load(Day.key(Day.tomorrow())) {
+        print("tomorrow: \(t.blocks.filter { !$0.isFixed }.count) blocks, approved \(t.isApproved)")
+        for b in t.blocks where !b.isFixed { print("  \(Day.hhmm(b.start))–\(Day.hhmm(b.end)) \(b.title)") }
+    } else { print("tomorrow: nothing saved") }
     exit(0)
 } else if args.contains("--hands-check") {
     // The hands bot on a real, read-only job: the biggest things in Downloads.
