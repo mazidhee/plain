@@ -145,6 +145,44 @@ enum PlannerSnapshot {
             ConnectionsPage.startTab = t
             shot("planner-settings-\(t.rawValue)", .connections)
         }
+        var scout = Bot(name: "Scout", label: "Research", job: "Research anything I ask on the web and write it up as a short brief with sources in my Plain Bots folder.", color: 0x6FA8DC, symbol: "magnifyingglass")
+        scout.rules = [.init(text: "Run ls…", effect: .allow, tool: "Bash", prefix: "ls"), .init(text: "Ask before anything touching Documents", effect: .ask)]
+        let penny = Bot(name: "Penny", label: "Inbox", job: "Keep on top of my email.", color: 0xE07A64, symbol: "tray.full")
+        let tidy = Bot(name: "Tidy", label: "Files", color: 0x8FBF7A, symbol: "folder")
+        func ev(_ k: BotEvent.Kind, _ t: String, _ at: String, tool: String? = nil, detail: String? = nil, request: String? = nil, reason: String? = nil) -> BotEvent {
+            var e = BotEvent(kind: k, text: t, at: Day.at(day, at)!, tool: tool, detail: detail, request: request)
+            e.reason = reason
+            return e
+        }
+        let thread: [BotEvent] = [
+            ev(.user, "Compare Mixpanel's export API with Amplitude's for getting events into Metabase. Short brief, with costs.", "09:12"),
+            ev(.tool, "Searched the web: Mixpanel raw export API limits 2026", "09:12", tool: "WebSearch"),
+            ev(.tool, "Read developer.mixpanel.com", "09:12", tool: "WebFetch", detail: "https://developer.mixpanel.com/reference/raw-event-export"),
+            ev(.tool, "Searched the web: Amplitude export API Metabase", "09:13", tool: "WebSearch"),
+            ev(.tool, "Read amplitude.com", "09:13", tool: "WebFetch", detail: "https://amplitude.com/docs/apis/analytics/export"),
+            ev(.tool, "Wrote mixpanel-vs-amplitude.md", "09:14", tool: "Write", detail: "/Users/you/Plain Bots/mixpanel-vs-amplitude.md"),
+            ev(.text, "The brief is in **Plain Bots/mixpanel-vs-amplitude.md**. Short version: Mixpanel's raw export is simpler (one NDJSON call per day range) and free on your plan; Amplitude's needs a zip per hour and caps at 4 GB. For Metabase I'd pull Mixpanel nightly into Postgres.", "09:14"),
+            ev(.result, "Done in 2m 4s", "09:14"),
+            ev(.user, "Set that up as a nightly script", "09:20"),
+            ev(.tool, "Wrote pull_mixpanel.py", "09:21", tool: "Write", detail: "/Users/you/Plain Bots/pull_mixpanel.py"),
+            ev(.approval, "run a command", "09:21", tool: "Bash", detail: "pip install requests psycopg2-binary", request: "r1", reason: "Installs software."),
+        ]
+        var nightly = BotRoutine(title: "Morning research digest", instruction: "Check for news on the tools I use and write a three-line digest.", schedule: .init(time: "08:00", weekdays: Array(2...6)))
+        nightly.runs = [.init(start: at("08:00"), end: at("08:02"), status: .succeeded, summary: "Three updates.")]
+        func run(_ b: Bot, _ t: String, _ st: Harness.RunRecord.Status, _ at: String, _ sum: String = "") -> Harness.RunRecord {
+            Harness.RunRecord(id: UUID().uuidString, bot: b.id, title: t, start: Day.at(day, at)!, status: st, cost: 0.4, summary: sum)
+        }
+        Harness.shared.preview(bots: [scout, penny, tidy], threads: [scout.id: thread], routines: [scout.id: [nightly]], runs: [
+            run(scout, "Set that up as a nightly script", .needsYou, "09:20", "Wants to install requests and psycopg2."),
+            run(penny, "Draft replies to this morning's mail", .running, "09:18"),
+            run(scout, "Compare Mixpanel's export API with Amplitude's", .done, "09:12", "The brief is in Plain Bots/mixpanel-vs-amplitude.md."),
+            run(tidy, "Routine: Weekly Downloads tidy", .done, "08:30", "Proposed 41 moves into 5 folders."),
+            run(penny, "Find the BCG application deadline", .failed, "08:05", "Gmail search needed the Mail app open."),
+        ], working: [penny.id, scout.id])
+        shot("planner-bots", .bots)
+        shot("planner-tasks", .tasks)
+        Harness.shared.selected = nil
+        shot("planner-newbot", .bots)
         ConnectionsPage.startTab = .calendars
         shot("planner-chat", .chat)
         shot("planner-mail", .mail)

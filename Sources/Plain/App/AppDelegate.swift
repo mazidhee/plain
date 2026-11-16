@@ -331,6 +331,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         if url.host == "wren", let say = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "say" })?.value {
             planner.send(say)
             openDashboard()
+        } else if url.host == "bots" {
+            openDashboard()
+            if let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "id" })?.value { Harness.shared.selected = id }
+            planner.pageRequest?(.bots)
         } else if url.host == "mail" {
             openDashboard()
             planner.pageRequest?(.mail)

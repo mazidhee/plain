@@ -611,6 +611,26 @@ enum SelfTest {
         check(Tidy.resolve("my downloads")?.lastPathComponent == "Downloads" && Tidy.resolve("/etc") == nil, "tidy folder from words")
         let groups = plan.groups
         check(groups.first?.folder == "Invoices" && groups.first?.files.count == 2, "tidy groups biggest first")
+
+        // Bots: routine schedules, the hard line on risky commands, tool profiles.
+        typealias S = BotRoutine.Schedule
+        check(S.parse("weekdays 08:00") == S(time: "08:00", weekdays: Array(2...6)), "schedule weekdays")
+        check(S.parse("daily 9:30") == S(time: "09:30", weekdays: []) && S.parse("mon,thu 18:30")?.weekdays == [2, 5], "schedule daily and days")
+        check(S.parse("every 2h")?.everyMinutes == 120 && S.parse("every 30m")?.everyMinutes == 30 && S.parse("every 1m")?.everyMinutes == 5, "schedule every")
+        check(S.parse("whenever") == nil, "schedule nonsense")
+        let mon = Day.date("2031-11-17")!   // a Monday
+        let s8 = S(time: "08:00", weekdays: Array(2...6))
+        check(s8.due(Day.at(mon, "08:05")!, last: nil) && !s8.due(Day.at(mon, "07:59")!, last: nil) && !s8.due(Day.at(mon, "09:00")!, last: nil), "routine due in its window")
+        check(!s8.due(Day.at(mon, "08:10")!, last: Day.at(mon, "08:01")!) && s8.due(Day.at(mon, "08:10")!, last: Day.at(mon, "07:00")!), "routine once a day")
+        check(!s8.due(Day.at(Day.date("2031-11-16")!, "08:05")!, last: nil), "routine skips other days")
+        check(S(everyMinutes: 60).due(Date(), last: Date().addingTimeInterval(-3700)) && !S(everyMinutes: 60).due(Date(), last: Date().addingTimeInterval(-60)), "routine every hour")
+        check(Harness.risky("rm -rf build") && Harness.risky("osascript -e 'tell app \"Mail\"'") && Harness.risky("git push origin main") && !Harness.risky("ls -la") && !Harness.risky("python3 report.py"), "risky commands ask")
+        var nb = Bot(name: "T")
+        nb.tools.shell = false; nb.tools.web = false
+        let flags = BotRunner.toolFlags(nb)
+        check(flags.disallowed.contains("Bash") && flags.disallowed.contains("WebSearch") && !flags.allowed.contains("WebFetch") && flags.allowed.contains("mcp__plain__remember"), "bot tool profile")
+        let args = BotRunner.arguments(bot: nb, system: "x", model: "opus", resume: "abc")
+        check(args.contains("--permission-prompt-tool") && args.contains("mcp__plain__approve") && args.suffix(2) == ["--resume", "abc"], "bot run arguments")
     }
 
     static func misc() {

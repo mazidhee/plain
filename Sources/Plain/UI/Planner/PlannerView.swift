@@ -1,11 +1,12 @@
 import SwiftUI
 
-enum PlannerPage: String { case day, chat, mail, connections, stats }
+enum PlannerPage: String { case day, chat, mail, bots, tasks, connections, stats }
 
 /// The planner window: what still needs a home on the left, the day in the middle, Wren on the right.
 struct PlannerView: View {
     @ObservedObject var planner: Planner
     @ObservedObject var model: AppModel
+    @ObservedObject var harness = Harness.shared
     var dashboard: DashboardData
     @StateObject private var page: Box<PlannerPage>
 
@@ -27,6 +28,8 @@ struct PlannerView: View {
                     case .day: DayPage(planner: planner, model: model)
                     case .chat: ChatPage(planner: planner)
                     case .mail: MailPage(planner: planner)
+                    case .bots: BotsPage(harness: harness, planner: planner)
+                    case .tasks: TasksPage(harness: harness) { id in harness.selected = id; page.value = .bots }
                     case .connections: ConnectionsPage(planner: planner)
                     case .stats: DashboardView(model: model, data: dashboard).onAppear { dashboard.load() }
                     }
@@ -35,7 +38,12 @@ struct PlannerView: View {
                 if page.value == .chat {
                     Rectangle().fill(P.rule).frame(width: 1)
                     ChatHistory(planner: planner).frame(width: 300)
-                } else if page.value != .stats {
+                } else if page.value == .bots {
+                    if let id = harness.selected, let b = harness.bot(id) {
+                        Rectangle().fill(P.rule).frame(width: 1)
+                        BotDetails(harness: harness, bot: b).frame(width: 300)
+                    }
+                } else if page.value != .stats && page.value != .tasks {
                     Rectangle().fill(P.rule).frame(width: 1)
                     WrenPane(planner: planner) { page.value = .chat }.frame(width: 352)
                 }
@@ -60,6 +68,7 @@ struct PlannerView: View {
 struct Sidebar: View {
     @ObservedObject var planner: Planner
     @ObservedObject var page: Box<PlannerPage>
+    @ObservedObject var harness = Harness.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -72,11 +81,14 @@ struct Sidebar: View {
                     page.value = .day
                     planner.beginCheckIn()
                 }
+                NavRow(icon: "square.stack", title: "Tasks", detail: taskBadge, on: page.value == .tasks) { page.value = .tasks }
                 NavRow(icon: "chart.bar", title: "Stats", on: page.value == .stats) { page.value = .stats }
                 NavRow(icon: "gearshape", title: "Settings", on: page.value == .connections) { page.value = .connections }
             }
             .padding(.horizontal, 10)
             .padding(.bottom, 12)
+
+            botList
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
@@ -118,6 +130,53 @@ struct Sidebar: View {
             .padding(.horizontal, 20).padding(.vertical, 12)
         }
         .background(P.ink1)
+    }
+
+    private var taskBadge: String? {
+        let n = harness.runs.filter { $0.status == .running || $0.status == .needsYou }.count
+        return n == 0 ? nil : "\(n)"
+    }
+
+    private var botList: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            HStack {
+                Text("Bots").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(P.cream)
+                Spacer()
+                Button { harness.selected = nil; page.value = .bots } label: {
+                    Image(systemName: "plus").font(.system(size: 11, weight: .bold)).foregroundStyle(P.dust).frame(width: 22, height: 22).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).help("New bot")
+            }
+            .padding(.horizontal, 10).padding(.bottom, 4)
+            Button { page.value = .chat } label: {
+                HStack(spacing: 10) {
+                    WrenAvatar(size: 20)
+                    Text(planner.identity.displayName).font(.system(size: 13.5)).foregroundStyle(page.value == .chat ? P.cream : P.dust)
+                    Image(systemName: "star.fill").font(.system(size: 8)).foregroundStyle(P.lamp)
+                    Spacer()
+                }
+                .padding(.horizontal, 10).padding(.vertical, 5).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).help("Your main agent: plans your days, mail and reminders")
+            ForEach(harness.bots) { b in
+                let on = page.value == .bots && harness.selected == b.id
+                Button { harness.selected = b.id; page.value = .bots } label: {
+                    HStack(spacing: 10) {
+                        BotAvatar(bot: b, size: 20)
+                        Text(b.name).font(.system(size: 13.5)).foregroundStyle(on ? P.cream : P.dust).lineLimit(1)
+                        Spacer()
+                        if harness.needsYou(b.id) { Circle().fill(P.lamp).frame(width: 7, height: 7).help("Needs you") }
+                        else if harness.isWorking(b.id) { Spinner().scaleEffect(0.7).frame(width: 12, height: 12) }
+                        else if harness.unread.contains(b.id) { Circle().fill(P.cream.opacity(0.7)).frame(width: 6, height: 6) }
+                    }
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+                    .background(RoundedRectangle(cornerRadius: 7).fill(on ? P.ink3 : .clear))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 10).padding(.bottom, 8)
     }
 
     private var tomorrowDone: Bool { planner.store.load(Day.key(Day.tomorrow()))?.isApproved == true }

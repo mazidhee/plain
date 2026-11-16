@@ -1,0 +1,160 @@
+import Foundation
+
+/// A bot: a named agent with its own job, memory, chat and routines. Each one runs as a Claude Code
+/// session on the user's own plan, with real tools (the web, files, the shell, AppleScript) behind
+/// Plain's approval gate, and Plain's own tools (the day, mail, Things, texting the user) over MCP.
+struct Bot: Codable, Identifiable, Equatable {
+    var id = UUID().uuidString
+    var name: String
+    /// A short label under the name: "Research", "Inbox", "Ops".
+    var label = ""
+    /// What it's for, in the user's words. Grows as the user tells it more.
+    var job = ""
+    var color: UInt32 = 0xF2C46D
+    var symbol = "sparkle"
+    var tools = Tools()
+    /// An independent check on each action before it runs: safe ones go ahead, risky ones ask.
+    var autoReview = true
+    var rules: [Rule] = []
+    var notify = true
+    var sessionID: String?
+    var created = Date()
+
+    struct Tools: Codable, Equatable {
+        var web = true
+        var files = true
+        var shell = true
+        /// Plain's day, mail and to-dos.
+        var plain = true
+    }
+
+    /// "Always allow" saves one of these; the user can also write them in Settings.
+    struct Rule: Codable, Equatable, Identifiable {
+        enum Effect: String, Codable { case allow, ask }
+        var id = UUID().uuidString
+        var text: String
+        var effect: Effect
+        /// For rules saved from a card: the tool and the start of the command it covers.
+        var tool: String?
+        var prefix: String?
+    }
+
+    static let colors: [UInt32] = [0xF2C46D, 0xE07A64, 0x8FBF7A, 0x6FA8DC, 0xB48EDB, 0xE3A6C8, 0x7FC8C2, 0xA8957F]
+    static let symbols = ["sparkle", "magnifyingglass", "tray.full", "doc.text", "chart.bar", "bolt", "leaf", "graduationcap", "briefcase", "paintbrush"]
+}
+
+/// One thing in a bot's chat: words, a step it took, a question for the user, or how a run ended.
+struct BotEvent: Codable, Identifiable, Equatable {
+    enum Kind: String, Codable { case user, text, tool, approval, result, routine, handoff, error }
+    var id = UUID().uuidString
+    var kind: Kind
+    var text: String
+    var at = Date()
+    /// For tools and approvals: the tool name and its input, shortened.
+    var tool: String?
+    var detail: String?
+    /// For approvals: the request waiting on the user, and what happened.
+    var request: String?
+    var decision: String?
+    var runID: String?
+    /// For approvals: why it's asking.
+    var reason: String?
+    /// An email the bot drafted, waiting for Send.
+    var email: EmailDraft?
+}
+
+/// A routine: an instruction the bot runs on a schedule, each run a fresh session.
+struct BotRoutine: Codable, Identifiable, Equatable {
+    var id = UUID().uuidString
+    var title: String
+    var instruction: String
+    var schedule: Schedule
+    var paused = false
+    var runs: [Run] = []
+    var created = Date()
+
+    struct Run: Codable, Equatable, Identifiable {
+        enum Status: String, Codable { case running, succeeded, failed }
+        var id = UUID().uuidString
+        var start = Date()
+        var end: Date?
+        var status: Status = .running
+        var summary = ""
+    }
+
+    /// Daily at a time on some weekdays, or every N minutes.
+    struct Schedule: Codable, Equatable {
+        var time: String?           // "08:00"
+        var weekdays: [Int] = []    // 1 Sunday … 7 Saturday; empty is every day
+        var everyMinutes: Int?
+
+        var text: String {
+            if let m = everyMinutes { return m % 60 == 0 ? "Every \(m / 60 == 1 ? "hour" : "\(m / 60) hours")" : "Every \(m) minutes" }
+            let days: String
+            switch Set(weekdays) {
+            case [], Set(1...7): days = "Every day"
+            case Set(2...6): days = "Weekdays"
+            case [1, 7]: days = "Weekends"
+            default: days = weekdays.sorted().map { TimetableClass.dayNames[$0] }.joined(separator: ", ")
+            }
+            return "\(days) at \(time.flatMap { Day.at(Date(), $0) }.map { Day.time.string(from: $0) } ?? time ?? "?")"
+        }
+
+        /// "weekdays 08:00", "daily 21:00", "mon,wed 18:30", "every 2h", "every 30m".
+        static func parse(_ s: String) -> Schedule? {
+            let t = s.lowercased().trimmingCharacters(in: .whitespaces)
+            if t.hasPrefix("every") {
+                let rest = t.dropFirst(5).trimmingCharacters(in: .whitespaces)
+                let n = Int(rest.filter(\.isNumber)) ?? 1
+                if rest.hasSuffix("h") || rest.contains("hour") { return Schedule(everyMinutes: max(1, n) * 60) }
+                if rest.hasSuffix("m") || rest.contains("min") { return Schedule(everyMinutes: max(5, n)) }
+            }
+            guard let r = t.range(of: #"\d{1,2}:\d{2}"#, options: .regularExpression) else { return nil }
+            var time = String(t[r])
+            if time.count == 4 { time = "0" + time }
+            let names = ["sun": 1, "mon": 2, "tue": 3, "wed": 4, "thu": 5, "fri": 6, "sat": 7]
+            var days: [Int] = []
+            if t.contains("weekday") { days = Array(2...6) }
+            else if t.contains("weekend") { days = [1, 7] }
+            else { for (k, v) in names where t.contains(k) { days.append(v) } }
+            return Schedule(time: time, weekdays: days.sorted())
+        }
+
+        /// Whether a run is due now, given the last one.
+        func due(_ now: Date, last: Date?) -> Bool {
+            if let m = everyMinutes { return now.timeIntervalSince(last ?? .distantPast) >= Double(max(5, m)) * 60 }
+            guard let time, let at = Day.at(now, time) else { return false }
+            let wd = Calendar.current.component(.weekday, from: now)
+            guard weekdays.isEmpty || weekdays.contains(wd) else { return false }
+            // Within 30 minutes after the time (so a sleeping Mac still runs it when it wakes), once a day.
+            return now >= at && now.timeIntervalSince(at) < 30 * 60 && !(last.map { Calendar.current.isDate($0, inSameDayAs: now) && $0 >= at } ?? false)
+        }
+    }
+}
+
+/// Where bots live on disk: bots.json, and a folder per bot with its chat, memory and routines.
+enum BotFiles {
+    static var root: URL { PlainPaths.file("bots") }
+    static func dir(_ id: String) -> URL {
+        let d = root.appendingPathComponent(id, isDirectory: true)
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }
+    static func memory(_ id: String) -> URL { dir(id).appendingPathComponent("memory.md") }
+    static func thread(_ id: String) -> URL { dir(id).appendingPathComponent("thread.json") }
+    static func routines(_ id: String) -> URL { dir(id).appendingPathComponent("routines.json") }
+
+    /// The folder bots work in, which the user can open: their files and deliverables land here.
+    static var workspace: URL {
+        let d = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Plain Bots", isDirectory: true)
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }
+
+    /// Skills every bot can use, one folder each with a SKILL.md, shared through the workspace.
+    static var skills: URL {
+        let d = workspace.appendingPathComponent(".claude/skills", isDirectory: true)
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }
+}

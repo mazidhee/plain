@@ -7,7 +7,10 @@ func argument(after flag: String) -> String? {
     return args[i + 1]
 }
 
-if args.contains("--selftest") {
+if let bot = argument(after: "--mcp") {
+    // Plain's tools for a bot's Claude Code session, on stdio.
+    MCPBridge.serve(bot: bot)
+} else if args.contains("--selftest") {
     exit(SelfTest.run() ? 0 : 1)
 } else if let dir = argument(after: "--snapshot") {
     _ = NSApplication.shared
@@ -124,6 +127,53 @@ if args.contains("--selftest") {
             print("  body of \(m.rowID): \(body.map { "\($0.count) chars" } ?? "not found")")
         }
     }
+    exit(0)
+} else if args.contains("--handoff-check") {
+    // Two scratch bots: one asks the other, and the answer comes back to the first. Then a routine runs.
+    _ = NSApplication.shared
+    let h = Harness.shared
+    h.start(planner: Planner.shared)
+    let a = h.create(name: "Ada", job: "Coordinates.")
+    let b = h.create(name: "Ben", job: "Answers arithmetic questions in one line.")
+    h.send("Use send_to_bot to ask Ben what 17 times 23 is. When his answer comes back, reply to me with it in one line.", to: a.id)
+    let start = Date()
+    while Date().timeIntervalSince(start) < 300 {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        let done = !h.isWorking(a.id) && !h.isWorking(b.id) && (h.threads[a.id] ?? []).contains { $0.kind == .handoff }
+        if done && (h.threads[a.id] ?? []).last?.kind == .result { break }
+    }
+    for (n, id) in [("Ada", a.id), ("Ben", b.id)] { for e in h.threads[id] ?? [] { print("\(n) [\(e.kind.rawValue)] \(e.text.prefix(140))") } }
+    h.addRoutine(b.id, BotRoutine(title: "Hello", instruction: "Say hello in five words.", schedule: .init(time: "09:00")))
+    h.runRoutine(b.id, h.routines[b.id]![0].id)
+    let r0 = Date()
+    while Date().timeIntervalSince(r0) < 120 && h.routines[b.id]![0].runs.first?.status == .running { RunLoop.main.run(until: Date().addingTimeInterval(0.5)) }
+    print("routine: \(h.routines[b.id]![0].runs.first.map { "\($0.status.rawValue): \($0.summary.prefix(80))" } ?? "none")")
+    exit(0)
+} else if args.contains("--bot-check") {
+    // A live run of a scratch bot through Claude Code: Plain's tools over MCP, a safe command, and a risky
+    // one that has to ask (answered "deny" here). Use with PLAIN_DATA_DIR pointing somewhere disposable.
+    _ = NSApplication.shared
+    let h = Harness.shared
+    h.start(planner: Planner.shared)
+    let b = h.create(name: "Checker", job: "Testing Plain's harness.")
+    h.selected = b.id
+    h.send("""
+    Do these in order: 1) remember the line "Test fact: likes jollof". 2) Run the shell command `pwd`.     3) Run the shell command `rm -f plain-check-nothing.txt`. 4) Make a routine titled "Check" that runs "daily 09:00"     with the instruction "Say hello". Then reply with one line saying which steps worked.
+    """, to: b.id)
+    let start = Date()
+    var denied = false
+    while Date().timeIntervalSince(start) < 300 {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        if let card = (h.threads[b.id] ?? []).first(where: { $0.kind == .approval && $0.decision == nil }), let rid = card.request {
+            print("approval asked: \(card.text) — \(card.detail ?? "") (\(card.reason ?? ""))")
+            h.decide(rid, allow: false); denied = true
+        }
+        if !h.isWorking(b.id) && Date().timeIntervalSince(start) > 3 { break }
+    }
+    for e in h.threads[b.id] ?? [] { print("[\(e.kind.rawValue)] \(e.text.prefix(160))\(e.detail.map { " · " + $0.prefix(80) } ?? "")\(e.decision.map { " → " + $0 } ?? "")") }
+    print("memory: \(h.memory(b.id).trimmingCharacters(in: .whitespacesAndNewlines))")
+    print("routines: \((h.routines[b.id] ?? []).map { "\($0.title) · \($0.schedule.text)" })")
+    print("session: \(h.bot(b.id)?.sessionID ?? "none") · denied a risky step: \(denied) · cost $\(h.runs.first?.cost ?? 0)")
     exit(0)
 } else if args.contains("--things-check") {
     _ = NSApplication.shared

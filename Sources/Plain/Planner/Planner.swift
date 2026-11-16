@@ -250,6 +250,7 @@ final class Planner: ObservableObject {
         mac.onChange = { [weak self] in Task { await self?.refresh() } }
         imessage.start()
         telegram.start()
+        Harness.shared.start(planner: self)
         bedtime.start()
     }
 
@@ -1242,6 +1243,9 @@ final class Planner: ObservableObject {
             if pending != nil { applyPending(); reply("Done. It's on your calendar.") } else { forwardRemote(text, via: via, reply: reply) }
         case "no", "discard", "cancel":
             if pending != nil { discardPending(); reply("Dropped that change.") } else { forwardRemote(text, via: via, reply: reply) }
+        case "allow", "approve", "allow it", "deny", "don't", "dont":
+            let ok = !lower.hasPrefix("d")
+            if let r = Harness.shared.decideLatest(allow: ok) { reply(r) } else { forwardRemote(text, via: via, reply: reply) }
         case "mail", "inbox", "email", "emails":
             reply(mailForText())
         case "send", "send it", "yes send", "send now":
