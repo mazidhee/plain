@@ -48,6 +48,7 @@ struct BotDetails: View {
                     toggle("Files", "Write and edit in Plain Bots and where you point it", bind(\.tools.files))
                     toggle("Shell and Mac apps", "Commands, and AppleScript for other apps", bind(\.tools.shell))
                     toggle("Your day and mail", "Plan, calendar, email waiting on you, Things", bind(\.tools.plain))
+                    toggle("Your screen", "Look, click and type in any app, after your OK each task", bind(\.tools.screen))
                 }
 
                 section("Asks first") {
@@ -292,7 +293,8 @@ struct TasksPage: View {
             HStack(spacing: 7) {
                 if let b = harness.bot(r.bot) { BotAvatar(bot: b, size: 18); Text(b.name).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(P.dust) }
                 Spacer()
-                Text(mailWhen(r.start)).font(.system(size: 11).monospacedDigit()).foregroundStyle(P.dim)
+                Text(r.status == .running || r.status == .needsYou ? "\(r.status == .running ? "Working" : "Waiting") · \(Harness.seconds(Int(Date().timeIntervalSince(r.start))))" : mailWhen(r.start))
+                    .font(.system(size: 11).monospacedDigit()).foregroundStyle(r.status == .needsYou ? P.lamp : P.dim)
             }
             Text(r.title).font(.system(size: 12.5, weight: .medium)).foregroundStyle(P.cream).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
             if !r.summary.isEmpty { Text(r.summary).font(.system(size: 11.5)).foregroundStyle(P.dust).lineLimit(3) }

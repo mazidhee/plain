@@ -37,13 +37,15 @@ final class PlannerSettings: ObservableObject {
     @Published var mailAlerts: Bool { didSet { d.set(mailAlerts, forKey: "mailAlerts") } }
     /// A short brief on the day and the mail when the day starts.
     @Published var morningBrief: Bool { didSet { d.set(morningBrief, forKey: "morningBrief") } }
+    /// How the day went, each evening: time by app, focus against the plan, what got done.
+    @Published var dailyReview: Bool { didSet { d.set(dailyReview, forKey: "dailyReview") } }
 
     init() {
         d.register(defaults: [
             "plannerCheckIn": "22:00", "plannerCheckInDays": "every", "plannerDayStart": "07:30", "plannerDayEnd": "22:00",
             "plannerLunch": "12:30", "plannerFocus": 50, "plannerBreak": 10, "plannerNudge": 10, "plannerModel": "opus",
             "plannerNotesFolder": Self.defaultNotesFolder, "plannerHeadsUp": 5, "plannerMenuBar": true, "plannerAutoStart": false,
-            "plannerAutoPlan": "auto", "plannerAutoPlanTime": "21:00", "mailTriage": true, "mailAlerts": true, "morningBrief": true,
+            "plannerAutoPlan": "auto", "plannerAutoPlanTime": "21:00", "mailTriage": true, "mailAlerts": true, "morningBrief": true, "dailyReview": true,
         ])
         checkInTime = d.string(forKey: "plannerCheckIn") ?? "22:00"
         checkInDays = d.string(forKey: "plannerCheckInDays") ?? "every"
@@ -67,6 +69,7 @@ final class PlannerSettings: ObservableObject {
         mailTriage = d.bool(forKey: "mailTriage")
         mailAlerts = d.bool(forKey: "mailAlerts")
         morningBrief = d.bool(forKey: "morningBrief")
+        dailyReview = d.bool(forKey: "dailyReview")
     }
 
     /// A Daily folder inside Tide's Obsidian vault, when there is one.
@@ -183,6 +186,7 @@ final class Planner: ObservableObject {
     @Published var lastMailCheck: Date?
     /// The email last offered over text, so "send" knows which one.
     var offered: Offer?
+    var reviewing = false
     enum Offer { case reply(String), compose(UUID) }
     @Published var checkIn: CheckIn?
     /// A change Wren proposed from the chat, shown dashed until applied.
@@ -262,6 +266,7 @@ final class Planner: ObservableObject {
         checkNudge(now)
         checkMailIfDue(now)
         morningBrief(now)
+        dailyReviewIfDue(now)
         // Keep the calendar fresh without being asked.
         if now.timeIntervalSince(lastSync ?? .distantPast) > 5 * 60 { Task { await refresh() } }
     }

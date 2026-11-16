@@ -630,6 +630,19 @@ enum SelfTest {
         let flags = BotRunner.toolFlags(nb)
         check(flags.disallowed.contains("Bash") && flags.disallowed.contains("WebSearch") && !flags.allowed.contains("WebFetch") && flags.allowed.contains("mcp__plain__remember"), "bot tool profile")
         let args = BotRunner.arguments(bot: nb, system: "x", model: "opus", resume: "abc")
+        check(!Harness.risky("osascript -e 'tell application \"Spotify\" to play'") && !Harness.risky("osascript -e 'set volume output volume 40'"), "music scripts don't ask")
+        check(Harness.risky("osascript -e 'tell application \"Spotify\" to do shell script \"rm x\"'") && Harness.risky("open tel:+447700900000"), "calls and smuggled commands ask")
+        check(flags.disallowed.contains("mcp__plain__screen_click") == false && BotRunner.toolFlags({ var x = Bot(name: "S"); x.tools.screen = false; return x }()).disallowed.contains("mcp__plain__screen_click"), "screen tools follow the switch")
+        let oldTools = try? JSONDecoder().decode(Bot.Tools.self, from: Data(#"{"web":false,"files":true,"shell":true,"plain":true}"#.utf8))
+        check(oldTools?.screen == true && oldTools?.web == false, "old bots load with the screen tool")
+        let g = BotGroup(name: "G", members: [])
+        check(g.id.hasPrefix("g-"), "group ids")
+        var rep = DailyReport(day: "2031-11-17")
+        rep.screenMinutes = 400; rep.focusMinutes = 200; rep.plannedFocus = 240; rep.apps = [.init(name: "Ghostty", minutes: 140), .init(name: "Teams", minutes: 90)]
+        rep.blocks = [.init(title: "A", kind: "work", start: Date(), planned: 60, done: 60, status: .kept), .init(title: "B", kind: "work", start: Date(), planned: 60, done: 0, status: .missed)]
+        rep.thingsDone = ["x", "y"]
+        let sum = Planner.summary(rep)
+        check(sum.contains("6h 40m at the Mac") && sum.contains("3h 20m focused of 4h planned") && sum.contains("Ghostty 2h 20m") && sum.contains("Kept 1 of 2") && sum.contains("2 to-dos"), "daily review summary", sum)
         check(args.contains("--permission-prompt-tool") && args.contains("mcp__plain__approve") && args.suffix(2) == ["--resume", "abc"], "bot run arguments")
     }
 

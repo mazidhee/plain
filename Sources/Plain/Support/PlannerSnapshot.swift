@@ -181,8 +181,35 @@ enum PlannerSnapshot {
         ], working: [penny.id, scout.id])
         shot("planner-bots", .bots)
         shot("planner-tasks", .tasks)
+        let group = Harness.shared.createGroup(name: "Scout, Penny and Tidy", members: [scout.id, penny.id, tidy.id])
+        Harness.shared.add(group.id, BotEvent(kind: .user, text: "What should I tackle first tomorrow?"))
+        Harness.shared.add(group.id, { var e = BotEvent(kind: .text, text: "Kenny's staging build is due Thursday and nothing else is close. I'd do that first, in the 9 o'clock block."); e.bot = penny.id; return e }())
+        Harness.shared.add(group.id, { var e = BotEvent(kind: .text, text: "The Mixpanel brief is ready if you want it for the 11:15 with Kenny. @Tidy, can you file the old exports first?"); e.bot = scout.id; return e }())
+        Harness.shared.add(group.id, { var e = BotEvent(kind: .text, text: "Done: 23 old exports moved to Downloads/Mixpanel exports. Nothing deleted."); e.bot = tidy.id; return e }())
+        Harness.shared.selected = group.id
+        shot("planner-group", .bots)
         Harness.shared.selected = nil
         shot("planner-newbot", .bots)
+        var rep = DailyReport(day: "2026-11-16")
+        rep.screenMinutes = 452; rep.focusMinutes = 236; rep.plannedFocus = 300; rep.studyMinutes = 70
+        rep.first = at("07:48"); rep.last = at("21:10")
+        rep.apps = [("Ghostty", 142), ("Microsoft Teams", 96), ("Safari", 61), ("Tide", 70), ("Things", 24), ("Mail", 22), ("Metabase", 19)].map { .init(name: $0.0, minutes: $0.1) }.sorted { $0.minutes > $1.minutes }
+        rep.hours = [0,0,0,0,0,0,0,12,48,55,52,30,20,44,58,50,41,10,0,35,42,15,0,0]
+        rep.blocks = [
+            .init(title: "Integrating Mixpanel into Metabase", kind: "work", start: at("07:45"), planned: 65, done: 60, status: .kept),
+            .init(title: "Package application for staging", kind: "focus", start: at("11:50"), planned: 50, done: 50, status: .kept),
+            .init(title: "Prepare for risk AC", kind: "todo", start: at("13:25"), planned: 30, done: 14, status: .partly),
+            .init(title: "Reply to Veronica, update Martins and Tolu", kind: "todo", start: at("17:00"), planned: 30, done: 0, status: .missed),
+            .init(title: "Study", kind: "study", start: at("19:00"), planned: 90, done: 70, status: .kept),
+        ]
+        rep.thingsDone = ["Integrating Mixpanel into Metabase", "Package application for staging", "Lesson: Raft log replication", "Reply to Feyikemi"]
+        rep.sessions = [.init(title: "Mixpanel into Metabase", category: "work", start: at("07:50"), minutes: 55), .init(title: "Package for staging", category: "work", start: at("11:52"), minutes: 48)]
+        rep.mailHandled = 3
+        rep.botRuns = ["Scout: Compare Mixpanel's export API with Amplitude's", "Tidy: Weekly Downloads tidy"]
+        rep.note = "Most of the day went where you meant it to: the two Metabase blocks held, and study ran close to plan. Teams took an hour and a half in small bites through the afternoon, which is where the risk AC prep got squeezed. The 5 pm admin block slipped again; tomorrow I'll put it straight after lunch, when you've cleared it before."
+        ReviewPage.preview = rep
+        shot("planner-review-day", .review)
+        Snapshot.render(VoicePanelView(voice: VoiceController.shared, harness: Harness.shared).padding(20).background(Color(hex: 0x3a5068)), to: dir.appendingPathComponent("voice-panel.png"))
         ConnectionsPage.startTab = .calendars
         shot("planner-chat", .chat)
         shot("planner-mail", .mail)

@@ -38,6 +38,8 @@ struct BotsPage: View {
     var body: some View {
         if let id = harness.selected, let b = harness.bot(id) {
             BotChat(harness: harness, planner: planner, bot: b).id(b.id)
+        } else if let id = harness.selected, let g = harness.group(id) {
+            GroupChat(harness: harness, group: g).id(g.id)
         } else {
             NewBotView(harness: harness)
         }
@@ -130,6 +132,10 @@ struct BotChat: View {
     @ObservedObject var planner: Planner
     var bot: Bot
     @StateObject private var draft = Box("")
+    @StateObject private var teaching = Box(false)
+    @StateObject private var goal = Box("")
+    @StateObject private var countdown = Box(0)
+    @ObservedObject private var recorder = TeachRecorder.shared
 
     private var events: [BotEvent] { harness.threads[bot.id] ?? [] }
 
@@ -144,17 +150,26 @@ struct BotChat: View {
                 }
                 Spacer()
                 if harness.isWorking(bot.id) { PButton("Stop", .quiet) { harness.stop(bot.id) } }
+                HeaderIcon(symbol: "record.circle", help: "Teach a task: do it once while \(bot.name) watches") { teaching.value.toggle() }
+                    .disabled(recorder.recording)
                 HeaderIcon(symbol: "square.and.pencil", help: "New conversation (keeps memory, routines and skills)") { harness.reset(bot.id) }
                     .disabled(events.isEmpty || harness.isWorking(bot.id))
                 HeaderIcon(symbol: "folder", help: "Open the Plain Bots folder") { NSWorkspace.shared.open(BotFiles.workspace) }
             }
             .padding(.horizontal, 28).padding(.bottom, 14)
             Rectangle().fill(P.rule).frame(height: 1)
+            if teaching.value { teach }
+            if harness.driving == bot.id, let shot = harness.screens[bot.id] { LiveScreen(path: shot, name: bot.name) { harness.stop(bot.id) } }
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 14) {
                         if events.isEmpty { intro }
-                        ForEach(events) { e in BotEventView(harness: harness, bot: bot, event: e) }
+                        ForEach(items, id: \.id) { item in
+                            switch item {
+                            case .event(let e): BotEventView(harness: harness, bot: bot, event: e)
+                            case .steps(_, let list): StepGroup(harness: harness, bot: bot, steps: list)
+                            }
+                        }
                         if harness.isWorking(bot.id) && !harness.needsYou(bot.id) {
                             HStack(spacing: 10) { BotAvatar(bot: bot, size: 22); Spinner(); Text("Working").font(.system(size: 12.5)).foregroundStyle(P.dust) }
                         }
@@ -169,6 +184,64 @@ struct BotChat: View {
             }
             composer.frame(maxWidth: 712).frame(maxWidth: .infinity)
         }
+    }
+
+    private var teach: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Teach \(bot.name) a task").font(.system(size: 13.5, weight: .semibold)).foregroundStyle(P.cream)
+            Text("Do it once, the normal way. Plain notes each app, what you click and what you type (never passwords), with a screenshot at each click, for up to ten minutes. \(bot.name) turns it into a skill you can check.")
+                .font(.system(size: 12.5)).foregroundStyle(P.dust).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                TextField("What will you show it? e.g. \"export last week's Mixpanel events\"", text: $goal.value).textFieldStyle(.plain)
+                    .font(.system(size: 13)).foregroundStyle(P.cream).padding(.horizontal, 10).frame(height: 30)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(P.ink2))
+                if countdown.value > 0 {
+                    Text("\(countdown.value)").font(.system(size: 18, weight: .semibold).monospacedDigit()).foregroundStyle(P.lamp).frame(width: 60)
+                } else {
+                    PButton("Start", .primary) { begin() }.disabled(goal.value.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+                PButton("Cancel", .quiet) { teaching.value = false }
+            }
+        }
+        .padding(.horizontal, 28).padding(.vertical, 16)
+        .background(P.ink1)
+        .overlay(alignment: .bottom) { Rectangle().fill(P.rule).frame(height: 1) }
+    }
+
+    /// 3, 2, 1, then recording starts and the window gets out of the way.
+    private func begin() {
+        countdown.value = 3
+        func tick() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                countdown.value -= 1
+                if countdown.value > 0 { tick(); return }
+                teaching.value = false
+                NSApp.hide(nil)
+                TeachRecorder.shared.start(bot: bot.id, goal: goal.value)
+                goal.value = ""
+            }
+        }
+        tick()
+    }
+
+    enum Item { case event(BotEvent), steps(String, [BotEvent])
+        var id: String { switch self { case .event(let e): return e.id; case .steps(let id, _): return id } }
+    }
+
+    /// A finished run's steps fold into one line; a run still going shows each step.
+    private var items: [Item] {
+        let finished = Set(events.filter { $0.kind == .result || $0.kind == .error }.compactMap(\.runID))
+        var out: [Item] = []
+        var group: [BotEvent] = []
+        func flush() {
+            if group.count >= 2 { out.append(.steps("steps-" + group[0].id, group)) } else { out += group.map { .event($0) } }
+            group = []
+        }
+        for e in events {
+            if e.kind == .tool, let r = e.runID, finished.contains(r) { group.append(e) } else { flush(); out.append(.event(e)) }
+        }
+        flush()
+        return out
     }
 
     private var status: String {
@@ -254,11 +327,12 @@ struct BotEventView: View {
             }
         case .tool:
             VStack(alignment: .leading, spacing: 4) {
-                Button { if event.detail != nil { open.value.toggle() } } label: {
+                Button { if event.detail != nil || event.image != nil { open.value.toggle() } } label: {
                     HStack(spacing: 8) {
                         Image(systemName: icon).font(.system(size: 10, weight: .semibold)).foregroundStyle(P.dim).frame(width: 14)
                         Text(event.text).font(.system(size: 12.5)).foregroundStyle(P.dust).lineLimit(1)
-                        if event.detail != nil { Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(P.dim).rotationEffect(.degrees(open.value ? 90 : 0)) }
+                        if event.image != nil { Image(systemName: "photo").font(.system(size: 9)).foregroundStyle(P.dim) }
+                        if event.detail != nil || event.image != nil { Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(P.dim).rotationEffect(.degrees(open.value ? 90 : 0)) }
                     }
                     .contentShape(Rectangle())
                 }
@@ -268,6 +342,10 @@ struct BotEventView: View {
                         .padding(10).frame(maxWidth: .infinity, alignment: .leading)
                         .background(RoundedRectangle(cornerRadius: 8).fill(P.ink2))
                 }
+                if open.value, let path = event.image, let img = NSImage(contentsOfFile: path) {
+                    Image(nsImage: img).resizable().aspectRatio(contentMode: .fit).frame(maxHeight: 260)
+                        .clipShape(RoundedRectangle(cornerRadius: 8)).overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(P.rule2))
+                }
             }
             .padding(.leading, 32).padding(.vertical, -5)
         case .approval:
@@ -276,8 +354,16 @@ struct BotEventView: View {
             HStack(spacing: 6) {
                 Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(P.free)
                 Text(event.text).font(.system(size: 11.5)).foregroundStyle(P.dim)
+                let shots = (harness.threads[bot.id] ?? []).filter { $0.runID == event.runID && $0.image != nil }
+                if shots.count > 1 {
+                    Button { open.value.toggle() } label: {
+                        Text(open.value ? "Hide replay" : "Replay \(shots.count) screen steps").font(.system(size: 11.5, weight: .medium)).foregroundStyle(P.lamp)
+                    }
+                    .buttonStyle(.plain)
+                }
             }
             .padding(.leading, 32)
+            if open.value { Replay(steps: (harness.threads[bot.id] ?? []).filter { $0.runID == event.runID && $0.image != nil }).padding(.leading, 32) }
         case .error:
             Notice(text: event.text, tone: P.busy).padding(.leading, 32)
         case .routine:
@@ -314,10 +400,20 @@ struct ApprovalCard: View {
     var event: BotEvent
 
     var body: some View {
+        if let d = event.decision {
+            HStack(spacing: 6) {
+                Image(systemName: d == "Denied" ? "xmark" : "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(d == "Denied" ? P.busy : P.free)
+                Text("\(d): \(event.text)\(event.detail.map { " · \($0.prefix(60))" } ?? "")").font(.system(size: 11.5)).foregroundStyle(P.dim).lineLimit(1)
+                Text(Day.time.string(from: event.at)).font(.system(size: 11.5)).foregroundStyle(P.dim)
+            }
+        } else { card }
+    }
+
+    private var card: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Image(systemName: "hand.raised.fill").font(.system(size: 11)).foregroundStyle(P.lamp)
-                Text("Wants to \(event.text)").font(.system(size: 13, weight: .semibold)).foregroundStyle(P.cream)
+                Text("OK to \(event.text)?").font(.system(size: 13, weight: .semibold)).foregroundStyle(P.cream)
             }
             if let d = event.detail, !d.isEmpty {
                 Text(d).font(.system(size: 12, design: .monospaced)).foregroundStyle(P.cream).textSelection(.enabled)
@@ -329,9 +425,11 @@ struct ApprovalCard: View {
                 Text(d).font(.system(size: 12, weight: .medium)).foregroundStyle(d == "Denied" ? P.busy : P.free)
             } else if let rid = event.request {
                 HStack(spacing: 8) {
-                    PButton("Allow once", .primary) { harness.decide(rid, allow: true) }
+                    PButton("Allow once", .primary) { harness.decide(rid, allow: true) }.keyboardShortcut(.return, modifiers: .command)
                     PButton("Always allow") { harness.decide(rid, allow: true, always: true) }
-                    PButton("Deny", .quiet) { harness.decide(rid, allow: false) }
+                    Spacer()
+                    PButton("Deny", .quiet) { harness.decide(rid, allow: false) }.keyboardShortcut(.escape, modifiers: [])
+                    Text("⌘↩ allow · ⎋ deny").font(.system(size: 11)).foregroundStyle(P.dim)
                 }
             }
         }
@@ -366,5 +464,89 @@ struct BotEmailCard: View {
         .padding(14)
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(P.ink1))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(P.rule2))
+    }
+}
+
+/// The screen as the bot last saw it, while it's working there.
+struct LiveScreen: View {
+    var path: String
+    var name: String
+    var stop: () -> Void
+    var body: some View {
+        HStack(alignment: .top, spacing: 14) {
+            if let img = NSImage(contentsOfFile: path) {
+                Image(nsImage: img).resizable().aspectRatio(contentMode: .fit).frame(height: 150)
+                    .clipShape(RoundedRectangle(cornerRadius: 8)).overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(P.rule2))
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Circle().fill(P.busy).frame(width: 7, height: 7)
+                    Text("Live").font(.system(size: 11, weight: .semibold)).foregroundStyle(P.busy)
+                }
+                Text("\(name) is using your screen. Leave the mouse and keyboard to it, or take over.").font(.system(size: 12.5)).foregroundStyle(P.dust).fixedSize(horizontal: false, vertical: true)
+                PButton("Take over", .normal, action: stop)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 28).padding(.vertical, 14)
+        .background(P.ink1)
+        .overlay(alignment: .bottom) { Rectangle().fill(P.rule).frame(height: 1) }
+    }
+}
+
+/// Every screen step of a run, to scrub through.
+struct Replay: View {
+    var steps: [BotEvent]
+    @StateObject private var index = Box(0.0)
+    var body: some View {
+        let i = min(steps.count - 1, max(0, Int(index.value.rounded())))
+        VStack(alignment: .leading, spacing: 8) {
+            if let path = steps[i].image, let img = NSImage(contentsOfFile: path) {
+                Image(nsImage: img).resizable().aspectRatio(contentMode: .fit).frame(maxHeight: 300)
+                    .clipShape(RoundedRectangle(cornerRadius: 8)).overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(P.rule2))
+            }
+            HStack(spacing: 10) {
+                Text("\(i + 1)/\(steps.count)").font(.system(size: 11.5).monospacedDigit()).foregroundStyle(P.dim)
+                Text(steps[i].text).font(.system(size: 12)).foregroundStyle(P.cream).lineLimit(1)
+                Spacer()
+                Text(Day.time.string(from: steps[i].at)).font(.system(size: 11.5).monospacedDigit()).foregroundStyle(P.dim)
+            }
+            if steps.count > 1 { Slider(value: $index.value, in: 0...Double(steps.count - 1), step: 1).tint(P.lamp) }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(P.ink1))
+    }
+}
+
+/// "6 steps · searched the web, wrote a file", opening to every step.
+struct StepGroup: View {
+    @ObservedObject var harness: Harness
+    var bot: Bot
+    var steps: [BotEvent]
+    @StateObject private var open = Box(false)
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button { withAnimation(.snappy(duration: 0.2)) { open.value.toggle() } } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "checklist").font(.system(size: 10, weight: .semibold)).foregroundStyle(P.dim).frame(width: 14)
+                    Text("\(steps.count) steps · \(summary)").font(.system(size: 12.5)).foregroundStyle(P.dim).lineLimit(1)
+                    Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(P.dim).rotationEffect(.degrees(open.value ? 90 : 0))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.leading, 32)
+            if open.value { ForEach(steps) { BotEventView(harness: harness, bot: bot, event: $0) } }
+        }
+    }
+
+    private var summary: String {
+        var seen: [String] = []
+        for s in steps {
+            let verb = s.text.components(separatedBy: CharacterSet(charactersIn: ":")).first?.split(separator: " ").prefix(2).joined(separator: " ").lowercased() ?? ""
+            if !seen.contains(verb) { seen.append(verb) }
+        }
+        return seen.prefix(3).joined(separator: ", ")
     }
 }

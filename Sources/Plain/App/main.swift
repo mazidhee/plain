@@ -128,6 +128,19 @@ if let bot = argument(after: "--mcp") {
         }
     }
     exit(0)
+} else if args.contains("--group-check") {
+    // A scratch group: one message to everyone, then one that @mentions a single bot.
+    _ = NSApplication.shared
+    let h = Harness.shared
+    h.start(planner: Planner.shared)
+    let a = h.create(name: "Ada", job: "Arithmetic. Answer sums in one line.")
+    let b = h.create(name: "Ben", job: "Geography. Answer capital-city questions in one line.")
+    let g = h.createGroup(name: "Quiz", members: [a.id, b.id])
+    func wait() { let t = Date(); repeat { RunLoop.main.run(until: Date().addingTimeInterval(0.5)) } while (h.groupWorking(g.id) || Date().timeIntervalSince(t) < 2) && Date().timeIntervalSince(t) < 240 }
+    h.sendGroup("What's the capital of Ghana?", to: g.id); wait()
+    h.sendGroup("@Ada what is 12 times 12? Then ask @Ben for the capital of Kenya.", to: g.id); wait()
+    for e in h.threads[g.id] ?? [] { print("[\(e.kind.rawValue)] \(e.bot.flatMap { h.bot($0)?.name } ?? "you"): \(e.text.prefix(120))") }
+    exit(0)
 } else if args.contains("--handoff-check") {
     // Two scratch bots: one asks the other, and the answer comes back to the first. Then a routine runs.
     _ = NSApplication.shared

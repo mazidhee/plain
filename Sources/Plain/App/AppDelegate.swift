@@ -126,6 +126,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
         if let path = ProcessInfo.processInfo.environment["PLAIN_REPORT_ISLAND"] { reportIsland(to: path) }
         if ProcessInfo.processInfo.environment["PLAIN_TEST_PANEL"] != nil { showTestPanel() }
+        VoiceController.shared.install()
     }
 
     /// Test hook (PLAIN_TEST_PANEL): the popover's content in a fixed, non-activating panel, so a
@@ -335,6 +336,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             openDashboard()
             if let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "id" })?.value { Harness.shared.selected = id }
             planner.pageRequest?(.bots)
+        } else if url.host == "review" {
+            openDashboard()
+            planner.pageRequest?(.review)
         } else if url.host == "mail" {
             openDashboard()
             planner.pageRequest?(.mail)

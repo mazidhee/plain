@@ -26,8 +26,12 @@ final class BotRunner {
         let plain = ["remember", "message_user", "send_to_bot", "create_routine", "save_skill"] + (bot.tools.plain ? ["today", "mail_waiting", "draft_email", "add_todo"] : [])
         allowed += plain.map { "mcp__plain__\($0)" }
         if !bot.tools.plain { disallowed += ["mcp__plain__today", "mcp__plain__mail_waiting", "mcp__plain__draft_email", "mcp__plain__add_todo"] }
+        // Screen tools aren't pre-allowed: the first use in a task asks the user (see Harness.approve).
+        if !bot.tools.screen { disallowed += screenTools.map { "mcp__plain__\($0)" } }
         return (allowed, disallowed)
     }
+
+    static let screenTools = ["screen_look", "screen_controls", "screen_click", "screen_type", "screen_key", "screen_scroll", "screen_open_app"]
 
     static func arguments(bot: Bot, system: String, model: String, resume: String?) -> [String] {
         let exe = Bundle.main.executablePath ?? CommandLine.arguments[0]
@@ -147,6 +151,7 @@ final class BotRunner {
         case "Read": return "read \(file(s("file_path")))"
         case "WebFetch": return "open \(URL(string: s("url"))?.host ?? "a web page")"
         case "WebSearch": return "search the web"
+        case let t where t.hasPrefix("mcp__plain__screen_"): return "use your screen for this task"
         default: return "use \(name.replacingOccurrences(of: "mcp__", with: ""))"
         }
     }
@@ -176,6 +181,15 @@ final class BotRunner {
         case "mcp__plain__mail_waiting": return ("Looked at your mail", nil)
         case "mcp__plain__draft_email": return ("Drafted an email", s("subject"))
         case "mcp__plain__add_todo": return ("Added to Things: \(s("title"))", nil)
+        case "mcp__plain__screen_look": return ("Looked at the screen", nil)
+        case "mcp__plain__screen_controls": return ("Read the controls in \(s("app").isEmpty ? "the app" : s("app"))", nil)
+        case "mcp__plain__screen_click":
+            if let n = input["element"] as? Int { return ("Clicked control \(n)", nil) }
+            return ("Clicked at \(Int(input["x"] as? Double ?? 0)), \(Int(input["y"] as? Double ?? 0))", nil)
+        case "mcp__plain__screen_type": return ("Typed", s("text"))
+        case "mcp__plain__screen_key": return ("Pressed \(s("keys"))", nil)
+        case "mcp__plain__screen_scroll": return ("Scrolled", nil)
+        case "mcp__plain__screen_open_app": return ("Opened \(s("app"))", nil)
         default: return ("Used \(name.replacingOccurrences(of: "mcp__", with: ""))", nil)
         }
     }

@@ -14,7 +14,7 @@ enum MCPBridge {
     }
 
     struct Request: Codable { var id: String; var bot: String; var tool: String; var args: String }
-    struct Response: Codable { var id: String; var text: String; var error: Bool }
+    struct Response: Codable { var id: String; var text: String; var error: Bool; var image: String? }
 
     struct Tool { var name: String; var description: String; var schema: [String: Any] }
 
@@ -42,6 +42,20 @@ enum MCPBridge {
              schema: obj([:])),
         Tool(name: "draft_email", description: "Draft an email for the user to send. It's held as a draft card with Send and Discard; it is never sent by you. from: \"work\" or \"personal\".",
              schema: obj(["to": ["type": "array", "items": str], "subject": str, "body": str, "from": str], ["to", "subject", "body"])),
+        Tool(name: "screen_look", description: "See the Mac's screen: a screenshot of the main display. Coordinates for screen_click and screen_scroll are in this image's pixels. The user sees you working and can stop you.",
+             schema: obj([:])),
+        Tool(name: "screen_controls", description: "List the buttons, fields, menus and links in an app (the frontmost one, or app: name), numbered, with positions. Pressing by number is steadier than clicking pixels.",
+             schema: obj(["app": str])),
+        Tool(name: "screen_click", description: "Click: either element (a number from screen_controls) or x and y in screenshot pixels. double or right for those clicks. Returns a screenshot after.",
+             schema: obj(["element": ["type": "integer"], "x": ["type": "number"], "y": ["type": "number"], "double": ["type": "boolean"], "right": ["type": "boolean"]])),
+        Tool(name: "screen_type", description: "Type text where the cursor is. Returns a screenshot after.",
+             schema: obj(["text": str], ["text"])),
+        Tool(name: "screen_key", description: "Press a key or shortcut: \"return\", \"escape\", \"tab\", \"cmd+l\", \"cmd+shift+t\". Returns a screenshot after.",
+             schema: obj(["keys": str], ["keys"])),
+        Tool(name: "screen_scroll", description: "Scroll at x, y (screenshot pixels): amount lines, positive is down. Returns a screenshot after.",
+             schema: obj(["x": ["type": "number"], "y": ["type": "number"], "amount": ["type": "integer"]], ["x", "y", "amount"])),
+        Tool(name: "screen_open_app", description: "Open or bring forward a Mac app by name (\"Safari\", \"Notes\").",
+             schema: obj(["app": str], ["app"])),
         Tool(name: "add_todo", description: "Add a to-do to the user's Things. when: \"today\", \"tomorrow\" or empty for the inbox.",
              schema: obj(["title": str, "notes": str, "when": str], ["title"])),
     ]
@@ -67,7 +81,12 @@ enum MCPBridge {
                 let args = params["arguments"] ?? [:]
                 let argText = (try? JSONSerialization.data(withJSONObject: args)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
                 let r = ask(bot: bot, tool: name, args: argText, timeout: name == "approve" ? 30 * 60 : 120)
-                reply(id, ["content": [["type": "text", "text": r.text]], "isError": r.error])
+                var content: [[String: Any]] = []
+                if let path = r.image, let png = try? Data(contentsOf: URL(fileURLWithPath: path)) {
+                    content.append(["type": "image", "data": png.base64EncodedString(), "mimeType": "image/png"])
+                }
+                content.append(["type": "text", "text": r.text])
+                reply(id, ["content": content, "isError": r.error])
             case "ping":
                 reply(id, [:])
             default:
@@ -119,8 +138,8 @@ enum MCPBridge {
         }
     }
 
-    static func answer(_ id: String, _ text: String, error: Bool = false) {
-        guard let d = try? JSONEncoder().encode(Response(id: id, text: text, error: error)) else { return }
+    static func answer(_ id: String, _ text: String, error: Bool = false, image: String? = nil) {
+        guard let d = try? JSONEncoder().encode(Response(id: id, text: text, error: error, image: image)) else { return }
         try? d.write(to: responses.appendingPathComponent("\(id).json"), options: .atomic)
     }
 }

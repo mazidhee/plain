@@ -1,0 +1,275 @@
+import AppKit
+import Carbon
+import Speech
+import SwiftUI
+
+/// Talking to the agent from anywhere: hold nothing, just press ⌥Space (or say "Hey Wren"), speak, and it
+/// does it, answering out loud. What you say goes to the voice bot, which can use apps, the shell and
+/// the screen, behind the same approvals as every bot.
+final class VoiceController: ObservableObject {
+    static let shared = VoiceController()
+
+    enum Phase: Equatable { case idle, listening, working, answered, needsYou }
+    @Published private(set) var phase: Phase = .idle
+    @Published private(set) var heard = ""
+    @Published private(set) var answer = ""
+    @Published private(set) var step = ""
+    @Published var wakeOn = UserDefaults.standard.bool(forKey: "voiceWake") { didSet { UserDefaults.standard.set(wakeOn, forKey: "voiceWake"); wakeOn ? wake.start() : wake.stop() } }
+
+    private let listener = Listener()
+    private lazy var wake = WakeListener { [weak self] in self?.start(fromWake: true) }
+    private var panel: NSPanel?
+    private var hotKey: HotKey?
+    private var watch: Timer?
+    private var since = 0
+    private var hide: DispatchWorkItem?
+    private var harness: Harness { Harness.shared }
+
+    func install() {
+        // ⌥Space: kVK_Space with optionKey.
+        hotKey = HotKey(keyCode: 49, modifiers: UInt32(optionKey)) { [weak self] in self?.toggle() }
+        if wakeOn { wake.start() }
+    }
+
+    func toggle() {
+        switch phase {
+        case .listening: listener.stop()
+        case .idle, .answered: start(fromWake: false)
+        case .working, .needsYou: show()
+        }
+    }
+
+    func start(fromWake: Bool) {
+        hide?.cancel()
+        wake.pause()
+        Speaker.shared.stop()
+        heard = ""; answer = ""; step = ""
+        phase = .listening
+        show()
+        if fromWake { NSSound(named: "Tink")?.play() }
+        listener.start(heard: { [weak self] t in self?.heard = t }, done: { [weak self] t in self?.heardAll(t) })
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            if let p = self?.listener.problem { self?.answer = p; self?.phase = .answered; self?.wake.resume() }
+        }
+    }
+
+    private func heardAll(_ text: String) {
+        var t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // "Hey Wren, play…" → "play…"
+        let name = harness.planner?.identity.displayName.lowercased() ?? "wren"
+        for lead in ["hey \(name)", "ok \(name)", name] where t.lowercased().hasPrefix(lead) {
+            t = String(t.dropFirst(lead.count)).trimmingCharacters(in: CharacterSet(charactersIn: " ,.").union(.whitespaces))
+        }
+        guard !t.isEmpty else { close(); return }
+        heard = t
+        // Answering a question it asked: "yes" / "no".
+        let word = t.lowercased().trimmingCharacters(in: .punctuationCharacters)
+        let yes = ["yes", "yeah", "allow", "go ahead", "do it", "sure"], no = ["no", "nope", "deny", "don't", "dont"]
+        if yes.contains(word) || no.contains(word), let r = harness.decideLatest(allow: yes.contains(word)) {
+            answer = r; phase = .working; follow(); return
+        }
+        let b = harness.hands()
+        since = harness.threads[b.id]?.count ?? 0
+        harness.send(t, to: b.id)
+        phase = .working
+        follow()
+    }
+
+    /// Watches the voice bot until it answers, then says the answer.
+    private func follow() {
+        watch?.invalidate()
+        watch = Timer.scheduledTimer(withTimeInterval: 0.3, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            let events = Array((self.harness.threads[Harness.handsID] ?? []).dropFirst(self.since))
+            if let last = events.last(where: { $0.kind == .tool }) { self.step = last.text }
+            if self.harness.needsYou(Harness.handsID) {
+                if self.phase != .needsYou, let card = events.last(where: { $0.kind == .approval && $0.decision == nil }) {
+                    self.phase = .needsYou
+                    self.answer = "Can I \(card.text)? \(card.reason ?? "")"
+                    Speaker.shared.say("Can I \(card.text)?", voice: self.harness.planner?.identity.voice)
+                    self.show()
+                }
+                return
+            }
+            if self.phase == .needsYou { self.phase = .working }
+            guard !self.harness.isWorking(Harness.handsID), events.contains(where: { $0.kind == .result || $0.kind == .error }) else { return }
+            self.watch?.invalidate()
+            let said = events.last(where: { $0.kind == .text })?.text ?? events.last(where: { $0.kind == .error })?.text ?? "Done."
+            self.answer = said
+            self.phase = .answered
+            Speaker.shared.say(said, voice: self.harness.planner?.identity.voice)
+            self.wake.resume()
+            let h = DispatchWorkItem { [weak self] in if self?.phase == .answered { self?.close() } }
+            self.hide = h
+            DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: h)
+        }
+    }
+
+    func allow(_ ok: Bool) {
+        _ = harness.decideLatest(allow: ok)
+        phase = .working
+    }
+
+    func stopWork() { harness.stop(Harness.handsID); close() }
+
+    func openChat() {
+        harness.selected = Harness.handsID
+        if let url = URL(string: "plain://bots?id=\(Harness.handsID)") { NSWorkspace.shared.open(url) }
+        close()
+    }
+
+    // MARK: The panel
+
+    private func show() {
+        let host = NSHostingView(rootView: VoicePanelView(voice: self, harness: harness))
+        let p = panel ?? {
+            let p = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 420, height: 160), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            p.isOpaque = false; p.backgroundColor = .clear; p.level = .floating; p.hasShadow = true
+            p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+            p.isMovableByWindowBackground = true
+            panel = p
+            return p
+        }()
+        if p.contentView == nil || !(p.contentView is NSHostingView<VoicePanelView>) { p.contentView = host }
+        if let screen = NSScreen.main {
+            let f = screen.visibleFrame
+            p.setFrame(NSRect(x: f.maxX - 440, y: f.maxY - 190, width: 420, height: 170), display: true)
+        }
+        p.orderFrontRegardless()
+    }
+
+    func close() {
+        watch?.invalidate()
+        if phase == .listening { listener.stop() }
+        phase = .idle
+        panel?.orderOut(nil)
+        wake.resume()
+    }
+}
+
+struct VoicePanelView: View {
+    @ObservedObject var voice: VoiceController
+    @ObservedObject var harness: Harness
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                ZStack {
+                    Circle().fill(P.lamp.opacity(voice.phase == .listening ? 0.25 : 0.12)).frame(width: 34, height: 34)
+                        .scaleEffect(voice.phase == .listening ? 1.15 : 1)
+                        .animation(voice.phase == .listening ? .easeInOut(duration: 0.7).repeatForever() : .default, value: voice.phase)
+                    Image(systemName: icon).font(.system(size: 14, weight: .semibold)).foregroundStyle(P.lamp)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(P.dim)
+                    Text(voice.heard.isEmpty ? (voice.phase == .listening ? "Go ahead" : "") : voice.heard)
+                        .font(.system(size: 14, weight: .medium)).foregroundStyle(P.cream).lineLimit(2)
+                }
+                Spacer()
+                Button { voice.close() } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundStyle(P.dim).frame(width: 22, height: 22) }
+                    .buttonStyle(.plain).help("Close (the task carries on)")
+            }
+            if voice.phase == .working && !voice.step.isEmpty {
+                HStack(spacing: 8) { Spinner(); Text(voice.step).font(.system(size: 12.5)).foregroundStyle(P.dust).lineLimit(1) }
+            }
+            if !voice.answer.isEmpty && voice.phase != .working {
+                Text(voice.answer).font(.system(size: 13)).foregroundStyle(P.cream).lineLimit(4).fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 8) {
+                switch voice.phase {
+                case .needsYou:
+                    PButton("Allow", .primary) { voice.allow(true) }
+                    PButton("Don't", .quiet) { voice.allow(false) }
+                case .working:
+                    PButton("Stop", .quiet) { voice.stopWork() }
+                default: EmptyView()
+                }
+                Spacer()
+                PButton("Open chat", .quiet) { voice.openChat() }
+            }
+        }
+        .padding(16)
+        .frame(width: 420, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(P.ink1))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(voice.phase == .needsYou ? P.lamp.opacity(0.5) : P.rule2))
+        .preferredColorScheme(.dark)
+    }
+
+    private var icon: String {
+        switch voice.phase {
+        case .listening: return "waveform"
+        case .working: return "ellipsis"
+        case .needsYou: return "hand.raised.fill"
+        default: return "checkmark"
+        }
+    }
+
+    private var title: String {
+        let name = harness.planner?.identity.displayName ?? "Wren"
+        switch voice.phase {
+        case .listening: return "\(name) is listening"
+        case .working: return "\(name) is on it"
+        case .needsYou: return "\(name) needs your OK"
+        default: return name
+        }
+    }
+}
+
+/// Listens on the Mac, on-device, for "Hey Wren". Recognition requests are restarted every minute.
+final class WakeListener {
+    private let found: () -> Void
+    private let engine = AVAudioEngine()
+    private var request: SFSpeechAudioBufferRecognitionRequest?
+    private var task: SFSpeechRecognitionTask?
+    private var restart: Timer?
+    private var wanted = false
+    private var paused = false
+
+    init(found: @escaping () -> Void) { self.found = found }
+
+    func start() {
+        wanted = true
+        SFSpeechRecognizer.requestAuthorization { s in DispatchQueue.main.async { if s == .authorized { self.begin() } } }
+    }
+
+    func stop() { wanted = false; end() }
+    func pause() { paused = true; end() }
+    func resume() { paused = false; if wanted { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.begin() } } }
+
+    private var phrase: String { "hey " + (Harness.shared.planner?.identity.displayName.lowercased() ?? "wren") }
+
+    private func begin() {
+        guard wanted, !paused, task == nil, let r = SFSpeechRecognizer(locale: Locale(identifier: "en-GB")), r.isAvailable, r.supportsOnDeviceRecognition else { return }
+        let req = SFSpeechAudioBufferRecognitionRequest()
+        req.shouldReportPartialResults = true
+        req.requiresOnDeviceRecognition = true      // never leaves the Mac
+        req.contextualStrings = [phrase]
+        request = req
+        let input = engine.inputNode
+        input.removeTap(onBus: 0)
+        input.installTap(onBus: 0, bufferSize: 2048, format: input.outputFormat(forBus: 0)) { b, _ in req.append(b) }
+        engine.prepare()
+        guard (try? engine.start()) != nil else { return }
+        task = r.recognitionTask(with: req) { [weak self] result, error in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if let t = result?.bestTranscription.formattedString.lowercased(), t.contains(self.phrase) {
+                    self.end()
+                    self.found()
+                    return
+                }
+                if error != nil || result?.isFinal == true { self.end(); self.resume() }
+            }
+        }
+        restart?.invalidate()
+        restart = Timer.scheduledTimer(withTimeInterval: 55, repeats: false) { [weak self] _ in self?.end(); self?.resume() }
+    }
+
+    private func end() {
+        restart?.invalidate()
+        task?.cancel(); task = nil
+        request?.endAudio(); request = nil
+        if engine.isRunning { engine.stop() }
+        engine.inputNode.removeTap(onBus: 0)
+    }
+}

@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum PlannerPage: String { case day, chat, mail, bots, tasks, connections, stats }
+enum PlannerPage: String { case day, chat, mail, review, bots, tasks, connections, stats }
 
 /// The planner window: what still needs a home on the left, the day in the middle, Wren on the right.
 struct PlannerView: View {
@@ -28,6 +28,7 @@ struct PlannerView: View {
                     case .day: DayPage(planner: planner, model: model)
                     case .chat: ChatPage(planner: planner)
                     case .mail: MailPage(planner: planner)
+                    case .review: ReviewPage(planner: planner)
                     case .bots: BotsPage(harness: harness, planner: planner)
                     case .tasks: TasksPage(harness: harness) { id in harness.selected = id; page.value = .bots }
                     case .connections: ConnectionsPage(planner: planner)
@@ -42,6 +43,9 @@ struct PlannerView: View {
                     if let id = harness.selected, let b = harness.bot(id) {
                         Rectangle().fill(P.rule).frame(width: 1)
                         BotDetails(harness: harness, bot: b).frame(width: 300)
+                    } else if let id = harness.selected, let g = harness.group(id) {
+                        Rectangle().fill(P.rule).frame(width: 1)
+                        GroupDetails(harness: harness, group: g).frame(width: 300)
                     }
                 } else if page.value != .stats && page.value != .tasks {
                     Rectangle().fill(P.rule).frame(width: 1)
@@ -81,6 +85,7 @@ struct Sidebar: View {
                     page.value = .day
                     planner.beginCheckIn()
                 }
+                NavRow(icon: "chart.pie", title: "Review", on: page.value == .review) { page.value = .review }
                 NavRow(icon: "square.stack", title: "Tasks", detail: taskBadge, on: page.value == .tasks) { page.value = .tasks }
                 NavRow(icon: "chart.bar", title: "Stats", on: page.value == .stats) { page.value = .stats }
                 NavRow(icon: "gearshape", title: "Settings", on: page.value == .connections) { page.value = .connections }
@@ -89,6 +94,7 @@ struct Sidebar: View {
             .padding(.bottom, 12)
 
             botList
+            groupList
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
@@ -158,7 +164,7 @@ struct Sidebar: View {
                 .padding(.horizontal, 10).padding(.vertical, 5).contentShape(Rectangle())
             }
             .buttonStyle(.plain).help("Your main agent: plans your days, mail and reminders")
-            ForEach(harness.bots) { b in
+            ForEach(harness.listed) { b in
                 let on = page.value == .bots && harness.selected == b.id
                 Button { harness.selected = b.id; page.value = .bots } label: {
                     HStack(spacing: 10) {
@@ -172,6 +178,41 @@ struct Sidebar: View {
                     .padding(.horizontal, 10).padding(.vertical, 5)
                     .background(RoundedRectangle(cornerRadius: 7).fill(on ? P.ink3 : .clear))
                     .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 10).padding(.bottom, 8)
+    }
+
+    private var groupList: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            ForEach(harness.groups) { g in
+                let on = page.value == .bots && harness.selected == g.id
+                Button { harness.selected = g.id; page.value = .bots } label: {
+                    HStack(spacing: 10) {
+                        Stack(bots: g.members.compactMap { harness.bot($0) }, size: 14).fixedSize().frame(minWidth: 20, alignment: .leading)
+                        Text(g.name).font(.system(size: 13.5)).foregroundStyle(on ? P.cream : P.dust).lineLimit(1)
+                        Spacer()
+                        if harness.groupWorking(g.id) { Spinner().scaleEffect(0.7).frame(width: 12, height: 12) }
+                    }
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+                    .background(RoundedRectangle(cornerRadius: 7).fill(on ? P.ink3 : .clear))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            if harness.listed.count >= 2 {
+                Button {
+                    let g = harness.createGroup(name: "", members: harness.listed.map(\.id))
+                    harness.selected = g.id; page.value = .bots
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "person.3").font(.system(size: 11)).foregroundStyle(P.dim).frame(width: 20)
+                        Text("New group chat").font(.system(size: 12.5)).foregroundStyle(P.dim)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 10).padding(.vertical, 5).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }

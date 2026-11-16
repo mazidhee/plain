@@ -18,6 +18,8 @@ struct Bot: Codable, Identifiable, Equatable {
     var rules: [Rule] = []
     var notify = true
     var sessionID: String?
+    /// A faster model for bots that answer out loud; nil uses the planner's.
+    var model: String?
     var created = Date()
 
     struct Tools: Codable, Equatable {
@@ -26,6 +28,18 @@ struct Bot: Codable, Identifiable, Equatable {
         var shell = true
         /// Plain's day, mail and to-dos.
         var plain = true
+        /// Looking at the screen and using apps by clicking and typing, after the user's OK each task.
+        var screen = true
+
+        init() {}
+        init(from d: Decoder) throws {
+            let c = try d.container(keyedBy: CodingKeys.self)
+            web = (try? c.decode(Bool.self, forKey: .web)) ?? true
+            files = (try? c.decode(Bool.self, forKey: .files)) ?? true
+            shell = (try? c.decode(Bool.self, forKey: .shell)) ?? true
+            plain = (try? c.decode(Bool.self, forKey: .plain)) ?? true
+            screen = (try? c.decode(Bool.self, forKey: .screen)) ?? true
+        }
     }
 
     /// "Always allow" saves one of these; the user can also write them in Settings.
@@ -59,6 +73,10 @@ struct BotEvent: Codable, Identifiable, Equatable {
     var runID: String?
     /// For approvals: why it's asking.
     var reason: String?
+    /// For screen steps: what the screen looked like after, for the live view and replay.
+    var image: String?
+    /// In a group chat: which bot this came from.
+    var bot: String?
     /// An email the bot drafted, waiting for Send.
     var email: EmailDraft?
 }

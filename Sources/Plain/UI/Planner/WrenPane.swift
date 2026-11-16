@@ -453,7 +453,7 @@ struct TidyCard: View {
                 }
             } else {
                 HStack(spacing: 8) {
-                    PButton("Move \(plan.moves.count) files", .primary) { planner.applyTidy(message.id) }
+                    PButton("Move them", .primary) { planner.applyTidy(message.id) }.fixedSize()
                     PButton("Not now", .quiet) { planner.updateMessage(message.id) { $0.tidy = nil } }
                     Spacer(minLength: 4)
                     Text("Nothing deleted").font(.system(size: 11.5)).foregroundStyle(P.dim).lineLimit(1)

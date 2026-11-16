@@ -43,6 +43,15 @@ struct AgentSettings: View {
                     PButton("Listen", .quiet) { Speaker.shared.say("Hi\(planner.identity.userName.isEmpty ? "" : " \(planner.identity.userName)"), I'm \(name). Your next block is at two.", voice: planner.identity.voice) }
                 }
                 SDivider()
+                SRow(title: "Talk from anywhere", detail: "Press ⌥Space in any app and say what you want: \"play some Burna Boy on Spotify\", \"what's next today?\", \"open my bank recon folder\". It answers out loud.") {
+                    Text("⌥ Space").font(.system(size: 12, weight: .semibold, design: .rounded)).foregroundStyle(P.cream)
+                        .padding(.horizontal, 8).frame(height: 24).background(RoundedRectangle(cornerRadius: 6).fill(P.ink3))
+                }
+                SDivider()
+                SRow(title: "Listen for \"Hey \(name)\"", detail: "Listens on this Mac only, never sent anywhere. Uses a little battery while on.") {
+                    PSwitch(on: Binding(get: { VoiceController.shared.wakeOn }, set: { VoiceController.shared.wakeOn = $0 }))
+                }
+                SDivider()
                 SRow(title: "Talk instead of typing", detail: "Press the microphone in the chat and speak. It sends when you stop. Turned into text on this Mac.") { EmptyView() }
             }
 
@@ -98,6 +107,8 @@ struct AgentSettings: View {
             SRow(title: "Tell me when something's urgent", detail: "A notification, or a text with the reply drafted when you're away from the Mac.") { PSwitch(on: $settings.mailAlerts, enabled: settings.mailTriage) }
             SDivider()
             SRow(title: "Morning brief", detail: "When you sit down: the day ahead and the mail that needs you.") { PSwitch(on: $settings.morningBrief) }
+            SDivider()
+            SRow(title: "Daily review", detail: "When you start winding down: where your time went by app, focus against the plan, what got done. It's on the Review page any time.") { PSwitch(on: $settings.dailyReview) }
         }
     }
 

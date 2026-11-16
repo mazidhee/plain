@@ -16,6 +16,12 @@ final class Harness: ObservableObject {
     @Published var selected: String?
     /// Every run, newest first, for the task board.
     @Published private(set) var runs: [RunRecord] = []
+    /// The bot using the screen right now, and the last thing each bot saw there.
+    @Published private(set) var driving: String?
+    @Published private(set) var screens: [String: String] = [:]
+    /// Bots the user let use the screen for the task in hand.
+    private var screenGrant: Set<String> = []
+    private var controls: [String: [Computer.Element]] = [:]
 
     struct RunRecord: Codable, Identifiable, Equatable {
         enum Status: String, Codable { case running, needsYou, done, failed }
@@ -30,6 +36,9 @@ final class Harness: ObservableObject {
     }
 
     private var runners: [String: BotRunner] = [:]
+    @Published var groups: [BotGroup] = []
+    var groupRunners: [String: [BotRunner]] = [:]
+    var groupQueue: [String: [(String, Bool)]] = [:]
     private var queue: [String: [Queued]] = [:]
     /// Approval requests waiting on the user: request id → the run's bot.
     private var waiting: [String: (bot: String, tool: String, input: [String: Any])] = [:]
@@ -51,6 +60,7 @@ final class Harness: ObservableObject {
             threads[b.id] = JSONFiles.load([BotEvent].self, from: BotFiles.thread(b.id)) ?? []
             routines[b.id] = JSONFiles.load([BotRoutine].self, from: BotFiles.routines(b.id)) ?? []
         }
+        loadGroups()
     }
 
     func start(planner: Planner) {
@@ -63,6 +73,37 @@ final class Harness: ObservableObject {
     // MARK: Bots
 
     func bot(_ id: String) -> Bot? { bots.first { $0.id == id } }
+
+    /// The bot that does what you ask out loud: your agent's name, quick, with the screen and the shell.
+    static let handsID = "hands"
+    static let handsJob = """
+    Do what the user asks out loud, right now, on their Mac: play music, open things, look things up, set reminders, \
+    find files, check their day. Be quick. Prefer AppleScript (osascript) for apps that support it: Spotify and Music \
+    (for a song by name, search with the screen or use "open location \"spotify:search:…\"" then play), Safari, Finder, \
+    Notes, Calendar, Reminders. Use the screen tools when there's no other way. Calls go through their iPhone with \
+    `open tel:NUMBER` (find numbers in Contacts with AppleScript); that always asks them first. Your reply is spoken \
+    aloud: one or two short sentences, no lists, no markdown.
+    """
+
+    @discardableResult
+    func hands() -> Bot {
+        let name = planner?.identity.displayName ?? "Wren"
+        if let b = bot(Self.handsID) {
+            if b.name != name { update(b.id) { $0.name = name } }
+            return bot(Self.handsID)!
+        }
+        var b = Bot(name: name, label: "Voice", job: Self.handsJob, color: 0xF2C46D, symbol: "waveform")
+        b.id = Self.handsID
+        b.model = "sonnet"
+        bots.append(b)
+        threads[b.id] = []
+        routines[b.id] = []
+        saveBots()
+        return b
+    }
+
+    /// Bots shown in the sidebar: everything but the voice one, which lives in the voice panel.
+    var listed: [Bot] { bots.filter { $0.id != Self.handsID } }
 
     @discardableResult
     func create(name: String, label: String = "", job: String = "", color: UInt32? = nil, symbol: String? = nil) -> Bot {
@@ -108,7 +149,7 @@ final class Harness: ObservableObject {
     func memory(_ id: String) -> String { (try? String(contentsOf: BotFiles.memory(id), encoding: .utf8)) ?? "" }
     func setMemory(_ id: String, _ text: String) { try? text.write(to: BotFiles.memory(id), atomically: true, encoding: .utf8); objectWillChange.send() }
 
-    private func add(_ id: String, _ e: BotEvent) {
+    func add(_ id: String, _ e: BotEvent) {
         threads[id, default: []].append(e)
         saveThread(id)
         if selected != id || !NSApp.isActive { unread.insert(id) }
@@ -141,7 +182,7 @@ final class Harness: ObservableObject {
     }
 
     struct Queued { var prompt: String; var asking: String? }
-    private var botTraffic: [Date] = []
+    var botTraffic: [Date] = []
 
     func stop(_ id: String) {
         queue[id] = []
@@ -159,10 +200,13 @@ final class Harness: ObservableObject {
         runner.onEvent = { [weak self] e in self?.add(id, e) }
         runner.onSession = { [weak self] s in if routine == nil { self?.update(id) { $0.sessionID = s } } }
         runner.onEnd = { [weak self] o in self?.finished(id, runner: runner, outcome: o, routine: routine) }
-        runner.start(bot: b, prompt: prompt, system: system(for: b), model: planner.settings.model, resume: routine == nil ? b.sessionID : nil)
+        runner.start(bot: b, prompt: prompt, system: system(for: b), model: b.model ?? planner.settings.model, resume: routine == nil ? b.sessionID : nil)
     }
 
     private func finished(_ id: String, runner: BotRunner, outcome o: BotRunner.Outcome, routine: (String, String)?) {
+        screenGrant.remove(id)
+        controls[id] = nil
+        if driving == id { driving = nil; ScreenOverlay.hide() }
         if runners[id] === runner { runners[id] = nil }
         if runners[id] == nil && !runs.contains(where: { $0.bot == id && $0.status == .running && $0.id != runner.runID }) { working.remove(id) }
         if let i = runs.firstIndex(where: { $0.id == runner.runID }) {
@@ -298,6 +342,8 @@ final class Harness: ObservableObject {
             let d = p.draftEmail(to: to, subject: s("subject"), body: s("body"), from: s("from").isEmpty ? nil : s("from"))
             add(b.id, BotEvent(kind: .text, text: "Drafted an email for you to send.", email: d))
             MCPBridge.answer(r.id, "It's in front of the user with Send and Discard. It isn't sent until they press Send." + (d.problem.map { " Note: \($0)" } ?? ""))
+        case let t where t.hasPrefix("screen_"):
+            screen(r, bot: b, args: args)
         case "add_todo":
             guard let p = planner else { MCPBridge.answer(r.id, "", error: true); return }
             var body: [String: Any] = ["title": s("title")]
@@ -312,11 +358,85 @@ final class Harness: ObservableObject {
         }
     }
 
+    // MARK: The screen
+
+    private func screen(_ r: MCPBridge.Request, bot b: Bot, args: [String: Any]) {
+        if let p = Computer.permissionProblem(prompt: true) {
+            planner?.notify(id: "screen-perm", title: "\(b.name) needs to see your screen", body: "Allow Plain in System Settings → Privacy & Security → Screen Recording and Accessibility.", action: "plain://bots?id=\(b.id)")
+            MCPBridge.answer(r.id, p, error: true)
+            return
+        }
+        func num(_ k: String) -> Double? { (args[k] as? NSNumber)?.doubleValue }
+        func s(_ k: String) -> String { (args[k] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+        if driving != b.id {
+            driving = b.id
+            ScreenOverlay.show(bot: b) { [weak self] in self?.stop(b.id) }
+        }
+        Task { @MainActor in
+            var text = "Done. The screen now:"
+            switch r.tool {
+            case "screen_look":
+                text = "The main display, \(Int(Computer.shotWidth)) pixels wide. Coordinates are in this image's pixels."
+            case "screen_controls":
+                guard let (app, list) = Computer.elements(app: s("app").isEmpty ? nil : s("app")) else {
+                    MCPBridge.answer(r.id, "I couldn't read the controls. Is the app open?", error: true); return
+                }
+                controls[b.id] = list
+                MCPBridge.answer(r.id, list.isEmpty ? "\(app) shows no controls I can read; use screen_look and click by position." : "Controls in \(app):\n" + Computer.describe(list))
+                return
+            case "screen_click":
+                if let n = (args["element"] as? NSNumber)?.intValue {
+                    guard let list = controls[b.id], n >= 0, n < list.count else { MCPBridge.answer(r.id, "No control \(n). Call screen_controls again.", error: true); return }
+                    Computer.press(list[n])
+                } else if let x = num("x"), let y = num("y") {
+                    Computer.click(CGPoint(x: x, y: y), double: args["double"] as? Bool ?? false, right: args["right"] as? Bool ?? false)
+                } else { MCPBridge.answer(r.id, "Give an element number or x and y.", error: true); return }
+            case "screen_type":
+                Computer.type(s("text"))
+            case "screen_key":
+                guard Computer.key(s("keys")) else { MCPBridge.answer(r.id, "I don't know the key \(s("keys")).", error: true); return }
+            case "screen_scroll":
+                Computer.scroll(CGPoint(x: num("x") ?? 640, y: num("y") ?? 400), dy: (args["amount"] as? NSNumber)?.intValue ?? 5)
+            case "screen_open_app":
+                guard Computer.open(s("app")) else { MCPBridge.answer(r.id, "There's no app called \(s("app")) in Applications.", error: true); return }
+                try? await Task.sleep(nanoseconds: 800_000_000)
+            default: break
+            }
+            try? await Task.sleep(nanoseconds: 450_000_000)
+            guard let png = await Computer.screenshot() else { MCPBridge.answer(r.id, "Done, but I couldn't take a screenshot."); return }
+            let path = saveShot(png, bot: b.id)
+            screens[b.id] = path
+            if let i = threads[b.id]?.lastIndex(where: { $0.kind == .tool && $0.tool == "mcp__plain__\(r.tool)" && $0.image == nil }) {
+                threads[b.id]?[i].image = path
+                saveThread(b.id)
+            }
+            MCPBridge.answer(r.id, text, image: path)
+        }
+    }
+
+    /// Keeps the last 300 screenshots per bot, for replay.
+    private func saveShot(_ png: Data, bot: String) -> String {
+        let dir = BotFiles.dir(bot).appendingPathComponent("screens", isDirectory: true)
+        let fm = FileManager.default
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent(String(format: "%.3f.png", Date().timeIntervalSince1970))
+        try? png.write(to: url)
+        let all = ((try? fm.contentsOfDirectory(atPath: dir.path)) ?? []).sorted()
+        for old in all.dropLast(300) { try? fm.removeItem(at: dir.appendingPathComponent(old)) }
+        return url.path
+    }
+
     // MARK: Asking first
 
     /// Decides an action: a saved rule, then a hard line for anything that leaves the Mac or can't be
     /// undone, then the reviewer for the rest. Anything unsure becomes a card for the user.
     private func approve(_ rid: String, bot b: Bot, tool: String, input: [String: Any]) {
+        // The screen: asked once per task, unless the user always allows it for this bot.
+        if tool.hasPrefix("mcp__plain__screen_") {
+            if screenGrant.contains(b.id) || b.rules.contains(where: { $0.effect == .allow && $0.tool == "screen" }) { allow(rid, input) }
+            else { ask(rid, bot: b, tool: tool, input: input, why: "It will move the pointer and type on your Mac until the task is done. Stop it any time from the bar at the top of the screen.") }
+            return
+        }
         let command = (input["command"] as? String) ?? (input["file_path"] as? String) ?? ""
         if b.rules.contains(where: { $0.effect == .allow && $0.tool == tool && command.hasPrefix($0.prefix ?? "") }) {
             allow(rid, input); return
@@ -352,12 +472,23 @@ final class Harness: ObservableObject {
 
     static func risky(_ cmd: String) -> Bool {
         let c = " " + cmd.lowercased()
+        if mediaScript(c) { return false }
+        if c.contains("tel:") || c.contains("facetime") || c.contains("sms:") { return true }
         return [" rm ", "sudo ", " mv ", "git push", "curl -x post", "curl --data", " -d @", "osascript", "defaults write", "launchctl", "brew install", "npm install -g", "pip install", "> /", "chmod ", "kill "]
             .contains { c.contains($0) }
     }
 
+    /// AppleScript that only plays music or sets the volume: fine without asking.
+    static func mediaScript(_ c: String) -> Bool {
+        guard c.contains("osascript") else { return false }
+        let bad = ["do shell script", "keystroke", "key code", "send ", "delete", "make new", "system events\" to click", " rm ", "sudo"]
+        guard !bad.contains(where: c.contains) else { return false }
+        return c.contains("application \"spotify\"") || c.contains("application \"music\"") || c.contains("set volume")
+    }
+
     static func riskReason(_ cmd: String) -> String {
         let c = cmd.lowercased()
+        if c.contains("tel:") || c.contains("facetime") { return "Places a call through your iPhone." }
         if c.contains("osascript") { return "Controls another app on your Mac." }
         if c.contains("rm ") { return "Deletes files." }
         if c.contains("install") { return "Installs software." }
@@ -385,7 +516,11 @@ final class Harness: ObservableObject {
     /// The user's answer to a card. `always` saves a rule so it doesn't ask again.
     func decide(_ rid: String, allow ok: Bool, always: Bool = false) {
         guard let w = waiting.removeValue(forKey: rid) else { return }
-        if ok {
+        if ok, w.tool.hasPrefix("mcp__plain__screen_") {
+            allow(rid, w.input)
+            screenGrant.insert(w.bot)
+            if always { update(w.bot) { $0.rules.append(.init(text: "Use the screen", effect: .allow, tool: "screen", prefix: "")) } }
+        } else if ok {
             allow(rid, w.input)
             if always {
                 let command = (w.input["command"] as? String) ?? ""
@@ -491,5 +626,131 @@ final class Harness: ObservableObject {
     func weekCost(_ id: String? = nil) -> Double {
         let start = Calendar.current.dateInterval(of: .weekOfYear, for: Date())?.start ?? Date()
         return runs.filter { $0.start >= start && (id == nil || $0.bot == id) }.reduce(0) { $0 + $1.cost }
+    }
+}
+
+// MARK: - Group chats
+
+/// Several bots in one thread. A message goes to the bots it @mentions, or to everyone, who answer in
+/// turn (a bot with nothing to add stays quiet). Bots can @mention each other to hand over.
+struct BotGroup: Codable, Identifiable, Equatable {
+    var id = "g-" + UUID().uuidString
+    var name: String
+    var members: [String]
+    /// Each member's Claude Code session for this group.
+    var sessions: [String: String] = [:]
+    var created = Date()
+}
+
+extension Harness {
+    private static var groupsURL: URL { PlainPaths.file("bot-groups.json") }
+
+    func loadGroups() {
+        groups = JSONFiles.load([BotGroup].self, from: Self.groupsURL) ?? []
+        for g in groups { threads[g.id] = JSONFiles.load([BotEvent].self, from: BotFiles.thread(g.id)) ?? [] }
+    }
+
+    func saveGroups() { JSONFiles.save(groups, to: Self.groupsURL) }
+    func group(_ id: String) -> BotGroup? { groups.first { $0.id == id } }
+
+    @discardableResult
+    func createGroup(name: String, members: [String]) -> BotGroup {
+        let g = BotGroup(name: name.isEmpty ? members.compactMap { bot($0)?.name }.joined(separator: ", ") : name, members: members)
+        groups.append(g)
+        threads[g.id] = []
+        saveGroups()
+        return g
+    }
+
+    func updateGroup(_ id: String, _ change: (inout BotGroup) -> Void) {
+        guard let i = groups.firstIndex(where: { $0.id == id }) else { return }
+        change(&groups[i])
+        saveGroups()
+    }
+
+    func deleteGroup(_ id: String) {
+        stopGroup(id)
+        groups.removeAll { $0.id == id }
+        threads[id] = nil
+        try? FileManager.default.removeItem(at: BotFiles.dir(id))
+        if selected == id { selected = nil }
+        saveGroups()
+    }
+
+    func stopGroup(_ id: String) {
+        groupQueue[id] = []
+        for r in groupRunners[id] ?? [] { r.stop() }
+    }
+
+    func groupWorking(_ id: String) -> Bool { !(groupRunners[id] ?? []).isEmpty }
+
+    /// The user writes in the group.
+    func sendGroup(_ text: String, to id: String) {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty, let g = group(id) else { return }
+        add(id, BotEvent(kind: .user, text: t))
+        let mentioned = mentions(t, in: g)
+        let targets = mentioned.isEmpty ? g.members : mentioned
+        groupQueue[id, default: []] += targets.map { ($0, !mentioned.isEmpty) }
+        nextInGroup(id)
+    }
+
+    /// "@Scout" and "@scout," → the members named.
+    func mentions(_ text: String, in g: BotGroup) -> [String] {
+        let lower = text.lowercased()
+        return g.members.filter { m in bot(m).map { lower.contains("@" + $0.name.lowercased()) } ?? false }
+    }
+
+    private func nextInGroup(_ id: String) {
+        guard (groupRunners[id] ?? []).isEmpty, var q = groupQueue[id], !q.isEmpty, let g = group(id), let planner else { return }
+        let (member, named) = q.removeFirst()
+        groupQueue[id] = q
+        guard let b = bot(member) else { nextInGroup(id); return }
+        let others = g.members.filter { $0 != member }.compactMap { bot($0) }.map { "@\($0.name)\($0.label.isEmpty ? "" : " (\($0.label))")" }.joined(separator: ", ")
+        let recent = (threads[id] ?? []).filter { [.user, .text, .handoff].contains($0.kind) }.suffix(14).map { e -> String in
+            let who = e.kind == .user ? "User" : (e.bot.flatMap { bot($0)?.name } ?? "Bot")
+            return "\(who): \(e.text.prefix(700))"
+        }.joined(separator: "\n")
+        let prompt = """
+        Group chat "\(g.name)" with the user and \(others). The latest messages:
+        \(recent)
+
+        \(named ? "You were @mentioned: answer." : "Answer only if this is for you or you can add something the others won't; otherwise reply with exactly PASS.") \
+        To hand something to another bot here, @mention it in your reply. Keep it short.
+        """
+        let runner = BotRunner()
+        groupRunners[id, default: []].append(runner)
+        working.insert(member)
+        objectWillChange.send()
+        runs.insert(RunRecord(id: runner.runID, bot: member, title: "In \(g.name)"), at: 0)
+        runner.onEvent = { [weak self] e in
+            var e = e
+            e.bot = member
+            // Words wait until the end, so a PASS never shows.
+            if e.kind == .text { return }
+            self?.add(id, e)
+        }
+        runner.onSession = { [weak self] s in self?.updateGroup(id) { $0.sessions[member] = s } }
+        runner.onEnd = { [weak self] o in
+            guard let self else { return }
+            self.groupRunners[id]?.removeAll { $0 === runner }
+            if self.runners[member] == nil { self.working.remove(member) }
+            if let i = self.runs.firstIndex(where: { $0.id == runner.runID }) {
+                self.runs[i].end = Date(); self.runs[i].status = o.ok ? .done : .failed; self.runs[i].cost = o.cost; self.runs[i].summary = String(o.text.prefix(300))
+            }
+            let text = o.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !o.ok {
+                self.add(id, BotEvent(kind: .error, text: "\(b.name): \(text)", bot: member))
+            } else if text != "PASS" && !text.hasSuffix("PASS") && !text.isEmpty {
+                self.add(id, BotEvent(kind: .text, text: text, bot: member))
+                // Handing over by @mention, within the loop guard.
+                for m in self.mentions(text, in: g) where m != member && !(self.groupQueue[id] ?? []).contains(where: { $0.0 == m }) {
+                    self.botTraffic = self.botTraffic.filter { Date().timeIntervalSince($0) < 120 } + [Date()]
+                    if self.botTraffic.count <= 8 { self.groupQueue[id, default: []].append((m, true)) }
+                }
+            }
+            self.nextInGroup(id)
+        }
+        runner.start(bot: b, prompt: prompt, system: system(for: b), model: b.model ?? planner.settings.model, resume: g.sessions[member])
     }
 }
