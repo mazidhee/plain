@@ -154,20 +154,40 @@ enum Keychain {
         set { write("tide-study-api", newValue) }
     }
 
+    /// Secrets live in a file only this Mac user can read (0600), not the login keychain: an app signed
+    /// without an Apple team can't keep keychain access across builds, so the keychain asked for the Mac
+    /// password after every update. A value still in the keychain is moved over once, then removed there.
+    static var fileURL: URL { PlainPaths.file("secrets.json") }
+
+    private static func load() -> [String: String] {
+        guard let d = try? Data(contentsOf: fileURL) else { return [:] }
+        return (try? JSONDecoder().decode([String: String].self, from: d)) ?? [:]
+    }
+
+    private static func store(_ all: [String: String]) {
+        guard let d = try? JSONEncoder().encode(all) else { return }
+        FileManager.default.createFile(atPath: fileURL.path, contents: d, attributes: [.posixPermissions: 0o600])
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
+    }
+
     static func read(_ account: String) -> String? {
+        if let v = load()[account] { return v }
+        // Moved from the keychain once; a refusal there isn't asked again.
+        let tried = "keychainMoved-\(account)"
+        guard !UserDefaults.standard.bool(forKey: tried) else { return nil }
+        UserDefaults.standard.set(true, forKey: tried)
         let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
                                 kSecAttrAccount as String: account, kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]
         var out: AnyObject?
-        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let data = out as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let data = out as? Data, let v = String(data: data, encoding: .utf8) else { return nil }
+        write(account, v)
+        SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account] as CFDictionary)
+        return v
     }
 
     static func write(_ account: String, _ value: String?) {
-        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
-        SecItemDelete(q as CFDictionary)
-        guard let value, !value.isEmpty else { return }
-        var add = q
-        add[kSecValueData as String] = Data(value.utf8)
-        SecItemAdd(add as CFDictionary, nil)
+        var all = load()
+        all[account] = (value?.isEmpty == false) ? value : nil
+        store(all)
     }
 }
