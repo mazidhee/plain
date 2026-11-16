@@ -24,6 +24,7 @@ enum SelfTest {
         sky()
         tideAPI()
         planner()
+        agent()
         misc()
         print("selftest: \(passes) passed, \(failures) failed")
         return failures == 0
@@ -563,6 +564,53 @@ enum SelfTest {
         check(placed.contains { $0.title == "Lunch" }, "lunch placed")
         let sorted = placed.sorted { $0.start < $1.start }
         check(zip(sorted, sorted.dropFirst()).allSatisfy { $0.end <= $1.start }, "local blocks don't overlap")
+    }
+
+    static func agent() {
+        // Identity: renaming reaches the prompt, and an old file without new keys still loads.
+        var id = AgentIdentity()
+        id.name = "Juno"; id.userName = "Divine"; id.tone = .brief
+        let sys = id.system("You are Wren, the planning agent. Wren's blocks.")
+        check(sys.hasPrefix("You are Juno") && sys.contains("Juno's blocks") && !sys.contains("Wren") && sys.contains("Divine") && sys.contains("Brief"), "agent name in prompt", sys)
+        let old = try? JSONFiles.decoder.decode(AgentIdentity.self, from: Data(#"{"name":"Kit"}"#.utf8))
+        check(old?.name == "Kit" && old?.tone == .warm && old?.speaks == false, "identity loads with missing keys")
+        check(AgentIdentity().displayName == "Wren" && { var x = AgentIdentity(); x.name = "  "; return x.displayName }() == "Wren", "blank name falls back")
+
+        // Email text: plain part from multipart, quoted-printable, the earlier thread cut off.
+        let mail = "Content-Type: multipart/alternative; boundary=\"b1\"\r\n\r\n--b1\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\nHi Divine,=0A=0ACan you send the staging build by Thurs=\r\nday?\r\n\r\nOn Mon, Kenny wrote:\r\n> old stuff\r\n--b1\r\nContent-Type: text/html\r\n\r\n<p>ignored</p>\r\n--b1--\r\n"
+        let text = MIME.text(message: mail) ?? ""
+        check(text.contains("staging build by Thursday?") && !text.contains("old stuff") && !text.contains("ignored"), "email plain part", text)
+        let html = MIME.text(message: "Content-Type: text/html\n\n<html><style>p{}</style><p>Hello&nbsp;there</p><br>Line two</html>") ?? ""
+        check(html.contains("Hello there") && html.contains("Line two") && !html.contains("p{}"), "email html stripped", html)
+        let b64 = MIME.text(message: "Content-Type: text/plain\nContent-Transfer-Encoding: base64\n\n" + Data("Meeting moved to 3pm".utf8).base64EncodedString()) ?? ""
+        check(b64 == "Meeting moved to 3pm", "email base64", b64)
+        let emlx = Data("31\nContent-Type: text/plain\n\nHello\nXXXX trailing plist".utf8)
+        check(MIME.text(emlx: emlx) == "Hello", "emlx length prefix", MIME.text(emlx: emlx) ?? "nil")
+
+        // Tidying: only safe moves, nothing overwritten, and undo puts it all back.
+        check(Tidy.clean("Invoices") == "Invoices" && Tidy.clean("Course notes/Distributed") == "Course notes/Distributed", "tidy folder names")
+        check(Tidy.clean("../Desktop") == nil && Tidy.clean("a/b/c") == nil && Tidy.clean(".hidden") == nil && Tidy.clean("") == nil, "tidy refuses unsafe folders")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("plain-tidy-\(UUID().uuidString)")
+        let fm = FileManager.default
+        try? fm.createDirectory(at: dir.appendingPathComponent("Invoices"), withIntermediateDirectories: true)
+        for f in ["a.pdf", "b.pdf", "shot.png", "keep.txt"] { fm.createFile(atPath: dir.appendingPathComponent(f).path, contents: Data(f.utf8)) }
+        fm.createFile(atPath: dir.appendingPathComponent("Invoices/a.pdf").path, contents: Data("older".utf8))
+        let plan = TidyPlan(folder: dir.path, summary: "", moves: [
+            .init(file: "a.pdf", to: "Invoices"), .init(file: "b.pdf", to: "Invoices"), .init(file: "shot.png", to: "Screenshots"),
+            .init(file: "missing.doc", to: "Docs"), .init(file: "keep.txt", to: "../Elsewhere"), .init(file: "Invoices", to: "Invoices/Old"),
+        ])
+        check(Tidy.checked(plan.moves, in: dir).count == 3, "tidy drops missing, unsafe and self moves", "\(Tidy.checked(plan.moves, in: dir))")
+        let done = Tidy.apply(plan)
+        let invoices = (try? fm.contentsOfDirectory(atPath: dir.appendingPathComponent("Invoices").path).sorted()) ?? []
+        check(done.count == 3 && invoices == ["a 2.pdf", "a.pdf", "b.pdf"] && fm.fileExists(atPath: dir.appendingPathComponent("Screenshots/shot.png").path) && fm.fileExists(atPath: dir.appendingPathComponent("keep.txt").path), "tidy moves without overwriting", "\(invoices)")
+        check((try? String(contentsOf: dir.appendingPathComponent("Invoices/a.pdf"), encoding: .utf8)) == "older", "tidy keeps the existing file")
+        _ = Tidy.undo(done)
+        let back = ((try? fm.contentsOfDirectory(atPath: dir.path)) ?? []).sorted()
+        check(back == ["Invoices", "a.pdf", "b.pdf", "keep.txt", "shot.png"], "tidy undo puts it back", "\(back)")
+        try? fm.removeItem(at: dir)
+        check(Tidy.resolve("my downloads")?.lastPathComponent == "Downloads" && Tidy.resolve("/etc") == nil, "tidy folder from words")
+        let groups = plan.groups
+        check(groups.first?.folder == "Invoices" && groups.first?.files.count == 2, "tidy groups biggest first")
     }
 
     static func misc() {

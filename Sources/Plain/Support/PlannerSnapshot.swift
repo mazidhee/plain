@@ -56,9 +56,37 @@ enum PlannerSnapshot {
                         ]),
             WrenMessage(role: .me, text: "I want to read a novel most evenings, about 50 minutes"),
             WrenMessage(role: .wren, text: "Added. I'll find 50 quiet minutes each evening, after study.", steps: ["Added Read: Things Fall Apart to your routines"]),
+            WrenMessage(role: .me, text: "follow up with Veronica about the risk AVP deck, ask if Thursday works"),
+            { var m = WrenMessage(role: .wren, text: "Drafted. Change anything, then send.")
+              m.email = EmailDraft(to: ["veronica@example.com"], toNames: ["Veronica Obi <veronica@example.com>"], subject: "Risk AVP deck",
+                                   body: "Hi Veronica,\n\nFollowing up on the risk AVP deck. Would Thursday work to go through it together? Happy to send it over beforehand.\n\nThanks,\nDivine")
+              return m }(),
+            WrenMessage(role: .me, text: "tidy my downloads"),
+            { var m = WrenMessage(role: .wren, text: "Your Downloads has 61 loose files. I'd sort them into five folders and leave this week's files where they are.")
+              m.tidy = TidyPlan(folder: "/Users/you/Downloads", summary: "", moves:
+                (1...14).map { .init(file: "Invoice-\($0).pdf", to: "Invoices") } + (1...22).map { .init(file: "Screenshot \($0).png", to: "Screenshots") }
+                + (1...9).map { .init(file: "Setup-\($0).dmg", to: "Installers") } + (1...11).map { .init(file: "Lecture \($0).pdf", to: "Course notes/Distributed systems") }
+                + (1...5).map { .init(file: "Statement-\($0).pdf", to: "Bank statements") })
+              return m }(),
         ]
         planner.routines = [Routine(title: "Read: Things Fall Apart", minutes: 50, when: .evening)]
         planner.preview(plan: plan, events: events, todos: todos, messages: msgs, day: day)
+        planner.identity.userName = "Divine"
+        planner.lastMailCheck = at("10:20")
+        func mail(_ id: String, _ from: String, _ subject: String, _ at: String, _ kind: MailItem.Kind, urgent: Bool = false, why: String = "", todo: String? = nil, minutes: Int? = nil, draft: String? = nil, things: String? = nil, snippet: String = "") -> MailItem {
+            MailItem(id: id, rowID: 1, messageID: id, from: from, address: "", subject: subject, received: Day.at(day, at)!, snippet: snippet, kind: kind,
+                     urgent: urgent, why: why, todo: todo, minutes: minutes, draft: draft, thingsID: things)
+        }
+        planner.mail = [
+            mail("m1", "Kenny Ade", "Staging build for bank reconciliation", "09:42", .reply, urgent: true, why: "Kenny needs the staging build by Thursday and asks if anything is blocking it.",
+                 draft: "Hi Kenny,\n\nNothing blocking. I'm packaging it today and it'll be on staging by Wednesday evening, so you'll have a day to test before Thursday.\n\nDivine",
+                 snippet: "Hi Divine, can you get the staging build for bank reconciliation out by Thursday? Ops want to test end of week. Anything blocking?"),
+            mail("m2", "Feyikemi Bello", "Internal reporting numbers", "08:15", .reply, why: "Asks which date range the internal reporting should cover.",
+                 draft: "Hi Feyikemi,\n\nLet's use the last full quarter, July to September, and I'll add October as a comparison.\n\nDivine"),
+            mail("m3", "Leke Martins", "Mixpanel → Metabase", "Yesterday".isEmpty ? "07:00" : "07:30", .todo, todo: "Share the Mixpanel export schema with Leke", minutes: 20, things: "t1"),
+            mail("m4", "Tolu Ade", "Risk AC agenda", "07:05", .todo, urgent: true, todo: "Add the deposit numbers to the risk AC agenda", minutes: 15),
+            mail("m5", "Martins Eze", "Offsite moved", "06:50", .fyi, why: "The team offsite moved to 4 December."),
+        ]
 
         let dashboard = DashboardData(model: model)
         func shot(_ name: String, _ page: PlannerPage = .day) {
@@ -119,10 +147,12 @@ enum PlannerSnapshot {
         }
         ConnectionsPage.startTab = .calendars
         shot("planner-chat", .chat)
+        shot("planner-mail", .mail)
         Snapshot.render(VStack(spacing: 12) {
             AgendaCard(model: model, now: at("07:58"))
             AgendaCard(model: model, now: at("12:58"))
         }.padding(16).frame(width: 368).background(Theme.bg), to: dir.appendingPathComponent("menu-agenda.png"))
+        Snapshot.render(AgentSettings(planner: planner).frame(width: 720).padding(28).background(P.ink0), to: dir.appendingPathComponent("planner-agent.png"))
         Snapshot.render(YouSection(planner: planner).frame(width: 760).padding(.horizontal, 28).padding(.bottom, 20).background(P.ink0), to: dir.appendingPathComponent("planner-you.png"))
         Snapshot.render(TodoActions(planner: planner, todo: PlannerTodo(json: ["id": "mix", "title": "Integrating Mixpanel into Metabase", "deadline": "2026-11-09",
             "project": ["title": "Metabase"], "notes": "Leke asked for a way to bring Mixpanel into Metabase through the API."])!, day: day) {}, to: dir.appendingPathComponent("planner-todo-actions.png"))

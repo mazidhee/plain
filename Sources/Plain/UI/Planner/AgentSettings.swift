@@ -1,0 +1,209 @@
+import AVFoundation
+import SwiftUI
+
+/// The agent's own tab: its name and voice, the work mail it reads, how it reaches the phone, and
+/// what it never does without asking.
+struct AgentSettings: View {
+    @ObservedObject var planner: Planner
+    @ObservedObject var settings: PlannerSettings
+
+    init(planner: Planner) {
+        self.planner = planner
+        settings = planner.settings
+    }
+
+    private var name: String { planner.identity.displayName }
+
+    private func bind<T>(_ kp: WritableKeyPath<AgentIdentity, T>) -> Binding<T> {
+        Binding(get: { planner.identity[keyPath: kp] }, set: { planner.identity[keyPath: kp] = $0 })
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SCard(title: "Who it is", footer: "It uses your name now and then, and the way you'd like to be spoken to, in the app and in texts.") {
+                SRow(title: "Name") { field("Wren", bind(\.name), width: 200) }
+                SDivider()
+                SRow(title: "What it calls you") { field("Your first name", bind(\.userName), width: 200) }
+                SDivider()
+                SRow(title: "How it talks") {
+                    Segmented(options: AgentIdentity.Tone.allCases.map { ($0.rawValue, $0.title) },
+                              value: Binding(get: { planner.identity.tone.rawValue }, set: { planner.identity.tone = AgentIdentity.Tone(rawValue: $0) ?? .warm }))
+                }
+                SDivider()
+                SRow(title: "Anything else", detail: "In your words: \"British spelling\", \"push back when I overcommit\".") {
+                    field("Optional", bind(\.style), width: 260)
+                }
+            }
+
+            SCard(title: "Voice", footer: "Voices marked enhanced or premium sound most natural. Get more in System Settings → Accessibility → Spoken Content → System voice → Manage Voices.") {
+                SRow(title: "Read replies aloud", detail: "In the app, as each reply comes in.") { PSwitch(on: bind(\.speaks)) }
+                SDivider()
+                SRow(title: "Voice") {
+                    voiceMenu
+                    PButton("Listen", .quiet) { Speaker.shared.say("Hi\(planner.identity.userName.isEmpty ? "" : " \(planner.identity.userName)"), I'm \(name). Your next block is at two.", voice: planner.identity.voice) }
+                }
+                SDivider()
+                SRow(title: "Talk instead of typing", detail: "Press the microphone in the chat and speak. It sends when you stop. Turned into text on this Mac.") { EmptyView() }
+            }
+
+            mailCard
+            PhoneSection(planner: planner, bridge: planner.imessage, telegram: planner.telegram)
+            permissions
+        }
+    }
+
+    // MARK: Pieces
+
+    private var voiceMenu: some View {
+        let voices = Speaker.voices
+        let current = voices.first { $0.identifier == planner.identity.voice }
+        return Menu {
+            Button("System default") { planner.identity.voice = nil }
+            Divider()
+            ForEach(voices, id: \.identifier) { v in
+                Button(Speaker.label(v)) { planner.identity.voice = v.identifier; Speaker.shared.say("I'm \(name).", voice: v.identifier) }
+            }
+        } label: {
+            Text(current.map(Speaker.label) ?? "System default").font(.system(size: 12.5)).foregroundStyle(P.cream).lineLimit(1)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .padding(.horizontal, 10).frame(height: 28)
+        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(P.ink3))
+    }
+
+    @ViewBuilder private var mailCard: some View {
+        let accounts = AppleMail.accounts()
+        let current = planner.mailAccount
+        SCard(title: "Work mail", footer: "Read from Apple Mail on this Mac, so there's nothing to sign in to. Replies and new emails are drafted for you and sent only when you press Send or text \"send\".") {
+            SRow(icon: .init(symbol: "envelope.fill", bg: 0x2F6FD8), title: current.map { $0.email.isEmpty ? $0.name : $0.email } ?? "No account in Mail",
+                 detail: planner.mailProblem ?? mailDetail(current)) {
+                if accounts.count > 1 {
+                    Menu {
+                        ForEach(accounts) { a in Button("\(a.email.isEmpty ? a.name : a.email) · \(a.kind)") { settings.mailAccount = a.id } }
+                    } label: { Text("Change").font(.system(size: 12.5)).foregroundStyle(P.cream) }
+                    .menuStyle(.borderlessButton).fixedSize()
+                }
+                if planner.mailProblem?.contains("Full Disk Access") == true { PButton("Open Privacy settings") { planner.imessage.openPrivacySettings() } }
+            }
+            SDivider()
+            SRow(title: "Sort new mail", detail: "Every 10 minutes through your day: needs a reply, to-do, or worth knowing. To-dos go into Things.") { PSwitch(on: $settings.mailTriage) }
+            SDivider()
+            SRow(title: "Tell me when something's urgent", detail: "A notification, or a text with the reply drafted when you're away from the Mac.") { PSwitch(on: $settings.mailAlerts, enabled: settings.mailTriage) }
+            SDivider()
+            SRow(title: "Morning brief", detail: "When you sit down: the day ahead and the mail that needs you.") { PSwitch(on: $settings.morningBrief) }
+        }
+    }
+
+    private func mailDetail(_ a: AppleMail.Account?) -> String {
+        guard let a else { return "Add your work account in Mail → Settings → Accounts." }
+        let waiting = planner.mailToAnswer.count
+        let read = planner.lastMailCheck.map { "Read at \(Day.time.string(from: $0))." } ?? "Not read yet."
+        return "\(a.kind) in Apple Mail. \(read)" + (waiting > 0 ? " \(waiting) waiting on you." : "")
+    }
+
+    private var permissions: some View {
+        SCard(title: "What it asks first", footer: "Change how far ahead it plans in Planning.") {
+            SRow(icon: .init(symbol: "hand.raised.fill", bg: 0x7A4E2D), title: "Always asks",
+                 detail: "Before sending an email or a text to anyone, and before moving, renaming or tidying files. Tidies never delete anything and can be undone.") { EmptyView() }
+            SDivider()
+            SRow(icon: .init(symbol: "checkmark", bg: 0x4D7A3A), title: "Does on its own",
+                 detail: "Plans your days and puts them on your calendar, adds to-dos from your email to Things, and reminds you, by text when you're away.") { EmptyView() }
+        }
+    }
+
+    private func field(_ placeholder: String, _ value: Binding<String>, width: CGFloat) -> some View {
+        TextField(placeholder, text: value).textFieldStyle(.plain)
+            .font(.system(size: 12.5)).foregroundStyle(P.cream)
+            .padding(.horizontal, 10).frame(width: width, height: 28)
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(P.ink3))
+    }
+}
+
+/// Texting the agent from the phone: from its own Apple ID through the relay (a contact, one copy of
+/// everything), or texting yourself.
+struct PhoneSection: View {
+    @ObservedObject var planner: Planner
+    @ObservedObject var bridge: IMessageBridge
+    @ObservedObject var telegram: TelegramBridge
+    @StateObject private var tick = Box(Date())
+
+    private var name: String { planner.identity.displayName }
+    private var agentOn: Bool { bridge.enabled && bridge.asAgent }
+
+    var body: some View {
+        SCard(title: "Text from your phone", footer: "\(name) answers while this Mac is awake, and texts you reminders and urgent mail when you're away from it.") {
+            SRow(icon: .init(symbol: "message.fill", bg: 0x34B85A), title: "iMessage, as \(name)", detail: agentDetail) {
+                if agentOn && bridge.relayRunning { PButton("Send a test", .quiet) { bridge.test() } }
+                PSwitch(on: Binding(get: { agentOn }, set: { on in
+                    if on { bridge.asAgent = true; bridge.enabled = true } else { bridge.enabled = false }
+                }))
+            }
+            if agentOn && !bridge.relayRunning { steps.padding(.horizontal, 16) }
+            if agentOn || (bridge.enabled && !bridge.asAgent) {
+                SDivider()
+                SRow(title: "Your number", detail: "Where \(name) texts you, and whose texts it answers.") {
+                    TextField("+44 7…", text: $bridge.handle).textFieldStyle(.plain)
+                        .font(.system(size: 12.5)).foregroundStyle(P.cream).multilineTextAlignment(.trailing)
+                        .padding(.horizontal, 10).frame(width: 200, height: 28)
+                        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(P.ink3))
+                }
+            }
+            SDivider()
+            SRow(title: "Or text yourself", detail: bridge.enabled && !bridge.asAgent
+                 ? (bridge.problem ?? "On. Your phone shows each reply twice, because Messages keeps a sent and a received copy.")
+                 : "Nothing to set up, but your phone shows each reply twice.") {
+                if bridge.enabled && !bridge.asAgent && bridge.problem != nil { PButton("Open Privacy settings") { bridge.openPrivacySettings() } }
+                PSwitch(on: Binding(get: { bridge.enabled && !bridge.asAgent }, set: { on in
+                    if on { bridge.asAgent = false; bridge.enabled = true } else { bridge.enabled = false }
+                }))
+            }
+            if telegram.hasToken {
+                SDivider()
+                SRow(icon: .init(symbol: "paperplane.fill", bg: 0x2AABEE), title: "Telegram", detail: telegram.isConnected ? "Connected through \(telegram.botName ?? "your bot")." : "Waiting for Start in \(telegram.botName ?? "your bot").") {
+                    PButton("Disconnect", .quiet) { telegram.disconnect() }
+                }
+            }
+        }
+        .onReceive(Timer.publish(every: 3, on: .main, in: .common).autoconnect()) { tick.value = $0 }
+    }
+
+    private var agentDetail: String {
+        guard agentOn else { return "Its own Apple ID, so it's a contact on your phone and every reply arrives once. About ten minutes to set up." }
+        if let r = bridge.relay, bridge.relayRunning {
+            if let p = r.problem { return p }
+            return "Texting you from \(r.account.isEmpty ? "\(name)'s Apple ID" : r.account)." + (bridge.lastHeard.map { " Last message \(Day.time.string(from: $0))." } ?? "")
+        }
+        if let r = bridge.relay { return "\(name)'s Mac user was last running \(Day.dayLabel(r.seen)) at \(Day.time.string(from: r.seen)). Log in to it, then switch back." }
+        return "Waiting for \(name)'s Mac user. Do these once:"
+    }
+
+    private var steps: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            step(1, "Make an Apple ID for \(name). Your own phone number is fine for its sign-in codes.", "Open Apple Account") {
+                NSWorkspace.shared.open(URL(string: "https://account.apple.com/account")!)
+            }
+            step(2, "Add a Mac user called \(name).", "Users & Groups") {
+                NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Users-Groups-Settings.extension")!)
+            }
+            step(3, "Switch to that user (Control Centre → your name), open Messages and sign in with \(name)'s Apple ID.")
+            step(4, "Still there, open Plain from Applications. It sees this setup and becomes \(name)'s relay. Allow Full Disk Access and Messages when it asks.")
+            step(5, "Switch back to your own user, leaving \(name)'s logged in. After a restart, log in to it once.")
+            step(6, "On your phone, save \(name)'s Apple ID as a contact called \(name).")
+            Text("This turns green when the relay is running.").font(.system(size: 12)).foregroundStyle(P.dim)
+        }
+        .padding(16)
+        .background(RoundedRectangle(cornerRadius: 12).fill(P.ink2))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(P.rule2))
+        .padding(.bottom, 16)
+    }
+
+    private func step(_ n: Int, _ text: String, _ button: String? = nil, action: @escaping () -> Void = {}) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text("\(n)").font(.system(size: 12, weight: .semibold).monospacedDigit()).foregroundStyle(P.lamp).frame(width: 14)
+            Text(text).font(.system(size: 12.5)).foregroundStyle(P.dust).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            if let button { PButton(button, .quiet, action: action) }
+        }
+    }
+}

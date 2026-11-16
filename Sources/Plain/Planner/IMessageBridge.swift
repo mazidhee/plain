@@ -2,16 +2,22 @@ import AppKit
 import Foundation
 import SQLite3
 
-/// Talk to Wren from your phone: text yourself on iMessage and Plain answers in the same thread.
-/// Plain reads new messages from Messages' own database (which needs Full Disk Access) and sends
-/// replies through the Messages app. Replies start with "Wren:" so they're never read back as yours.
+/// Talk to the agent from your phone over iMessage, one of two ways:
+/// - As the agent: it has its own Apple ID in a second Mac user, and texts come and go through the relay
+///   (see `RelayLink`). It's a contact on the phone, and each reply arrives once.
+/// - To yourself: Plain reads Messages' own database (Full Disk Access) and answers in your own thread.
+///   Replies start with "Wren:" so they're never read back as yours; Messages shows each one twice.
 final class IMessageBridge: ObservableObject {
     static let prefix = "Wren: "
 
     @Published var enabled: Bool { didSet { UserDefaults.standard.set(enabled, forKey: "imessageEnabled"); restart() } }
-    @Published var handle: String { didSet { UserDefaults.standard.set(handle, forKey: "imessageHandle") } }
+    @Published var handle: String { didSet { UserDefaults.standard.set(handle, forKey: "imessageHandle"); if asAgent { writeRelayConfig() } } }
+    /// Through the agent's own Apple ID and the relay, rather than texting yourself.
+    @Published var asAgent: Bool { didSet { UserDefaults.standard.set(asAgent, forKey: "imessageAsAgent"); restart() } }
     @Published private(set) var problem: String?
     @Published private(set) var lastHeard: Date?
+    /// The relay's last word: which Apple ID it sends from, and when it was last running.
+    @Published private(set) var relay: RelayLink.Status?
 
     private let planner: Planner
     private var timer: Timer?
@@ -24,7 +30,22 @@ final class IMessageBridge: ObservableObject {
         self.planner = planner
         enabled = UserDefaults.standard.bool(forKey: "imessageEnabled")
         handle = UserDefaults.standard.string(forKey: "imessageHandle") ?? ""
-        if handle.isEmpty { handle = Self.ownHandles(dbPath).first ?? "" }
+        asAgent = UserDefaults.standard.bool(forKey: "imessageAsAgent")
+        if handle.isEmpty { handle = Self.ownHandles(dbPath).sorted { $0.hasPrefix("+") && !$1.hasPrefix("+") }.first ?? "" }
+    }
+
+    /// Whether the relay in the agent's Mac user is running now.
+    var relayRunning: Bool { relay.map { Date().timeIntervalSince($0.seen) < 20 } ?? false }
+
+    /// Tells the relay whose texts to pass on and where replies go.
+    func writeRelayConfig() {
+        RelayLink.prepare()
+        var handles = [handle] + Self.ownHandles(dbPath)
+        handles = handles.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        handles = handles.enumerated().filter { i, h in !handles[..<i].contains(h) }.map(\.1)
+        let to = handles.first { $0.hasPrefix("+") } ?? handle
+        let c = RelayLink.Config(owner: NSUserName(), handles: handles, sendTo: to, name: planner.identity.displayName)
+        if RelayLink.config != c { RelayLink.write(c, to: RelayLink.configURL) }
     }
 
     func start() { restart() }
@@ -33,6 +54,14 @@ final class IMessageBridge: ObservableObject {
         timer?.invalidate()
         timer = nil
         guard enabled else { problem = nil; return }
+        if asAgent {
+            problem = nil
+            writeRelayConfig()
+            _ = RelayLink.drain(RelayLink.inbox)     // anything from before now
+            timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in self?.pollRelay() }
+            pollRelay()
+            return
+        }
         guard let top = query("SELECT IFNULL(MAX(ROWID), 0) FROM message", []).first?.first.flatMap({ Int64($0) }) else {
             problem = "Plain can't read Messages yet. Give it Full Disk Access in System Settings, then turn this on again."
             return
@@ -82,6 +111,14 @@ final class IMessageBridge: ObservableObject {
             recent.append((text, m.date))
             lastHeard = Date()
             handleText(text)
+        }
+    }
+
+    private func pollRelay() {
+        relay = RelayLink.status
+        for note in RelayLink.drain(RelayLink.inbox) {
+            lastHeard = Date()
+            handleText(note.text)
         }
     }
 
@@ -155,6 +192,7 @@ final class IMessageBridge: ObservableObject {
     }
 
     func reply(_ text: String) {
+        if asAgent { RelayLink.post(text, to: RelayLink.outbox); return }
         let body = Self.prefix + text
         let escaped = body.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
         let target = handle.replacingOccurrences(of: "\"", with: "")
@@ -174,5 +212,5 @@ final class IMessageBridge: ObservableObject {
     }
 
     /// Sends a test message so the user can see it working.
-    func test() { reply("I'm here. Text me about your day, or try: today, tomorrow, next.") }
+    func test() { reply("I'm here. Text me about your day, or try: today, tomorrow, next, mail.") }
 }

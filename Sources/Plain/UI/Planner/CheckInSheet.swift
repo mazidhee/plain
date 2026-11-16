@@ -70,7 +70,7 @@ struct CheckInSheet: View {
 
     private func failed(_ why: String) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Wren couldn't draft the day").font(.system(size: 20, weight: .semibold)).foregroundStyle(P.cream)
+            Text("\(planner.identity.displayName) couldn't draft the day").font(.system(size: 20, weight: .semibold)).foregroundStyle(P.cream)
             Text(why).foregroundStyle(P.dust)
             HStack { PButton("Back", .quiet) { planner.previousQuestion() }; Spacer(); PButton("Try again", .primary) { planner.nextQuestion() } }
         }
@@ -200,7 +200,7 @@ struct QuestionStep: View {
     private func hint(_ q: CheckIn.Question, _ picks: [String]) -> String {
         if q.key == .note { return "Optional" }
         if q.key == .blocks {
-            if checkIn.wrenDecides { return "Wren will pick the times" }
+            if checkIn.wrenDecides { return "\(planner.identity.displayName) will pick the times" }
             let w = checkIn.windows
             if !Planner.windowProblems(w).isEmpty { return "Fix the highlighted block first" }
             let work = w.filter { $0.kind == .work }.count, study = w.filter { $0.kind == .study }.count
@@ -223,8 +223,8 @@ struct BlocksEditor: View {
             Button { planner.setWrenDecides(!checkIn.wrenDecides) } label: {
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Not sure? Let Wren decide").font(.system(size: 13.5, weight: .semibold)).foregroundStyle(P.cream)
-                        Text("Wren looks at your calendar and to-dos and picks the best times, with breaks and free time")
+                        Text("Not sure? Let \(planner.identity.displayName) decide").font(.system(size: 13.5, weight: .semibold)).foregroundStyle(P.cream)
+                        Text("\(planner.identity.displayName) looks at your calendar and to-dos and picks the best times, with breaks and free time")
                             .font(.system(size: 12.5)).foregroundStyle(P.dust)
                     }
                     Spacer()
@@ -390,11 +390,11 @@ struct DraftReview: View {
                     if timed > 0 { change("↻", P.lamp, "Times added to \(timed) to-do\(timed == 1 ? "" : "s") in Things 4") }
                     if planner.writeAccount == nil { change("i", P.dim, "No calendar connected, so this stays in Plain") }
                     if !d.reasoning.isEmpty {
-                        Text("Wren's reasoning").font(.system(size: 13, weight: .semibold)).foregroundStyle(P.cream).padding(.top, 12)
+                        Text("\(planner.identity.displayName)'s reasoning").font(.system(size: 13, weight: .semibold)).foregroundStyle(P.cream).padding(.top, 12)
                         Text(d.reasoning).font(.system(size: 12.5)).foregroundStyle(P.dust).fixedSize(horizontal: false, vertical: true)
                     }
                     if !d.learned.isEmpty {
-                        Text("Wren will remember").font(.system(size: 13, weight: .semibold)).foregroundStyle(P.cream).padding(.top, 12)
+                        Text("\(planner.identity.displayName) will remember").font(.system(size: 13, weight: .semibold)).foregroundStyle(P.cream).padding(.top, 12)
                         ForEach(d.learned, id: \.self) { Text($0).font(.system(size: 12.5)).foregroundStyle(P.dust).fixedSize(horizontal: false, vertical: true) }
                     }
                 }
@@ -403,7 +403,7 @@ struct DraftReview: View {
             HStack(spacing: 8) {
                 PButton("Change answers", .quiet) { planner.previousQuestion() }
                 Spacer()
-                PButton("Tell Wren what to change") {
+                PButton("Tell \(planner.identity.displayName) what to change") {
                     planner.checkIn = nil
                     planner.previewPending(d)
                 }

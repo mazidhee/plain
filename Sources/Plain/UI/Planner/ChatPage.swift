@@ -11,7 +11,7 @@ struct ChatPage: View {
                 WrenAvatar(size: 32)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(planner.messages.isEmpty ? "New chat" : title).font(.system(size: 15, weight: .semibold)).foregroundStyle(P.cream).lineLimit(1)
-                    Text(planner.claudeProblem ?? "Wren, on your Claude plan").font(.system(size: 12)).foregroundStyle(planner.claudeProblem == nil ? P.dim : P.busy).lineLimit(1)
+                    Text(planner.claudeProblem ?? "\(planner.identity.displayName), on your Claude plan").font(.system(size: 12)).foregroundStyle(planner.claudeProblem == nil ? P.dim : P.busy).lineLimit(1)
                 }
                 Spacer()
             }

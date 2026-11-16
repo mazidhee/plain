@@ -207,6 +207,12 @@ struct WrenMessage: Codable, Identifiable, Equatable {
     var timetableAdded = false
     /// "iMessage" when it came from (or went to) the phone.
     var via: String?
+    /// A new email drafted in the chat, waiting for Send.
+    var email: EmailDraft?
+    /// A reply drafted to a work email (a `MailItem` id).
+    var mailID: String?
+    /// Moves proposed for a folder, waiting for a yes.
+    var tidy: TidyPlan?
 }
 
 /// A weekly class from a pasted timetable.
@@ -284,6 +290,15 @@ enum Day {
             first = String(first.dropLast(sym.count))
         }
         return "\(first) – \(second)"
+    }
+
+    /// "today", "yesterday", "Mon 9 Nov".
+    static func dayLabel(_ d: Date) -> String {
+        if Calendar.current.isDateInToday(d) { return "today" }
+        if Calendar.current.isDateInYesterday(d) { return "yesterday" }
+        let f = DateFormatter()
+        f.setLocalizedDateFormatFromTemplate("EEE d MMM")
+        return f.string(from: d)
     }
 
     static func duration(_ minutes: Int) -> String {

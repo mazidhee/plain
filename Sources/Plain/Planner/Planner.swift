@@ -29,13 +29,21 @@ final class PlannerSettings: ObservableObject {
     /// "auto" plans tomorrow and puts it on the calendar, "draft" plans it for a look first, "off".
     @Published var autoPlan: String { didSet { d.set(autoPlan, forKey: "plannerAutoPlan") } }
     @Published var autoPlanTime: String { didSet { d.set(autoPlanTime, forKey: "plannerAutoPlanTime") } }
+    /// Apple Mail's id for the work account; empty picks the Exchange one.
+    @Published var mailAccount: String { didSet { d.set(mailAccount, forKey: "mailAccount") } }
+    /// Read new work email through the day and sort it: reply, to-do, FYI.
+    @Published var mailTriage: Bool { didSet { d.set(mailTriage, forKey: "mailTriage") } }
+    /// Tell the user when something urgent comes in, on the phone when they're away.
+    @Published var mailAlerts: Bool { didSet { d.set(mailAlerts, forKey: "mailAlerts") } }
+    /// A short brief on the day and the mail when the day starts.
+    @Published var morningBrief: Bool { didSet { d.set(morningBrief, forKey: "morningBrief") } }
 
     init() {
         d.register(defaults: [
             "plannerCheckIn": "22:00", "plannerCheckInDays": "every", "plannerDayStart": "07:30", "plannerDayEnd": "22:00",
             "plannerLunch": "12:30", "plannerFocus": 50, "plannerBreak": 10, "plannerNudge": 10, "plannerModel": "opus",
             "plannerNotesFolder": Self.defaultNotesFolder, "plannerHeadsUp": 5, "plannerMenuBar": true, "plannerAutoStart": false,
-            "plannerAutoPlan": "auto", "plannerAutoPlanTime": "21:00",
+            "plannerAutoPlan": "auto", "plannerAutoPlanTime": "21:00", "mailTriage": true, "mailAlerts": true, "morningBrief": true,
         ])
         checkInTime = d.string(forKey: "plannerCheckIn") ?? "22:00"
         checkInDays = d.string(forKey: "plannerCheckInDays") ?? "every"
@@ -55,6 +63,10 @@ final class PlannerSettings: ObservableObject {
         autoStartTimers = d.bool(forKey: "plannerAutoStart")
         autoPlan = d.string(forKey: "plannerAutoPlan") ?? "auto"
         autoPlanTime = d.string(forKey: "plannerAutoPlanTime") ?? "21:00"
+        mailAccount = d.string(forKey: "mailAccount") ?? ""
+        mailTriage = d.bool(forKey: "mailTriage")
+        mailAlerts = d.bool(forKey: "mailAlerts")
+        morningBrief = d.bool(forKey: "morningBrief")
     }
 
     /// A Daily folder inside Tide's Obsidian vault, when there is one.
@@ -157,10 +169,25 @@ final class Planner: ObservableObject {
     @Published var routines: [Routine] { didSet { JSONFiles.save(routines, to: PlainPaths.file("routines.json")) } }
     /// Sleep, routines, food and training.
     @Published var profile: WrenProfile { didSet { JSONFiles.save(profile, to: PlainPaths.file("profile.json")) } }
+    /// The agent's name, what it calls the user, how it talks and its voice.
+    @Published var identity: AgentIdentity {
+        didSet {
+            JSONFiles.save(identity, to: PlainPaths.file("identity.json"))
+            if identity.displayName != oldValue.displayName, imessage.asAgent { imessage.writeRelayConfig() }
+        }
+    }
+    /// Work email the agent has read and sorted, newest first.
+    @Published var mail: [MailItem] { didSet { JSONFiles.save(Array(mail.prefix(300)), to: PlainPaths.file("mail.json")) } }
+    @Published var mailChecking = false
+    @Published var mailProblem: String?
+    @Published var lastMailCheck: Date?
+    /// The email last offered over text, so "send" knows which one.
+    var offered: Offer?
+    enum Offer { case reply(String), compose(UUID) }
     @Published var checkIn: CheckIn?
     /// A change Wren proposed from the chat, shown dashed until applied.
     @Published private(set) var pending: DayPlan?
-    @Published private(set) var working: String?
+    @Published var working: String?
     @Published private(set) var problem: String?
     @Published private(set) var claudeProblem: String?
     @Published private(set) var thingsOK = false
@@ -175,6 +202,8 @@ final class Planner: ObservableObject {
     /// Set while a message from the phone waits for Wren's answer.
     var onRemoteReply: ((WrenMessage) -> Void)?
     var onNudge: ((PlanBlock?) -> Void)?
+    /// Shows a page in the planner window (Mail, from a notification).
+    var pageRequest: ((PlannerPage) -> Void)?
     private var timer: Timer?
     private var promptedFor: String?
 
@@ -185,6 +214,8 @@ final class Planner: ObservableObject {
         plan = store.load(today) ?? DayPlan(day: today)
         routines = JSONFiles.load([Routine].self, from: PlainPaths.file("routines.json")) ?? []
         profile = JSONFiles.load(WrenProfile.self, from: PlainPaths.file("profile.json")) ?? WrenProfile()
+        identity = JSONFiles.load(AgentIdentity.self, from: PlainPaths.file("identity.json")) ?? AgentIdentity()
+        mail = JSONFiles.load([MailItem].self, from: PlainPaths.file("mail.json")) ?? []
         loadChats()
     }
 
@@ -228,6 +259,8 @@ final class Planner: ObservableObject {
         rebuildAgenda(now)
         checkHeadsUp(now)
         checkNudge(now)
+        checkMailIfDue(now)
+        morningBrief(now)
         // Keep the calendar fresh without being asked.
         if now.timeIntervalSince(lastSync ?? .distantPast) > 5 * 60 { Task { await refresh() } }
     }
@@ -307,7 +340,7 @@ final class Planner: ObservableObject {
         if app?.isRunning == true { return }       // wait for the session to end
         promptedFor = target
         let weekday = DateFormatter().weekdaySymbols[Calendar.current.component(.weekday, from: Day.tomorrow(after: now)) - 1]
-        notify(id: "checkin", title: "Plan \(weekday) with Wren", body: "A look at today, a few quick questions, and tomorrow's ready.", action: "plain://plan?checkin=1")
+        notify(id: "checkin", title: "Plan \(weekday) with \(identity.displayName)", body: "A look at today, a few quick questions, and tomorrow's ready.", action: "plain://plan?checkin=1")
     }
 
     func notify(id: String, title: String, body: String, action: String, block: String? = nil) {
@@ -638,7 +671,7 @@ final class Planner: ObservableObject {
         }
         lines += profileContext(for: target)
         let mem = memory.lines
-        if !mem.isEmpty { lines.append("\nWhat Wren has learned about the user:"); lines += mem.map { "- \($0)" } }
+        if !mem.isEmpty { lines.append("\nWhat \(identity.displayName) has learned about the user:"); lines += mem.map { "- \($0)" } }
         return lines.joined(separator: "\n")
     }
 
@@ -681,7 +714,7 @@ final class Planner: ObservableObject {
             prompt += "\n\nHow today went: planned \(r.plannedFocus) min of focus, did \(r.actualFocus). Finished: \(r.done.isEmpty ? "nothing logged" : r.done.joined(separator: "; ")). "
             prompt += "Slipped: \(r.slipped.isEmpty ? "nothing" : r.slipped.map { "\($0.title) (\($0.minutes) min planned)" }.joined(separator: "; ")). Carry slipped work into the plan."
         }
-        let ans = try await ClaudeCLI.askJSON(prompt, system: Self.system, as: DraftAnswer.self, model: settings.model)
+        let ans = try await ClaudeCLI.askJSON(prompt, system: identity.system(Self.system), as: DraftAnswer.self, model: settings.model)
         return build(ans, target: target, events: events, answers: a)
     }
 
@@ -1209,8 +1242,12 @@ final class Planner: ObservableObject {
             if pending != nil { applyPending(); reply("Done. It's on your calendar.") } else { forwardRemote(text, via: via, reply: reply) }
         case "no", "discard", "cancel":
             if pending != nil { discardPending(); reply("Dropped that change.") } else { forwardRemote(text, via: via, reply: reply) }
+        case "mail", "inbox", "email", "emails":
+            reply(mailForText())
+        case "send", "send it", "yes send", "send now":
+            sendOffered(reply: reply)
         case "help", "?", "/help", "/start":
-            reply("Text me anything about your day: \"a friend's over at 6\", \"block 2 to 4 for work\", \"move study to the morning\". Or: today, tomorrow, next. Reply yes to apply a change.")
+            reply("Text me anything about your day: \"a friend's over at 6\", \"block 2 to 4 for work\", \"reply to Kenny saying Thursday works\". Or: today, tomorrow, next, mail. Reply yes to apply a change, send to send a drafted email.")
         default:
             forwardRemote(text, via: via, reply: reply)
         }
@@ -1229,12 +1266,25 @@ final class Planner: ObservableObject {
     // MARK: Talking to Wren
 
     func say(_ text: String, steps: [String] = [], timetable: [TimetableClass]? = nil) {
-        messages.append(WrenMessage(role: .wren, text: text, steps: steps, timetable: timetable))
+        post(WrenMessage(role: .wren, text: text, steps: steps, timetable: timetable))
+    }
+
+    /// Adds a message to the open chat, reads it aloud when the agent speaks, and saves.
+    func post(_ m: WrenMessage) {
+        messages.append(m)
+        saveThread()
+        if m.role == .wren, identity.speaks, m.via == nil { Speaker.shared.say(m.text, voice: identity.voice) }
+    }
+
+    /// Changes a message in the open chat (an email sent, a tidy done).
+    func updateMessage(_ id: UUID, _ change: (inout WrenMessage) -> Void) {
+        guard let i = messages.firstIndex(where: { $0.id == id }) else { return }
+        change(&messages[i])
         saveThread()
     }
 
     /// Saves the open chat, and names it once it has a question and an answer.
-    private func saveThread() {
+    func saveThread() {
         guard !messages.isEmpty else { return }
         var c = chats.first { $0.id == chatID } ?? WrenChat(id: chatID)
         c.messages = Array(messages.suffix(400))
@@ -1244,6 +1294,8 @@ final class Planner: ObservableObject {
         chats.insert(c, at: 0)
         if c.title == nil, messages.contains(where: { $0.role == .me }), messages.contains(where: { $0.role == .wren }) { nameChat(c) }
     }
+
+    func setTodos(_ list: [PlannerTodo]) { todos = list }
 
     // MARK: Chats
 
@@ -1304,7 +1356,7 @@ final class Planner: ObservableObject {
     private func nameChat(_ c: WrenChat) {
         guard !titling.contains(c.id), Bundle.main.bundleIdentifier != nil else { return }
         titling.insert(c.id)
-        let convo = c.messages.prefix(4).map { "\($0.role == .me ? "User" : "Wren"): \($0.text.prefix(400))" }.joined(separator: "\n")
+        let convo = c.messages.prefix(4).map { "\($0.role == .me ? "User" : "\(identity.displayName)"): \($0.text.prefix(400))" }.joined(separator: "\n")
         Task {
             let raw = try? await ClaudeCLI.ask(convo, system: "Name this conversation in two to six words, like a chat title. Answer with the title only: no quotes, no full stop.", model: "haiku", timeout: 60)
             let title = raw?.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "\"'.")) ?? ""
@@ -1327,6 +1379,11 @@ final class Planner: ObservableObject {
         var skip: [String]?
         var remember: [String]?
         var profile: WrenProfile.Update?
+        var email: Email?
+        var mailReply: MailReply?
+        var tidy: String?
+        struct Email: Decodable { var to: [String]; var subject: String; var body: String }
+        struct MailReply: Decodable { var id: String; var text: String }
     }
 
     static let chatSystem = """
@@ -1348,7 +1405,14 @@ final class Planner: ObservableObject {
       maxGapHours, eatingGoal, training: {kind, minutes, days: [weekday numbers], when}}.
     - While setting up their profile ("Still to learn" is given), end your reply with one short, friendly \
       question about the next missing thing, so it feels like a conversation, not a form.
-    Answer with JSON only: {"reply","timetable","until","routine","blocks","skip","remember","profile"} (omit what you don't use).
+    - Their work email waiting on them is listed under "Mail waiting", with ids. To reply to one, return \
+      "mailReply": {"id", "text"}: the whole reply, in their voice, signed with their first name if you know it.
+    - To email or follow up with someone, return "email": {"to": [names or addresses], "subject", "body"}.
+    - Nothing is sent until they press Send or text "send", so say it's drafted, never that it's sent.
+    - To tidy or clean up a folder on their Mac (Downloads, Desktop, Documents), return "tidy": the folder. \
+      You'll look through it next; nothing moves until they approve. Other actions on their Mac you can't do \
+      yet: say so plainly.
+    Answer with JSON only: {"reply","timetable","until","routine","blocks","skip","remember","profile","email","mailReply","tidy"} (omit what you don't use).
     """
 
     private var remoteVia: String?
@@ -1371,10 +1435,11 @@ final class Planner: ObservableObject {
         prompt += context(target: viewed, events: events, studyAvg: nil)
         let mine = (pending ?? plan).blocks.filter { !$0.isFixed }
         prompt += "\n\nWren's blocks on the viewed day:\n" + (mine.isEmpty ? "(none)" : mine.map { "- \(Day.hhmm($0.start))–\(Day.hhmm($0.end)) [\($0.kind.rawValue)] \($0.title)" }.joined(separator: "\n"))
+        prompt += mailContext()
         if settingUp { prompt += "\n\nSetting up the profile. Still to learn: " + (profile.missing.isEmpty ? "nothing; wrap up and say what you'll do with it." : profile.missing.joined(separator: "; ")) }
-        prompt += "\n\nConversation so far:\n" + messages.suffix(8).map { "\($0.role == .me ? "User" : "Wren"): \($0.text)" }.joined(separator: "\n")
+        prompt += "\n\nConversation so far:\n" + messages.suffix(8).map { "\($0.role == .me ? "User" : "\(identity.displayName)"): \($0.text)" }.joined(separator: "\n")
         do {
-            let a = try await ClaudeCLI.askJSON(prompt, system: Self.chatSystem, as: ChatAnswer.self, model: settings.model)
+            let a = try await ClaudeCLI.askJSON(prompt, system: identity.system(Self.chatSystem), as: ChatAnswer.self, model: settings.model)
             await MainActor.run { self.apply(a, viewed: viewed, now: now) }
         } catch {
             await MainActor.run {
@@ -1416,11 +1481,27 @@ final class Planner: ObservableObject {
             pending = next
             steps.append("Drafted the change. Dashed blocks are new")
         }
-        let m = WrenMessage(role: .wren, text: a.reply, steps: steps, timetable: classes, via: onRemoteReply != nil ? remoteVia : nil)
-        messages.append(m)
-        saveThread()
-        onRemoteReply?(m)
+        var m = WrenMessage(role: .wren, text: a.reply, steps: steps, timetable: classes, via: onRemoteReply != nil ? remoteVia : nil)
+        var extra = ""
+        if let e = a.email {
+            let d = draftEmail(to: e.to, subject: e.subject, body: e.body)
+            m.email = d
+            offered = .compose(m.id)
+            extra = "\n\nTo: \(d.toNames.joined(separator: ", "))\nSubject: \(d.subject)\n\n\(d.body)\n\nReply send to send it."
+        }
+        if let r = a.mailReply, let i = mail.firstIndex(where: { $0.id == r.id || $0.id.hasPrefix(r.id) }) {
+            mail[i].draft = r.text
+            m.mailID = mail[i].id
+            offered = .reply(mail[i].id)
+            extra = "\n\nTo \(mail[i].from), re \(mail[i].subject):\n\n\(r.text)\n\nReply send to send it."
+        }
+        post(m)
+        if var remote = onRemoteReply {
+            if !extra.isEmpty { let base = remote; remote = { msg in var x = msg; x.text += extra; base(x) } }
+            remote(m)
+        }
         onRemoteReply = nil
+        if let folder = a.tidy { proposeTidy(folder) }
     }
 
     // MARK: Short answers for texts

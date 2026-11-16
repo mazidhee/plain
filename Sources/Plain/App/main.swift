@@ -107,9 +107,28 @@ if args.contains("--selftest") {
         if result != "playing" { ok = false }
     }
     exit(ok ? 0 : 1)
+} else if args.contains("--mail-check") {
+    // Reads the work inbox from Apple Mail and prints what triage would see. Sends nothing.
+    let accounts = AppleMail.accounts()
+    for a in accounts { print("account \(a.kind) \(a.name) \(a.email.isEmpty ? "" : "<\(a.email.prefix(2))…>") \(a.id)") }
+    guard let a = accounts.first, let inbox = AppleMail.inbox(account: a.id, since: Date().addingTimeInterval(-3 * 86_400)) else { print("can't read Mail"); exit(1) }
+    print("\(inbox.count) in the last 3 days; last received \(AppleMail.lastReceived(account: a.id).map { "\($0)" } ?? "-")")
+    for m in inbox.prefix(12) {
+        print("  \(m.rowID) cat \(m.category) auto \(m.automated) replied \(m.replied) read \(m.read) · \(m.from.prefix(28)) · \(m.subject.prefix(40))")
+    }
+    let people = inbox.filter { $0.category == 0 || (!$0.automated && $0.category == -1) }
+    print("\(people.count) from people")
+    if let m = people.first ?? inbox.first {
+        let body = AppleMail.body(account: a.id, rowID: m.rowID)
+        print("body of \(m.rowID): \(body.map { "\($0.count) chars: " + $0.prefix(240).replacingOccurrences(of: "\n", with: " ⏎ ") } ?? "not found")")
+    }
+    exit(0)
 } else if args.contains("--things-check") {
     _ = NSApplication.shared
     exit(ThingsCheck.run() ? 0 : 1)
+} else if RelayLink.isRelayHere {
+    // In the agent's own Mac user: pass texts between its iMessage and the owner's Plain.
+    RelayHost.run()
 } else {
     let app = NSApplication.shared
     let delegate = AppDelegate()

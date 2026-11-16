@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum PlannerPage: String { case day, chat, connections, stats }
+enum PlannerPage: String { case day, chat, mail, connections, stats }
 
 /// The planner window: what still needs a home on the left, the day in the middle, Wren on the right.
 struct PlannerView: View {
@@ -26,6 +26,7 @@ struct PlannerView: View {
                     switch page.value {
                     case .day: DayPage(planner: planner, model: model)
                     case .chat: ChatPage(planner: planner)
+                    case .mail: MailPage(planner: planner)
                     case .connections: ConnectionsPage(planner: planner)
                     case .stats: DashboardView(model: model, data: dashboard).onAppear { dashboard.load() }
                     }
@@ -48,6 +49,7 @@ struct PlannerView: View {
             }
         }
         .animation(.easeOut(duration: 0.25), value: planner.checkIn != nil)
+        .onAppear { planner.pageRequest = { [weak page] p in page?.value = p } }
         .ignoresSafeArea(.container, edges: .top)
         .preferredColorScheme(.dark)
     }
@@ -65,6 +67,7 @@ struct Sidebar: View {
             VStack(spacing: 1) {
                 NavRow(icon: "calendar", title: "Day", on: page.value == .day) { page.value = .day }
                 NavRow(icon: "bubble.left.and.text.bubble.right", title: "Chat", on: page.value == .chat) { page.value = .chat }
+                NavRow(icon: "tray", title: "Mail", detail: planner.mailToAnswer.isEmpty ? nil : "\(planner.mailToAnswer.count)", on: page.value == .mail) { page.value = .mail }
                 NavRow(icon: "moon", title: "Plan tomorrow", detail: tomorrowDone ? "Done" : timeLabel(planner.settings.checkInTime), on: false) {
                     page.value = .day
                     planner.beginCheckIn()
@@ -309,11 +312,11 @@ struct DayPage: View {
                     PButton("Today", .quiet) { planner.show(Date()) }
                 }
                 PButton("Plan it for me", .quiet) { planner.planForMe(planner.day) }
-                    .help("Wren picks the times from your calendar and to-dos, with breaks and free time. You approve it first.")
+                    .help("\(planner.identity.displayName) picks the times from your calendar and to-dos, with breaks and free time. You approve it first.")
                 if isFuture && !planner.plan.isApproved {
                     PButton("Plan \(weekday)", .primary) { planner.beginCheckIn(for: planner.day) }
                 } else {
-                    PButton("Replan with Wren") { planner.beginCheckIn(for: planner.day) }
+                    PButton("Replan with \(planner.identity.displayName)") { planner.beginCheckIn(for: planner.day) }
                 }
             }
             .padding(.horizontal, 28)
@@ -389,8 +392,8 @@ struct EmptyDay: View {
         VStack(spacing: 14) {
             WrenAvatar(size: 44)
             Text(future ? "Nothing planned yet" : "A clear day").font(.system(size: 17, weight: .semibold)).foregroundStyle(P.cream)
-            Text(future ? "Wren can work out the day from your calendar, to-dos and routines, with breaks and free time. Or answer a few questions to steer it."
-                        : "Wren can plan the rest of today around what's left, with breaks and free time.")
+            Text(future ? "\(planner.identity.displayName) can work out the day from your calendar, to-dos and routines, with breaks and free time. Or answer a few questions to steer it."
+                        : "\(planner.identity.displayName) can plan the rest of today around what's left, with breaks and free time.")
                 .font(.system(size: 13)).foregroundStyle(P.dust).multilineTextAlignment(.center).frame(maxWidth: 340)
             HStack(spacing: 8) {
                 PButton("Plan it for me", .primary) { planner.planForMe(planner.day) }

@@ -331,6 +331,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         if url.host == "wren", let say = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "say" })?.value {
             planner.send(say)
             openDashboard()
+        } else if url.host == "mail" {
+            openDashboard()
+            planner.pageRequest?(.mail)
         } else if url.host == "plan" {
             let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
             let checkIn = items.contains { $0.name == "checkin" }

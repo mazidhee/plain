@@ -11,7 +11,7 @@ struct WrenPane: View {
             HStack(spacing: 12) {
                 WrenAvatar(size: 36)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Wren").font(.system(size: 14, weight: .semibold)).foregroundStyle(P.cream)
+                    Text(planner.identity.displayName).font(.system(size: 14, weight: .semibold)).foregroundStyle(P.cream)
                     Text(planner.claudeProblem ?? (planner.messages.isEmpty ? "Runs on your Claude plan" : currentTitle))
                         .font(.system(size: 12)).foregroundStyle(planner.claudeProblem == nil ? P.dim : P.busy).lineLimit(planner.claudeProblem == nil ? 1 : 2)
                 }
@@ -55,6 +55,7 @@ struct WrenThread: View {
     @ObservedObject var planner: Planner
     var wide = false
     @StateObject private var draft = Box("")
+    @StateObject private var listener = Listener()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -93,8 +94,8 @@ struct WrenThread: View {
         HStack(alignment: .top, spacing: 10) {
             WrenAvatar(size: 24)
             VStack(alignment: .leading, spacing: 8) {
-                Text("I'm Wren. Each evening I'll ask about tomorrow and plan it around your classes, work and study.")
-                Text("You can also tell me things as they happen: \"a friend's coming over at 6\", \"block 10 to 12 for work\", \"I want to read a novel this month\", or paste your class timetable.")
+                Text("I'm \(planner.identity.displayName). I plan your days around your classes, work and study, read your work mail, and draft what needs sending.")
+                Text("Tell me things as they happen: \"a friend's coming over at 6\", \"reply to Kenny saying Thursday works\", \"tidy my Downloads\", or paste your class timetable.")
                     .foregroundStyle(P.dust)
             }
             .font(.system(size: 13.5))
@@ -113,14 +114,22 @@ struct WrenThread: View {
             VStack(alignment: .leading, spacing: 6) {
                 ZStack(alignment: .topLeading) {
                     if draft.value.isEmpty {
-                        Text("Tell Wren what changed, or paste a timetable").font(.system(size: 13.5)).foregroundStyle(P.dim).allowsHitTesting(false)
+                        Text(listener.listening ? "Listening…" : "Ask \(planner.identity.displayName) anything, or paste a timetable").font(.system(size: 13.5)).foregroundStyle(P.dim).allowsHitTesting(false)
                     }
                     ComposerField(text: draft, placeholder: "") { send() }
                 }
                 .frame(height: 44)
-                HStack {
-                    Text("Wren asks before changing your calendar").font(.system(size: 11.5)).foregroundStyle(P.dim)
+                HStack(spacing: 6) {
+                    Text(listener.problem ?? "Asks before sending or moving anything").font(.system(size: 11.5)).foregroundStyle(listener.problem == nil ? P.dim : P.busy).lineLimit(1)
                     Spacer()
+                    Button(action: toggleMic) {
+                        Image(systemName: listener.listening ? "waveform" : "mic").font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(listener.listening ? P.lampInk : P.dust)
+                            .frame(width: 28, height: 28)
+                            .background(RoundedRectangle(cornerRadius: 8).fill(listener.listening ? P.lamp : P.ink3))
+                    }
+                    .buttonStyle(.plain)
+                    .help(listener.listening ? "Stop listening" : "Talk instead of typing")
                     Button(action: send) {
                         Image(systemName: "arrow.up").font(.system(size: 12, weight: .bold)).foregroundStyle(P.lampInk)
                             .frame(width: 28, height: 28).background(RoundedRectangle(cornerRadius: 8).fill(draft.value.isEmpty ? P.dim : P.lamp))
@@ -150,6 +159,18 @@ struct WrenThread: View {
         let t = draft.value
         draft.value = ""
         planner.send(t)
+    }
+
+    /// Talk, and what you say is sent when you stop.
+    private func toggleMic() {
+        if listener.listening { listener.stop(); return }
+        Speaker.shared.stop()
+        let before = draft.value
+        listener.start(heard: { words in
+            draft.value = before.isEmpty ? words : before + " " + words
+        }, done: { _ in
+            if !draft.value.trimmingCharacters(in: .whitespaces).isEmpty { send() }
+        })
     }
 
     private func stamp(_ d: Date) -> String {
@@ -249,6 +270,9 @@ struct MessageView: View {
                     Text(message.text).font(.system(size: 13.5)).foregroundStyle(P.cream).textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                     if let classes = message.timetable { TimetableCard(planner: planner, message: message, classes: classes) }
+                    if let e = message.email { EmailCard(planner: planner, message: message, draft: e) }
+                    if let id = message.mailID, let item = planner.mail.first(where: { $0.id == id }) { MailReplyCard(planner: planner, item: item, compact: true) }
+                    if let t = message.tidy { TidyCard(planner: planner, message: message, plan: t) }
                 }
             }
         }
@@ -293,7 +317,7 @@ struct PendingCard: View {
     @ObservedObject var planner: Planner
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("The dashed blocks in the day are Wren's change. Nothing has moved yet.")
+            Text("The dashed blocks in the day are \(planner.identity.displayName)'s change. Nothing has moved yet.")
                 .font(.system(size: 12.5)).foregroundStyle(P.dust).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
                 PButton("Put it on my calendar", .primary) { planner.applyPending() }
@@ -304,5 +328,137 @@ struct PendingCard: View {
         .background(RoundedRectangle(cornerRadius: 12).fill(P.ink2))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(P.lamp.opacity(0.35)))
         .padding(.leading, 34)
+    }
+}
+
+/// A new email drafted in the chat: who, subject and body to edit, then Send.
+struct EmailCard: View {
+    @ObservedObject var planner: Planner
+    var message: WrenMessage
+    @StateObject private var to: Box<String>
+    @StateObject private var subject: Box<String>
+    @StateObject private var body_: Box<String>
+    @StateObject private var sending = Box(false)
+    let draft: EmailDraft
+
+    init(planner: Planner, message: WrenMessage, draft: EmailDraft) {
+        self.planner = planner
+        self.message = message
+        self.draft = draft
+        _to = StateObject(wrappedValue: Box(draft.to.joined(separator: ", ")))
+        _subject = StateObject(wrappedValue: Box(draft.subject))
+        _body_ = StateObject(wrappedValue: Box(draft.body))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let sent = draft.sentAt {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(draft.subject).font(.system(size: 13, weight: .medium)).foregroundStyle(P.cream)
+                    Text("To \(draft.toNames.joined(separator: ", "))").font(.system(size: 12)).foregroundStyle(P.dust)
+                    StepList(steps: ["Sent \(Day.time.string(from: sent))"]).padding(.top, 6)
+                }
+                .padding(14)
+            } else {
+                field("To", $to.value, mono: true)
+                SDivider()
+                field("Subject", $subject.value)
+                SDivider()
+                TextEditor(text: $body_.value)
+                    .font(.system(size: 13)).foregroundStyle(P.cream)
+                    .scrollContentBackground(.hidden)
+                    .frame(minHeight: 110)
+                    .padding(.horizontal, 10).padding(.vertical, 8)
+                if let p = draft.problem {
+                    Text(p).font(.system(size: 12)).foregroundStyle(P.busy).padding(.horizontal, 14).padding(.bottom, 8).onAppear { sending.value = false }
+                }
+                HStack(spacing: 8) {
+                    if sending.value { Spinner() } else {
+                        PButton("Send", .primary) { sending.value = true; planner.sendEmail(message.id, edited) }
+                            .disabled(!to.value.contains("@"))
+                    }
+                    PButton("Open in Mail") { planner.openEmail(edited) }
+                    Spacer()
+                }
+                .padding(.horizontal, 12).padding(.bottom, 12).padding(.top, 2)
+            }
+        }
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(P.ink1))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(P.rule2))
+    }
+
+    private var edited: EmailDraft {
+        var d = draft
+        d.to = to.value.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        if d.to != draft.to { d.toNames = d.to }
+        d.subject = subject.value
+        d.body = body_.value
+        d.problem = nil
+        return d
+    }
+
+    private func field(_ label: String, _ value: Binding<String>, mono: Bool = false) -> some View {
+        HStack(spacing: 10) {
+            Text(label).font(.system(size: 12)).foregroundStyle(P.dim).frame(width: 52, alignment: .leading)
+            TextField("", text: value).textFieldStyle(.plain).font(.system(size: 13)).foregroundStyle(P.cream)
+        }
+        .padding(.horizontal, 14).frame(height: 36)
+    }
+}
+
+/// Where the agent would move things in a folder: the new subfolders with what goes in each.
+struct TidyCard: View {
+    @ObservedObject var planner: Planner
+    var message: WrenMessage
+    var plan: TidyPlan
+    @StateObject private var expanded = Box<String?>(nil)
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(spacing: 0) {
+                let groups = plan.groups
+                ForEach(Array(groups.enumerated()), id: \.element.folder) { i, g in
+                    Button { expanded.value = expanded.value == g.folder ? nil : g.folder } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "folder").font(.system(size: 12)).foregroundStyle(P.lamp)
+                            Text(g.folder).font(.system(size: 12.5, weight: .medium)).foregroundStyle(P.cream).lineLimit(1)
+                            Spacer(minLength: 8)
+                            Text("\(g.files.count) file\(g.files.count == 1 ? "" : "s")").font(.system(size: 12).monospacedDigit()).foregroundStyle(P.dim)
+                            Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(P.dim)
+                                .rotationEffect(.degrees(expanded.value == g.folder ? 90 : 0))
+                        }
+                        .padding(.horizontal, 12).padding(.vertical, 9).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    if expanded.value == g.folder {
+                        VStack(alignment: .leading, spacing: 3) {
+                            ForEach(g.files.prefix(30), id: \.self) { f in Text(f).font(.system(size: 12)).foregroundStyle(P.dust).lineLimit(1) }
+                            if g.files.count > 30 { Text("and \(g.files.count - 30) more").font(.system(size: 12)).foregroundStyle(P.dim) }
+                        }
+                        .padding(.leading, 34).padding(.trailing, 12).padding(.bottom, 10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    if i < groups.count - 1 { Rectangle().fill(P.rule).frame(height: 1) }
+                }
+            }
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(P.rule2))
+            if plan.undone == true {
+                StepList(steps: ["Put everything back"])
+            } else if let done = plan.done {
+                HStack(spacing: 10) {
+                    StepList(steps: ["Moved \(done.count) of \(plan.moves.count) into \(plan.groups.count) folders in \(plan.name)"])
+                    Spacer()
+                    PButton("Show in Finder", .quiet) { NSWorkspace.shared.open(URL(fileURLWithPath: plan.folder)) }
+                    PButton("Undo", .quiet) { planner.undoTidy(message.id) }
+                }
+            } else {
+                HStack(spacing: 8) {
+                    PButton("Move \(plan.moves.count) files", .primary) { planner.applyTidy(message.id) }
+                    PButton("Not now", .quiet) { planner.updateMessage(message.id) { $0.tidy = nil } }
+                    Spacer(minLength: 4)
+                    Text("Nothing deleted").font(.system(size: 11.5)).foregroundStyle(P.dim).lineLimit(1)
+                }
+            }
+        }
     }
 }
