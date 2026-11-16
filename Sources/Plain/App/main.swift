@@ -1,3 +1,4 @@
+import AVFoundation
 import AppKit
 
 let args = CommandLine.arguments
@@ -141,6 +142,20 @@ if let bot = argument(after: "--mcp") {
         }
     }
     exit(0)
+} else if let id = argument(after: "--place-check") {
+    // Downloads one place and loads it, without playing it aloud.
+    _ = NSApplication.shared
+    guard let p = SoundPlace.named(id) else { print("no place \(id)"); exit(1) }
+    let pl = PlacePlayer()
+    pl.onStatus = { if !$0.isEmpty { print($0) } }
+    var done = false
+    pl.ensure(p) { url in
+        if let url, let a = try? AVAudioPlayer(contentsOf: url) { print("ok: \(url.lastPathComponent), \(Int(a.duration))s") } else { print("failed") }
+        done = true
+    }
+    let t0 = Date()
+    while !done && Date().timeIntervalSince(t0) < 120 { RunLoop.main.run(until: Date().addingTimeInterval(0.3)) }
+    exit(done ? 0 : 1)
 } else if let text = argument(after: "--chat-check") {
     // One message through Wren's chat, start to finish, in whatever data folder is set. Prints the answer.
     _ = NSApplication.shared

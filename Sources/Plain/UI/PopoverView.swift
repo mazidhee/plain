@@ -257,6 +257,24 @@ struct SoundPane: View {
             }
             volume("Music", value: $sound.musicVolume, disabled: sound.station == nil)
             Divider().overlay(Theme.line)
+            HStack {
+                Text("PLACES").font(Theme.rounded(10, .bold)).foregroundStyle(Theme.faint).kerning(0.6)
+                Spacer()
+                if !sound.placeStatus.isEmpty { Text(sound.placeStatus).font(Theme.rounded(10)).foregroundStyle(Theme.muted).lineLimit(1) }
+            }
+            FlowRow(spacing: 5) {
+                Chip(label: "None", selected: sound.place == nil) { sound.place = nil }
+                ForEach(SoundPlace.all) { p in
+                    Chip(label: p.name + (p.url != nil && !PlacePlayer.isDownloaded(p) ? " ↓" : ""), selected: sound.place == p.id, tint: Theme.study) {
+                        sound.place = sound.place == p.id ? nil : p.id
+                    }
+                    .help(p.credit.isEmpty ? p.name : "\(p.name). \(p.credit)")
+                }
+                Chip(label: "+ Your own", selected: false) { sound.addOwnPlaces() }
+                    .help("Add sound files from your Mac to loop while you work")
+            }
+            volume("Place", value: $sound.placeVolume, disabled: sound.place == nil)
+            Divider().overlay(Theme.line)
             Text("AMBIENCE").font(Theme.rounded(10, .bold)).foregroundStyle(Theme.faint).kerning(0.6)
             FlowRow(spacing: 5) {
                 Chip(label: "None", selected: sound.ambience == nil) { sound.ambience = nil }

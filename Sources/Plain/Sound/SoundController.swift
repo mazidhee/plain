@@ -2,7 +2,8 @@ import AppKit
 import AVFoundation
 import Combine
 
-/// Two layers that play together: a SomaFM station (music) and an ambience (noise or nature).
+/// Layers that play together: a SomaFM station (music), an ambience (noise or nature, generated), and a
+/// place (a recording of a café, an office, a train), which can sit under the rain.
 final class SoundController: ObservableObject {
     private let d = UserDefaults.standard
 
@@ -14,6 +15,16 @@ final class SoundController: ObservableObject {
     @Published var ambience: NoiseKind? {
         didSet { d.set(ambience?.rawValue ?? "", forKey: "sound.ambience"); if ambience != oldValue { ambienceChanged() } }
     }
+    /// A recorded place, by id, or nil.
+    @Published var place: String? {
+        didSet { d.set(place ?? "", forKey: "sound.place"); if place != oldValue { placeChanged() } }
+    }
+    @Published var placeVolume: Double { didSet { d.set(placeVolume, forKey: "sound.placeVolume"); if isPlaying { places.setVolume(Float(placeVolume), fade: 0.15) } } }
+    /// Downloading a place, or why it couldn't.
+    @Published private(set) var placeStatus = ""
+    private let places = PlacePlayer()
+    var currentPlace: SoundPlace? { place.flatMap(SoundPlace.named) }
+
     @Published var musicVolume: Double { didSet { d.set(musicVolume, forKey: "sound.musicVolume"); if musicOn { radio.fade(to: Float(musicVolume), over: 0.15) } } }
     @Published var ambienceVolume: Double { didSet { d.set(ambienceVolume, forKey: "sound.ambienceVolume"); if isPlaying && ambience != nil { noise.setGain(ambienceVolume, over: 0.15) } } }
     /// The session's sound is on (either layer).
@@ -37,7 +48,11 @@ final class SoundController: ObservableObject {
         ambience = NoiseKind(rawValue: amb)
         musicVolume = UserDefaults.standard.object(forKey: "sound.musicVolume") as? Double ?? 0.55
         ambienceVolume = UserDefaults.standard.object(forKey: "sound.ambienceVolume") as? Double ?? 0.3
+        let pl = UserDefaults.standard.string(forKey: "sound.place") ?? ""
+        place = pl.isEmpty ? nil : pl
+        placeVolume = UserDefaults.standard.object(forKey: "sound.placeVolume") as? Double ?? 0.45
         radio.onStatus = { [weak self] s in self?.status = s }
+        places.onStatus = { [weak self] s in self?.placeStatus = s }
     }
 
     /// For test reports: is audio really flowing?
@@ -47,11 +62,11 @@ final class SoundController: ObservableObject {
 
     var currentStation: Station? { station.flatMap { id in Station.all.first { $0.id == id } } }
     var musicOn: Bool { isPlaying && station != nil && !musicPaused }
-    var hasAnything: Bool { station != nil || ambience != nil }
+    var hasAnything: Bool { station != nil || ambience != nil || currentPlace != nil }
 
-    /// "Sonic Universe + Rain"
+    /// "Sonic Universe + Busy café + Rain"
     var summary: String {
-        let parts = [currentStation?.name, ambience?.label].compactMap { $0 }
+        let parts = [currentStation?.name, currentPlace?.name, ambience?.label].compactMap { $0 }
         return parts.isEmpty ? "Silence" : parts.joined(separator: " + ")
     }
 
@@ -68,12 +83,14 @@ final class SoundController: ObservableObject {
             radio.play(st)
             radio.fade(to: Float(musicVolume), over: seconds)
         }
+        if let p = currentPlace { places.play(p, volume: Float(placeVolume), fade: seconds) }
     }
 
     func fadeOut(seconds: Double = 3) {
         guard isPlaying else { return }
         isPlaying = false
         noise.setGain(0, over: seconds)
+        places.stop(fade: seconds)
         radio.fade(to: 0, over: seconds) { [weak self] in
             guard let self, !self.isPlaying else { return }
             self.radio.pause()
@@ -113,9 +130,23 @@ final class SoundController: ObservableObject {
         if let st = currentStation {
             radio.play(st)
             radio.fade(to: Float(musicVolume), over: 1.2)
-        } else if ambience == nil {
+        } else if ambience == nil && currentPlace == nil {
             isPlaying = false
         }
+    }
+
+    private func placeChanged() {
+        if let p = currentPlace {
+            if isPlaying { places.play(p, volume: Float(placeVolume), fade: 1.2) }
+            else { places.ensure(p) { _ in } }     // fetch it now, so it's ready
+        } else {
+            places.stop(fade: 1)
+            if isPlaying && station == nil && ambience == nil { isPlaying = false }
+        }
+    }
+
+    func addOwnPlaces() {
+        if let first = PlacePlayer.addOwn().first { objectWillChange.send(); place = first.id }
     }
 
     private func ambienceChanged() {
@@ -125,7 +156,7 @@ final class SoundController: ObservableObject {
             noise.setGain(ambienceVolume, over: 0.8)
         } else {
             noise.setGain(0, over: 0.8)
-            if station == nil { isPlaying = false }
+            if station == nil && currentPlace == nil { isPlaying = false }
         }
     }
 
