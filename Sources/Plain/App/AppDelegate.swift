@@ -50,8 +50,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         popover.behavior = .transient
         popover.animates = true
         popover.delegate = self
-        popover.appearance = NSAppearance(named: .darkAqua)
-        let host = NSHostingController(rootView: PopoverView(model: model, openSettings: { [weak self] in self?.openSettings() }))
+        popover.appearance = NSAppearance(named: P.current.dark ? .darkAqua : .aqua)
+        ThemeStore.shared.$theme.dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in
+            self?.popover.appearance = NSAppearance(named: P.current.dark ? .darkAqua : .aqua)
+        }.store(in: &cancellables)
+        let host = NSHostingController(rootView: Themed { PopoverView(model: AppModel.shared, openSettings: { [weak self] in self?.openSettings() }) })
         host.sizingOptions = [.preferredContentSize]
         popover.contentViewController = host
 

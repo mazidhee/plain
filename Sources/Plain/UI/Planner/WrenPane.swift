@@ -76,9 +76,15 @@ struct WrenThread: View {
                         Color.clear.frame(height: 1).id("end")
                     }
                     .frame(maxWidth: wide ? 680 : .infinity, alignment: .leading)
-                    .padding(.horizontal, wide ? 32 : 20).padding(.vertical, wide ? 28 : 18)
+                    .padding(.horizontal, wide ? 32 : 18).padding(.vertical, wide ? 28 : 18)
                     .frame(maxWidth: .infinity)
                 }
+                .scrollIndicators(wide ? .automatic : .never)
+                // Messages fade under the header instead of being cut by it.
+                .mask(VStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 14)
+                    Color.black
+                })
                 .onAppear { proxy.scrollTo("end", anchor: .bottom) }
                 .onChange(of: planner.chatID) { _ in proxy.scrollTo("end", anchor: .bottom) }
                 .onChange(of: planner.messages.count) { _ in withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
@@ -106,11 +112,20 @@ struct WrenThread: View {
 
     private var composer: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                chip("Something came up") { draft.value = "Something came up: " }
-                chip("Block time") { draft.value = "Block time for work from " }
-                chip("Meals and routines") { planner.startProfileSetup() }
+            ScrollView(.horizontal) {
+                HStack(spacing: 6) {
+                    chip("Something came up") { draft.value = "Something came up: " }
+                    chip("Block time") { draft.value = "Block time for work from " }
+                    chip("Reply to an email") { draft.value = "Reply to " }
+                    chip("Routines") { planner.startProfileSetup() }
+                }
+                .padding(.horizontal, 2).padding(.vertical, 1)
             }
+            .scrollIndicators(.never)
+            .mask(HStack(spacing: 0) {
+                Color.black
+                LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 24)
+            })
             VStack(alignment: .leading, spacing: 6) {
                 ZStack(alignment: .topLeading) {
                     if draft.value.isEmpty {
@@ -120,7 +135,7 @@ struct WrenThread: View {
                 }
                 .frame(height: 44)
                 HStack(spacing: 6) {
-                    Text(listener.problem ?? "Asks before sending or moving anything").font(.system(size: 11.5)).foregroundStyle(listener.problem == nil ? P.dim : P.busy).lineLimit(1)
+                    Text(listener.problem ?? "Asks before it sends or moves").font(.system(size: 11.5)).foregroundStyle(listener.problem == nil ? P.dim : P.busy).lineLimit(1)
                     Spacer()
                     Button(action: toggleMic) {
                         Image(systemName: listener.listening ? "waveform" : "mic").font(.system(size: 12, weight: .semibold))
@@ -148,7 +163,7 @@ struct WrenThread: View {
 
     private func chip(_ t: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(t).font(.system(size: 12)).foregroundStyle(P.dust)
+            Text(t).font(.system(size: 12)).foregroundStyle(P.dust).lineLimit(1).fixedSize()
                 .padding(.horizontal, 9).padding(.vertical, 4)
                 .background(Capsule().fill(P.ink2)).overlay(Capsule().strokeBorder(P.rule2))
         }
@@ -245,6 +260,14 @@ struct MessageView: View {
     @ObservedObject var planner: Planner
     var message: WrenMessage
 
+    /// Older raw errors ("I couldn't reach Claude: DecodingError…") shown in plain words.
+    private var shown: String {
+        guard message.text.hasPrefix("I couldn't reach Claude:") else { return message.text }
+        if message.text.contains("didn't parse") { return "My answer came back in a shape I couldn't read. Say that again and I'll have another go." }
+        if message.text.contains("limit") { return "Your Claude plan hit its limit, so I couldn't answer then." }
+        return "I couldn't reach Claude just then. Try again."
+    }
+
     var body: some View {
         if message.role == .me {
             HStack {
@@ -267,7 +290,7 @@ struct MessageView: View {
                 WrenAvatar(size: 24)
                 VStack(alignment: .leading, spacing: 10) {
                     if !message.steps.isEmpty { StepList(steps: message.steps) }
-                    Text(message.text).font(.system(size: 13.5)).foregroundStyle(P.cream).textSelection(.enabled)
+                    Text(shown).font(.system(size: 13.5)).foregroundStyle(P.cream).textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                     if let classes = message.timetable { TimetableCard(planner: planner, message: message, classes: classes) }
                     if let e = message.email { EmailCard(planner: planner, message: message, draft: e) }
@@ -454,10 +477,10 @@ struct TidyCard: View {
             } else {
                 HStack(spacing: 8) {
                     PButton("Move them", .primary) { planner.applyTidy(message.id) }.fixedSize()
-                    PButton("Not now", .quiet) { planner.updateMessage(message.id) { $0.tidy = nil } }
-                    Spacer(minLength: 4)
-                    Text("Nothing deleted").font(.system(size: 11.5)).foregroundStyle(P.dim).lineLimit(1)
+                    PButton("Not now", .quiet) { planner.updateMessage(message.id) { $0.tidy = nil } }.fixedSize()
+                    Spacer(minLength: 0)
                 }
+                Text("\(plan.moves.count) moves. Nothing is deleted, and you can undo it.").font(.system(size: 11.5)).foregroundStyle(P.dim)
             }
         }
     }

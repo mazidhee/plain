@@ -2,19 +2,21 @@ import SwiftUI
 
 /// Warm, cozy colours. Plain always uses its own dark-roast look so the pixel art glows.
 enum Theme {
-    static let bg = Color(hex: 0x1C1613)
-    static let card = Color(hex: 0x29201B)
-    static let cardHi = Color(hex: 0x352a23)
-    static let line = Color(hex: 0x3f322a)
-    static let text = Color(hex: 0xF4E8D4)
-    static let textInk = RGBA(0xF4E8D4)
+    /// Ember keeps the timer's own warm values; any other theme takes the planner's colours.
+    private static var ember: Bool { P.current == PTheme.ember.palette }
+    static var bg: Color { ember ? Color(hex: 0x1C1613) : P.ink1 }
+    static var card: Color { ember ? Color(hex: 0x29201B) : P.ink2 }
+    static var cardHi: Color { ember ? Color(hex: 0x352a23) : P.ink3 }
+    static var line: Color { ember ? Color(hex: 0x3f322a) : P.rule2 }
+    static var text: Color { ember ? Color(hex: 0xF4E8D4) : P.cream }
+    static var textInk: RGBA { ember ? RGBA(0xF4E8D4) : RGBA(P.current.cream) }
     /// The clock while paused: dimmed, so the state reads from across the room.
-    static let pausedInk = RGBA(0x6E5F52)
-    static let muted = Color(hex: 0xB49F88)
-    static let faint = Color(hex: 0x7d6b5c)
-    static let accent = Color(hex: 0xF2B35A)
-    static let accentDeep = Color(hex: 0xD9774A)
-    static let good = Color(hex: 0x9BC485)
+    static var pausedInk: RGBA { ember ? RGBA(0x6E5F52) : RGBA(P.current.dim) }
+    static var muted: Color { ember ? Color(hex: 0xB49F88) : P.dust }
+    static var faint: Color { ember ? Color(hex: 0x7d6b5c) : P.dim }
+    static var accent: Color { ember ? Color(hex: 0xF2B35A) : P.lamp }
+    static var accentDeep: Color { ember ? Color(hex: 0xD9774A) : P.busy }
+    static var good: Color { ember ? Color(hex: 0x9BC485) : P.free }
     static let study = Color(hex: 0x7DB7DA)
 
     static func color(_ c: Category) -> Color {

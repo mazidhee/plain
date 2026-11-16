@@ -1468,9 +1468,10 @@ final class Planner: ObservableObject {
             let a = try await ClaudeCLI.askJSON(prompt, system: identity.system(Self.chatSystem), as: ChatAnswer.self, model: settings.model)
             await MainActor.run { self.apply(a, viewed: viewed, now: now) }
         } catch {
+            ClaudeCLI.log("chat reply failed: \(error)")
             await MainActor.run {
                 self.working = nil
-                self.say("I couldn't reach Claude: \(error)")
+                self.say(Self.plainError(error))
                 if let m = self.messages.last { self.onRemoteReply?(m) }
                 self.onRemoteReply = nil
             }
@@ -1528,6 +1529,17 @@ final class Planner: ObservableObject {
         }
         onRemoteReply = nil
         if let folder = a.tidy { proposeTidy(folder) }
+    }
+
+    /// An error as a person would say it; the details go to claude.log.
+    static func plainError(_ error: Error) -> String {
+        switch error as? ClaudeCLI.Failure {
+        case .badAnswer?: return "My answer came back in a shape I couldn't read. Say that again and I'll have another go."
+        case .limit?: return "Your Claude plan has hit its limit for now, so I can't answer until it resets."
+        case .notSignedIn?, .notInstalled?: return (error as? ClaudeCLI.Failure)?.description ?? "Claude Code isn't ready."
+        case .failed(let s)?: return "Claude stopped before answering\(s.isEmpty ? "" : " (\(s.prefix(120)))"). Try again in a moment."
+        case nil: return "Something went wrong reaching Claude. Try again in a moment."
+        }
     }
 
     // MARK: Short answers for texts

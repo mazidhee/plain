@@ -137,7 +137,7 @@ struct DashboardView: View {
         }
         .background(Theme.bg)
         .ignoresSafeArea(.container, edges: .top)
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(P.scheme)
         .onAppear { if data.loadedAt == nil && !model.isPreview { data.load() } }
     }
 

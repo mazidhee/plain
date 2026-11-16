@@ -61,6 +61,7 @@ enum PlannerSnapshot {
               m.email = EmailDraft(to: ["veronica@example.com"], toNames: ["Veronica Obi <veronica@example.com>"], subject: "Risk AVP deck",
                                    body: "Hi Veronica,\n\nFollowing up on the risk AVP deck. Would Thursday work to go through it together? Happy to send it over beforehand.\n\nThanks,\nDivine")
               return m }(),
+            WrenMessage(role: .wren, text: "I couldn't reach Claude: Claude's answer didn't parse: DecodingError.typeMismatch"),
             WrenMessage(role: .me, text: "tidy my downloads"),
             { var m = WrenMessage(role: .wren, text: "Your Downloads has 61 loose files. I'd sort them into five folders and leave this week's files where they are.")
               m.tidy = TidyPlan(folder: "/Users/you/Downloads", summary: "", moves:

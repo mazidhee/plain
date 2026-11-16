@@ -68,6 +68,15 @@ final class ThemeStore: ObservableObject {
     func refresh() { if theme == .auto { P.current = theme.palette; objectWillChange.send() } }
 }
 
+/// Redraws its content in the chosen theme whenever it changes (for windows outside the planner).
+struct Themed<Content: View>: View {
+    @ObservedObject var store = ThemeStore.shared
+    @ViewBuilder var content: () -> Content
+    var body: some View {
+        content().id(store.theme.rawValue + (P.current.dark ? "d" : "l")).preferredColorScheme(P.scheme)
+    }
+}
+
 /// The planner window's tokens, from the chosen theme.
 enum P {
     static var current = PTheme.ember.palette
