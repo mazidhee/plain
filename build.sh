@@ -70,10 +70,16 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-echo "==> Signing (ad hoc, designated requirement pinned to the bundle id)"
-# The default ad-hoc requirement is the build's cdhash, so macOS would forget
-# notification and login-item approvals after every rebuild.
-codesign --force --deep --sign - -r="designated => identifier \"${BUNDLE_ID}\"" "$APP_BUNDLE"
+# Signed with the same local certificate every time, so macOS sees each build as the same app:
+# Keychain items and privacy permissions carry over. An ad-hoc signature changes with every build,
+# which made the Keychain ask for the Mac password after each one.
+if [ -z "${PLAIN_ADHOC:-}" ] && "$(dirname "$0")/scripts/signing-identity.sh" >/dev/null; then
+    echo "==> Signing with Plain Local Signing"
+    codesign --force --deep --keychain "$HOME/Library/Keychains/plain-signing.keychain-db" --sign "Plain Local Signing" "$APP_BUNDLE"
+else
+    echo "==> Signing (ad hoc, designated requirement pinned to the bundle id)"
+    codesign --force --deep --sign - -r="designated => identifier \"${BUNDLE_ID}\"" "$APP_BUNDLE"
+fi
 
 echo
 echo "Built: $APP_BUNDLE"

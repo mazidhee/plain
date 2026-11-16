@@ -6,10 +6,28 @@ import Foundation
 extension Planner {
     // MARK: Work email
 
-    /// The work account in Apple Mail: the one picked in Settings, else the first Exchange account.
-    var mailAccount: AppleMail.Account? {
+    /// The Mail accounts the agent reads: the ones ticked in Settings, else work (Exchange) and Gmail.
+    var mailAccounts: [AppleMail.Account] {
         let all = AppleMail.accounts()
-        return all.first { $0.id == settings.mailAccount } ?? all.first
+        let picked = Set(settings.mailAccounts.split(separator: ",").map(String.init))
+        if !picked.isEmpty { return all.filter { picked.contains($0.id) } }
+        return all.filter { $0.kind == "Exchange" || $0.name == "Google" || $0.kind == "Gmail" }
+    }
+
+    func setMailAccount(_ id: String, on: Bool) {
+        var ids = mailAccounts.map(\.id)
+        ids.removeAll { $0 == id }
+        if on { ids.append(id) }
+        settings.mailAccounts = ids.joined(separator: ",")
+        objectWillChange.send()
+    }
+
+    /// The account to send from by default: work, else the first one read.
+    var mailAccount: AppleMail.Account? { let a = mailAccounts; return a.first { $0.kind == "Exchange" } ?? a.first }
+
+    func mailAccount(_ id: String?) -> AppleMail.Account? {
+        guard let id else { return mailAccount }
+        return AppleMail.accounts().first { $0.id == id } ?? mailAccount
     }
 
     var openMail: [MailItem] { mail.filter { $0.state == .open && $0.kind != .skip } }
@@ -21,43 +39,46 @@ extension Planner {
         if now.timeIntervalSince(lastMailCheck ?? .distantPast) >= 10 * 60 { Task { await checkMail() } }
     }
 
-    /// Reads new work email from Mail and sorts it with Claude: reply (with a draft), to-do, FYI or skip.
+    /// Reads new email from each account in Mail and sorts it with Claude: reply (with a draft), to-do,
+    /// FYI or skip.
     func checkMail() async {
-        let account: AppleMail.Account? = await MainActor.run {
+        let accounts: [AppleMail.Account] = await MainActor.run {
             mailChecking = true
-            return mailAccount
+            return mailAccounts
         }
         defer { Task { @MainActor in self.mailChecking = false; self.lastMailCheck = Date() } }
-        guard let account else {
-            await MainActor.run { mailProblem = "No mail account in Apple Mail. Add your work account in Mail → Settings → Accounts." }
+        guard !accounts.isEmpty else {
+            await MainActor.run { mailProblem = "No mail accounts in Apple Mail. Add yours in Mail → Settings → Accounts." }
             return
         }
-        guard let inbox = AppleMail.inbox(account: account.id, since: Date().addingTimeInterval(-3 * 86_400)) else {
-            await MainActor.run { mailProblem = "Plain can't read Mail yet. Give Plain Full Disk Access in System Settings → Privacy & Security." }
-            return
-        }
-        let (known, replied): (Set<String>, Set<String>) = await MainActor.run {
-            mailProblem = nil
-            // Answered in Mail since: done.
-            let answered = Set(inbox.filter(\.replied).map { $0.messageID.isEmpty ? "\($0.rowID)" : $0.messageID })
-            for i in mail.indices where mail[i].state == .open && answered.contains(mail[i].id) {
-                mail[i].state = .done
-                mail[i].handled = Date()
+        var problems: [String] = []
+        for account in accounts {
+            guard let inbox = AppleMail.inbox(account: account.id, since: Date().addingTimeInterval(-3 * 86_400)) else {
+                await MainActor.run { mailProblem = "Plain can't read Mail yet. Give Plain Full Disk Access in System Settings → Privacy & Security." }
+                return
             }
-            if let last = AppleMail.lastReceived(account: account.id), Date().timeIntervalSince(last) > 4 * 86_400 {
-                mailProblem = "Mail hasn't received anything for \(account.name) since \(Day.dayLabel(last)). If your work stopped Mail syncing Exchange, tell me and we'll sign in to Outlook directly."
+            let (known, replied): (Set<String>, Set<String>) = await MainActor.run {
+                // Answered in Mail since: done.
+                let answered = Set(inbox.filter(\.replied).map { $0.messageID.isEmpty ? "\($0.rowID)" : $0.messageID })
+                for i in mail.indices where mail[i].state == .open && answered.contains(mail[i].id) {
+                    mail[i].state = .done
+                    mail[i].handled = Date()
+                }
+                return (Set(mail.map(\.id)), answered)
             }
-            return (Set(mail.map(\.id)), answered)
+            if account.kind == "Exchange", let last = AppleMail.lastReceived(account: account.id), Date().timeIntervalSince(last) > 4 * 86_400 {
+                problems.append("Mail hasn't received anything for \(account.address) since \(Day.dayLabel(last)). If your work stopped Mail syncing Exchange, tell me and we'll sign in to Outlook directly.")
+            }
+            let fresh = inbox.filter { m in
+                let id = m.messageID.isEmpty ? "\(m.rowID)" : m.messageID
+                guard !known.contains(id), !replied.contains(id), !m.replied else { return false }
+                return m.flagged || m.category == 0 || m.category == 1 || (m.category == -1 && !m.automated)
+            }
+            guard !fresh.isEmpty else { continue }
+            let items = await triage(Array(fresh.prefix(15)), account: account)
+            await MainActor.run { self.took(items) }
         }
-        let fresh = inbox.filter { m in
-            let id = m.messageID.isEmpty ? "\(m.rowID)" : m.messageID
-            guard !known.contains(id), !replied.contains(id), !m.replied else { return false }
-            return m.flagged || m.category == 0 || (m.category == -1 && !m.automated)
-        }
-        guard !fresh.isEmpty else { return }
-        let batch = Array(fresh.prefix(15))
-        let items = await triage(batch, account: account)
-        await MainActor.run { self.took(items) }
+        await MainActor.run { if mailProblem?.hasPrefix("I couldn't sort") != true { mailProblem = problems.first } }
     }
 
     struct Triage: Decodable {
@@ -92,7 +113,7 @@ extension Planner {
         var bodies: [Int64: String] = [:]
         for m in batch { bodies[m.rowID] = AppleMail.body(account: account.id, rowID: m.rowID).map { String($0.prefix(1800)) } ?? "" }
         let (who, mem): (String, [String]) = await MainActor.run { (identity.userName, memory.lines) }
-        var prompt = "Now: \(Day.key(Date())) \(Day.hhmm(Date())). Their address: \(account.email)."
+        var prompt = "Now: \(Day.key(Date())) \(Day.hhmm(Date())). This is their \(account.label.lowercased()) inbox, \(account.address)."
         if !who.isEmpty { prompt += " Their name: \(who)." }
         if !mem.isEmpty { prompt += "\nWhat you know about them:\n" + mem.map { "- \($0)" }.joined(separator: "\n") }
         prompt += "\n\nEmails:\n" + batch.map { m in
@@ -110,7 +131,7 @@ extension Planner {
             let kind = MailItem.Kind(rawValue: a?.kind ?? "") ?? (a == nil ? .fyi : .skip)
             return MailItem(id: m.messageID.isEmpty ? "\(m.rowID)" : m.messageID, rowID: m.rowID, messageID: m.messageID, from: m.from, address: m.address,
                             subject: m.subject, received: m.received, snippet: String((bodies[m.rowID] ?? "").prefix(280)), kind: kind,
-                            urgent: a?.urgent ?? false, why: a?.why ?? "", todo: a?.todo, minutes: a?.minutes, draft: a?.draft)
+                            urgent: a?.urgent ?? false, why: a?.why ?? "", todo: a?.todo, minutes: a?.minutes, draft: a?.draft, account: account.id)
         }
     }
 
@@ -160,9 +181,9 @@ extension Planner {
 
     /// Sends the reply through Mail, in the thread.
     func sendReply(_ id: String, text: String, reply: ((String) -> Void)? = nil) {
-        guard let item = mail.first(where: { $0.id == id }), let account = mailAccount else { return }
+        guard let item = mail.first(where: { $0.id == id }) else { return }
         setMail(id) { $0.draft = text }
-        AppleMail.reply(account: account.id, messageID: item.messageID, text: text, send: true) { [weak self] err in
+        AppleMail.reply(account: item.account ?? "", messageID: item.messageID, text: text, send: true) { [weak self] err in
             guard let self else { return }
             if let err {
                 self.setMail(id) { $0.why = "Didn't send: \(err)" }
@@ -176,21 +197,24 @@ extension Planner {
 
     /// Opens the reply in Mail with the draft in it, for the user to finish and send.
     func openReply(_ id: String, text: String) {
-        guard let item = mail.first(where: { $0.id == id }), let account = mailAccount else { return }
+        guard let item = mail.first(where: { $0.id == id }) else { return }
         setMail(id) { $0.draft = text }
-        AppleMail.reply(account: account.id, messageID: item.messageID, text: text, send: false) { [weak self] err in
+        AppleMail.reply(account: item.account ?? "", messageID: item.messageID, text: text, send: false) { [weak self] err in
             if err != nil { AppleMail.open(messageID: item.messageID) }
             else { self?.setMail(id) { $0.state = .done; $0.handled = Date() } }
         }
     }
 
     /// "Kenny" → his address, from who the user has emailed.
-    func draftEmail(to: [String], subject: String, body: String) -> EmailDraft {
+    func draftEmail(to: [String], subject: String, body: String, from: String? = nil) -> EmailDraft {
         var d = EmailDraft(to: [], subject: subject, body: body)
-        let account = mailAccount
+        let accounts = mailAccounts
+        let account = from.flatMap { f in accounts.first { $0.label.lowercased() == f.lowercased() || $0.address.lowercased() == f.lowercased() } } ?? mailAccount
+        d.account = account?.id
         for name in to {
             if name.contains("@") { d.to.append(name); d.toNames.append(name); continue }
-            if let a = account, let p = AppleMail.people(account: a.id, matching: name).first {
+            let search = [account].compactMap { $0 } + accounts.filter { $0.id != account?.id }
+            if let p = search.lazy.compactMap({ AppleMail.people(account: $0.id, matching: name).first }).first {
                 d.to.append(p.address)
                 d.toNames.append(p.name.isEmpty ? p.address : "\(p.name) <\(p.address)>")
             } else {
@@ -203,7 +227,7 @@ extension Planner {
 
     /// Sends a drafted email from the chat.
     func sendEmail(_ messageID: UUID, _ draft: EmailDraft, reply: ((String) -> Void)? = nil) {
-        guard let account = mailAccount else { reply?("There's no mail account in Apple Mail to send from."); return }
+        guard let account = mailAccount(draft.account) else { reply?("There's no mail account in Apple Mail to send from."); return }
         let to = draft.to.filter { $0.contains("@") }
         guard !to.isEmpty else { updateMessage(messageID) { $0.email?.problem = "Add an address to send it." }; reply?("I need an address for that one."); return }
         AppleMail.compose(account: account.id, from: account.email, to: to, subject: draft.subject, text: draft.body, send: true) { [weak self] err in
@@ -216,7 +240,7 @@ extension Planner {
     }
 
     func openEmail(_ draft: EmailDraft) {
-        guard let account = mailAccount else { return }
+        guard let account = mailAccount(draft.account) else { return }
         AppleMail.compose(account: account.id, from: account.email, to: draft.to, subject: draft.subject, text: draft.body, send: false) { _ in }
     }
 
@@ -241,9 +265,12 @@ extension Planner {
         let list = openMail.filter { $0.kind != .fyi }.prefix(12)
         guard !list.isEmpty else { return "" }
         return "\n\nMail waiting:\n" + list.map { m in
-            "- id \(m.id.prefix(24)) · \(m.kind.rawValue)\(m.urgent ? ", urgent" : "") · \(m.from): \(m.subject). \(m.why)\n  \(m.snippet.replacingOccurrences(of: "\n", with: " ").prefix(220))"
+            "- id \(m.id.prefix(24)) · \(label(m)) · \(m.kind.rawValue)\(m.urgent ? ", urgent" : "") · \(m.from): \(m.subject). \(m.why)\n  \(m.snippet.replacingOccurrences(of: "\n", with: " ").prefix(220))"
         }.joined(separator: "\n")
     }
+
+    /// "Work" or "Personal", for the account an email came to.
+    func label(_ m: MailItem) -> String { mailAccount(m.account)?.label ?? "Work" }
 
     func mailForText() -> String {
         let r = mailToAnswer, t = openMail.filter { $0.kind == .todo }

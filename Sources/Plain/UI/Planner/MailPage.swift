@@ -62,7 +62,8 @@ struct MailPage: View {
     }
 
     private var subtitle: String {
-        let name = planner.mailAccount.map { $0.email.isEmpty ? $0.name : $0.email } ?? "your work account"
+        let list = planner.mailAccounts.map(\.address)
+        let name = list.isEmpty ? "your mail" : list.count == 1 ? list[0] : list.dropLast().joined(separator: ", ") + " and " + list.last!
         let when = planner.lastMailCheck.map { ", last read at \(Day.time.string(from: $0))" } ?? ""
         return "\(planner.identity.displayName) reads \(name) through Apple Mail\(when). Replies are drafted for you; nothing is sent until you press Send."
     }
@@ -150,6 +151,7 @@ struct MailReplyCard: View {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(item.from).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(P.cream).lineLimit(1)
                         if live.urgent { Tag(text: "Urgent", tone: P.busy) }
+                        if planner.mailAccounts.count > 1 { Tag(text: planner.label(item), tone: P.dust) }
                         Spacer(minLength: 8)
                         Text(mailWhen(item.received)).font(.system(size: 11.5).monospacedDigit()).foregroundStyle(P.dim)
                     }
@@ -230,7 +232,7 @@ struct MailTodoRow: View {
                     Text(item.todo ?? item.subject).font(.system(size: 13, weight: .medium)).foregroundStyle(P.cream).lineLimit(1)
                     if item.urgent { Tag(text: "Today", tone: P.lamp) }
                 }
-                Text("\(item.from) · \(item.subject)").font(.system(size: 12)).foregroundStyle(P.dust).lineLimit(1)
+                Text("\(planner.mailAccounts.count > 1 ? planner.label(item) + " · " : "")\(item.from) · \(item.subject)").font(.system(size: 12)).foregroundStyle(P.dust).lineLimit(1)
             }
             Spacer(minLength: 12)
             if let m = item.minutes { Text(Day.duration(m)).font(.system(size: 12).monospacedDigit()).foregroundStyle(P.dim) }

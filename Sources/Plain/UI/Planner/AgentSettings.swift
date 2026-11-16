@@ -74,19 +74,25 @@ struct AgentSettings: View {
 
     @ViewBuilder private var mailCard: some View {
         let accounts = AppleMail.accounts()
-        let current = planner.mailAccount
-        SCard(title: "Work mail", footer: "Read from Apple Mail on this Mac, so there's nothing to sign in to. Replies and new emails are drafted for you and sent only when you press Send or text \"send\".") {
-            SRow(icon: .init(symbol: "envelope.fill", bg: 0x2F6FD8), title: current.map { $0.email.isEmpty ? $0.name : $0.email } ?? "No account in Mail",
-                 detail: planner.mailProblem ?? mailDetail(current)) {
-                if accounts.count > 1 {
-                    Menu {
-                        ForEach(accounts) { a in Button("\(a.email.isEmpty ? a.name : a.email) · \(a.kind)") { settings.mailAccount = a.id } }
-                    } label: { Text("Change").font(.system(size: 12.5)).foregroundStyle(P.cream) }
-                    .menuStyle(.borderlessButton).fixedSize()
+        let reading = Set(planner.mailAccounts.map(\.id))
+        SCard(title: "Mail", footer: "Read from Apple Mail on this Mac, so there's nothing to sign in to. Replies and new emails are drafted for you and sent only when you press Send or text \"send\".") {
+            if let p = planner.mailProblem {
+                SRow(title: "Needs attention", detail: p) {
+                    if p.contains("Full Disk Access") { PButton("Open Privacy settings") { planner.imessage.openPrivacySettings() } }
                 }
-                if planner.mailProblem?.contains("Full Disk Access") == true { PButton("Open Privacy settings") { planner.imessage.openPrivacySettings() } }
+                SDivider()
             }
-            SDivider()
+            if accounts.isEmpty {
+                SRow(title: "No accounts in Apple Mail", detail: "Add your work and personal mail in Mail → Settings → Accounts.") { EmptyView() }
+                SDivider()
+            }
+            ForEach(accounts) { a in
+                SRow(icon: .init(symbol: a.label == "Work" ? "briefcase.fill" : "envelope.fill", bg: a.label == "Work" ? 0x2F6FD8 : 0xC5453A),
+                     title: a.address, detail: "\(a.label) · \(a.kind == "IMAP" ? a.name : a.kind)" + (reading.contains(a.id) ? count(a) : "")) {
+                    PSwitch(on: Binding(get: { reading.contains(a.id) }, set: { planner.setMailAccount(a.id, on: $0) }))
+                }
+                SDivider()
+            }
             SRow(title: "Sort new mail", detail: "Every 10 minutes through your day: needs a reply, to-do, or worth knowing. To-dos go into Things.") { PSwitch(on: $settings.mailTriage) }
             SDivider()
             SRow(title: "Tell me when something's urgent", detail: "A notification, or a text with the reply drafted when you're away from the Mac.") { PSwitch(on: $settings.mailAlerts, enabled: settings.mailTriage) }
@@ -95,11 +101,9 @@ struct AgentSettings: View {
         }
     }
 
-    private func mailDetail(_ a: AppleMail.Account?) -> String {
-        guard let a else { return "Add your work account in Mail → Settings → Accounts." }
-        let waiting = planner.mailToAnswer.count
-        let read = planner.lastMailCheck.map { "Read at \(Day.time.string(from: $0))." } ?? "Not read yet."
-        return "\(a.kind) in Apple Mail. \(read)" + (waiting > 0 ? " \(waiting) waiting on you." : "")
+    private func count(_ a: AppleMail.Account) -> String {
+        let waiting = planner.mailToAnswer.filter { ($0.account ?? planner.mailAccount?.id) == a.id }.count
+        return waiting > 0 ? " · \(waiting) waiting on you" : ""
     }
 
     private var permissions: some View {

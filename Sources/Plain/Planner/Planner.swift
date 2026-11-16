@@ -29,8 +29,8 @@ final class PlannerSettings: ObservableObject {
     /// "auto" plans tomorrow and puts it on the calendar, "draft" plans it for a look first, "off".
     @Published var autoPlan: String { didSet { d.set(autoPlan, forKey: "plannerAutoPlan") } }
     @Published var autoPlanTime: String { didSet { d.set(autoPlanTime, forKey: "plannerAutoPlanTime") } }
-    /// Apple Mail's id for the work account; empty picks the Exchange one.
-    @Published var mailAccount: String { didSet { d.set(mailAccount, forKey: "mailAccount") } }
+    /// Apple Mail's ids for the accounts the agent reads, comma-separated; empty is work and Gmail.
+    @Published var mailAccounts: String { didSet { d.set(mailAccounts, forKey: "mailAccounts") } }
     /// Read new work email through the day and sort it: reply, to-do, FYI.
     @Published var mailTriage: Bool { didSet { d.set(mailTriage, forKey: "mailTriage") } }
     /// Tell the user when something urgent comes in, on the phone when they're away.
@@ -63,7 +63,7 @@ final class PlannerSettings: ObservableObject {
         autoStartTimers = d.bool(forKey: "plannerAutoStart")
         autoPlan = d.string(forKey: "plannerAutoPlan") ?? "auto"
         autoPlanTime = d.string(forKey: "plannerAutoPlanTime") ?? "21:00"
-        mailAccount = d.string(forKey: "mailAccount") ?? ""
+        mailAccounts = d.string(forKey: "mailAccounts") ?? ""
         mailTriage = d.bool(forKey: "mailTriage")
         mailAlerts = d.bool(forKey: "mailAlerts")
         morningBrief = d.bool(forKey: "morningBrief")
@@ -1382,7 +1382,7 @@ final class Planner: ObservableObject {
         var email: Email?
         var mailReply: MailReply?
         var tidy: String?
-        struct Email: Decodable { var to: [String]; var subject: String; var body: String }
+        struct Email: Decodable { var to: [String]; var subject: String; var body: String; var from: String? }
         struct MailReply: Decodable { var id: String; var text: String }
     }
 
@@ -1405,9 +1405,10 @@ final class Planner: ObservableObject {
       maxGapHours, eatingGoal, training: {kind, minutes, days: [weekday numbers], when}}.
     - While setting up their profile ("Still to learn" is given), end your reply with one short, friendly \
       question about the next missing thing, so it feels like a conversation, not a form.
-    - Their work email waiting on them is listed under "Mail waiting", with ids. To reply to one, return \
+    - Their email waiting on them (work and personal) is listed under "Mail waiting", with ids. To reply to one, return \
       "mailReply": {"id", "text"}: the whole reply, in their voice, signed with their first name if you know it.
-    - To email or follow up with someone, return "email": {"to": [names or addresses], "subject", "body"}.
+    - To email or follow up with someone, return "email": {"to": [names or addresses], "subject", "body", \
+      "from": "work" or "personal"}. Work matters go from work; friends, family and their own life from personal.
     - Nothing is sent until they press Send or text "send", so say it's drafted, never that it's sent.
     - To tidy or clean up a folder on their Mac (Downloads, Desktop, Documents), return "tidy": the folder. \
       You'll look through it next; nothing moves until they approve. Other actions on their Mac you can't do \
@@ -1484,7 +1485,7 @@ final class Planner: ObservableObject {
         var m = WrenMessage(role: .wren, text: a.reply, steps: steps, timetable: classes, via: onRemoteReply != nil ? remoteVia : nil)
         var extra = ""
         if let e = a.email {
-            let d = draftEmail(to: e.to, subject: e.subject, body: e.body)
+            let d = draftEmail(to: e.to, subject: e.subject, body: e.body, from: e.from)
             m.email = d
             offered = .compose(m.id)
             extra = "\n\nTo: \(d.toNames.joined(separator: ", "))\nSubject: \(d.subject)\n\n\(d.body)\n\nReply send to send it."

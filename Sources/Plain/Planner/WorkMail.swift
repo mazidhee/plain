@@ -6,7 +6,12 @@ import SQLite3
 /// syncs), so there's nothing to sign in to. Plain reads Mail's own index and message files (Full Disk
 /// Access), and drafts and sends through Mail itself, only when the user says send.
 enum AppleMail {
-    struct Account: Equatable, Identifiable { var id: String; var name: String; var email: String; var kind: String }
+    struct Account: Equatable, Identifiable {
+        var id: String; var name: String; var email: String; var kind: String
+        /// "Work" for Exchange, "Personal" for Gmail and iCloud, else the account's name.
+        var label: String { kind == "Exchange" ? "Work" : (name == "Google" || name == "iCloud" || kind == "Gmail") ? "Personal" : name }
+        var address: String { email.isEmpty ? name : email }
+    }
 
     struct Message: Equatable {
         var rowID: Int64
@@ -52,6 +57,12 @@ enum AppleMail {
         return out.sorted { ($0.kind == "Exchange" ? 0 : 1, $0.name) < ($1.kind == "Exchange" ? 0 : 1, $1.name) }
     }
 
+    /// Messages in a mailbox, or carrying it as a label (Gmail keeps everything in All Mail and labels
+    /// the inbox).
+    private static func inMailbox(_ alias: String, _ param: String) -> String {
+        "(\(alias).mailbox IN (SELECT ROWID FROM mailboxes WHERE url LIKE \(param)) OR \(alias).ROWID IN (SELECT l.message_id FROM labels l JOIN mailboxes lb ON l.mailbox_id = lb.ROWID WHERE lb.url LIKE \(param)))"
+    }
+
     /// Inbox messages for one account since a date, newest first.
     static func inbox(account: String, since: Date, limit: Int = 60) -> [Message]? {
         guard let index else { return nil }
@@ -59,16 +70,15 @@ enum AppleMail {
         SELECT m.ROWID, IFNULL(g.message_id_header,''), IFNULL(a.comment,''), IFNULL(a.address,''),
                IFNULL(m.subject_prefix,'') || IFNULL(s.subject,''), m.date_received, m.read, m.flagged,
                IFNULL(g.model_category,-1), IFNULL(m.automated_conversation,0),
-               EXISTS(SELECT 1 FROM messages r JOIN mailboxes rb ON r.mailbox = rb.ROWID
-                      WHERE r.conversation_id = m.conversation_id AND r.conversation_id != 0
-                      AND rb.url LIKE ? AND r.date_received > m.date_received)
-        FROM messages m JOIN mailboxes mb ON m.mailbox = mb.ROWID
+               EXISTS(SELECT 1 FROM messages r WHERE r.conversation_id = m.conversation_id AND r.conversation_id != 0
+                      AND r.date_received > m.date_received AND \(inMailbox("r", "?1")))
+        FROM messages m
         LEFT JOIN addresses a ON a.ROWID = m.sender LEFT JOIN subjects s ON s.ROWID = m.subject
         LEFT JOIN message_global_data g ON g.ROWID = m.global_message_id
-        WHERE mb.url LIKE ? AND m.deleted = 0 AND m.date_received > ?
+        WHERE \(inMailbox("m", "?2")) AND m.deleted = 0 AND m.date_received > ?3
         ORDER BY m.date_received DESC LIMIT \(limit)
         """
-        let found = Self.rows(index, sql, ["%\(account)/Sent%", "%\(account)/Inbox", String(Int(since.timeIntervalSince1970))])
+        let found = Self.rows(index, sql, ["%\(account)/%Sent%", "%\(account)/Inbox", String(Int(since.timeIntervalSince1970))])
         guard let found else { return nil }
         return found.compactMap { r in
             guard r.count == 11, let id = Int64(r[0]) else { return nil }
@@ -113,17 +123,32 @@ enum AppleMail {
     /// The readable text of a message, from Mail's .emlx file.
     static func body(account: String, rowID: Int64) -> String? {
         guard let root else { return nil }
-        let inbox = root.appendingPathComponent(account).appendingPathComponent("Inbox.mbox")
         // Mail shards by the thousands digits, reversed: 15951 lives in Data/5/1/Messages.
         let thousands = rowID / 1000
         let shard = thousands == 0 ? "" : String(String(thousands).reversed()).map(String.init).joined(separator: "/") + "/"
-        for store in (try? FileManager.default.contentsOfDirectory(atPath: inbox.path)) ?? [] {
-            for name in ["\(rowID).emlx", "\(rowID).partial.emlx"] {
-                let url = inbox.appendingPathComponent("\(store)/Data/\(shard)Messages/\(name)")
-                if let d = try? Data(contentsOf: url) { return MIME.text(emlx: d) }
+        let fm = FileManager.default
+        for box in mailboxFolders(root.appendingPathComponent(account)) {
+            for store in (try? fm.contentsOfDirectory(atPath: box.path)) ?? [] where !store.hasSuffix(".mbox") {
+                for name in ["\(rowID).emlx", "\(rowID).partial.emlx"] {
+                    let url = box.appendingPathComponent("\(store)/Data/\(shard)Messages/\(name)")
+                    if let d = try? Data(contentsOf: url) { return MIME.text(emlx: d) }
+                }
             }
         }
         return nil
+    }
+
+    /// Every .mbox folder in an account, inboxes and All Mail first, two levels deep ([Gmail]/All Mail).
+    static func mailboxFolders(_ account: URL) -> [URL] {
+        let fm = FileManager.default
+        var out: [URL] = []
+        for a in (try? fm.contentsOfDirectory(atPath: account.path)) ?? [] where a.hasSuffix(".mbox") {
+            let u = account.appendingPathComponent(a)
+            out.append(u)
+            for b in (try? fm.contentsOfDirectory(atPath: u.path)) ?? [] where b.hasSuffix(".mbox") { out.append(u.appendingPathComponent(b)) }
+        }
+        func rank(_ u: URL) -> Int { let n = u.lastPathComponent.lowercased(); return n.hasPrefix("inbox") ? 0 : n.hasPrefix("all mail") ? 1 : 2 }
+        return out.sorted { rank($0) < rank($1) }
     }
 
     // MARK: Writing, through Mail
@@ -132,8 +157,8 @@ enum AppleMail {
     static func reply(account: String, messageID: String, text: String, send: Bool, done: @escaping (String?) -> Void) {
         let script = """
         tell application "Mail"
-            set ms to (messages of mailbox "Inbox" of account id "\(esc(account))" whose message id is "\(esc(messageID))")
-            if (count of ms) is 0 then error "That email isn't in the Inbox any more."
+            set ms to (messages of inbox whose message id is "\(esc(messageID))")
+            if (count of ms) is 0 then error "That email isn't in your inbox any more."
             set r to reply (item 1 of ms) opening window \(send ? "false" : "true") reply to all false
             set content of r to "\(esc(text))" & return & return & (content of r)
             \(send ? "send r" : "activate")
@@ -322,6 +347,8 @@ struct MailItem: Codable, Identifiable, Equatable {
     var todo: String?
     var minutes: Int?
     var draft: String?
+    /// Apple Mail's id for the account it came to.
+    var account: String?
     var state: State = .open
     var thingsID: String?
     var handled: Date?
@@ -335,4 +362,6 @@ struct EmailDraft: Codable, Equatable {
     var body: String
     var sentAt: Date?
     var problem: String?
+    /// The Mail account it goes from; nil is the work account.
+    var account: String?
 }
