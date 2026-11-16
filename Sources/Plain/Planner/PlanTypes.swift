@@ -79,7 +79,16 @@ struct BlockItem: Codable, Equatable, Hashable, Identifiable {
     var thingsID: String
     var title: String
     var minutes: Int
+    /// Ticked off from the menu bar or the reminder.
+    var done: Bool?
     var id: String { thingsID }
+}
+
+extension PlanBlock {
+    /// The first thing in the block not yet ticked off.
+    var nextItem: BlockItem? { items?.first { $0.done != true } }
+    /// Work you'd run a timer for, as opposed to a meeting, class or meal.
+    var isFocusable: Bool { source == .wren && [.work, .focus, .study, .todo].contains(kind) }
 }
 
 /// A to-do as the planner sees it: from Things 4, with what matters for placing it.

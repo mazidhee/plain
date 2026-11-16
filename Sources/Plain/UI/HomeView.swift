@@ -164,6 +164,7 @@ struct HomePane: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.l) {
             header
+            AgendaCard(model: model)
             if let prompt = model.prompt { PromptCard(model: model, prompt: prompt) }
             if let mood = model.tideMood { tideBanner(mood) }
             VStack(alignment: .leading, spacing: Space.s) {

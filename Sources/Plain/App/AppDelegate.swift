@@ -96,7 +96,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             if checkIn { self?.planner.beginCheckIn() }
         }
         planner.onNudge = { [weak self] block in self?.nudgePanel.show(block) }
+        planner.objectWillChange.receive(on: RunLoop.main)
+            .sink { [weak self] in DispatchQueue.main.async { self?.updateIcon() } }.store(in: &cancellables)
         planner.start()
+        // The menu bar's "in 12m" counts down even when nothing else changes.
+        Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in self?.updateIcon() }
         let launchEvent = NSAppleEventManager.shared().currentAppleEvent
         let atLogin = launchEvent?.eventID == kAEOpenApplication
             && launchEvent?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
@@ -106,6 +110,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         if Bundle.main.bundleIdentifier != nil {
             UNUserNotificationCenter.current().delegate = self
             UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+            let start = UNNotificationAction(identifier: "start", title: "Start timer", options: [])
+            let later = UNNotificationAction(identifier: "later", title: "Not now", options: [])
+            UNUserNotificationCenter.current().setNotificationCategories([
+                UNNotificationCategory(identifier: "plain.block", actions: [start, later], intentIdentifiers: []),
+                UNNotificationCategory(identifier: "plain.planner", actions: [], intentIdentifiers: []),
+            ])
         }
         model.onExternalStart = { [weak self] in
             guard let self else { return }
@@ -168,6 +178,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
                 : " \(Int((model.remaining / model.machine.secondsPerMinute).rounded(.up)))m"
         }
         if model.prompt != nil && !model.settings.islandEnabled { title = " ✦" }
+        // Between sessions: what's on now, or next, from today's plan.
+        if !model.isRunning, title.isEmpty, let line = planner.menuBarLine() { title = " " + line }
         let key = "\(activity.rawValue)-\(tick)-\(color)-\(title)"
         guard key != lastIconKey else { return }
         lastIconKey = key
@@ -299,8 +311,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     // Notification clicks open what they point at (plain://plan?checkin=1).
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void) {
-        if let s = response.notification.request.content.userInfo["url"] as? String, let url = URL(string: s) {
-            DispatchQueue.main.async { self.open(url) }
+        let info = response.notification.request.content.userInfo
+        switch response.actionIdentifier {
+        case "start":
+            if let id = info["block"] as? String, !id.isEmpty { DispatchQueue.main.async { self.planner.startBlock(id: id) } }
+        case "later", UNNotificationDismissActionIdentifier:
+            break
+        default:
+            if let s = info["url"] as? String, let url = URL(string: s) { DispatchQueue.main.async { self.open(url) } }
         }
         done()
     }
@@ -314,8 +332,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             planner.send(say)
             openDashboard()
         } else if url.host == "plan" {
-            let checkIn = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.contains { $0.name == "checkin" } == true
+            let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            let checkIn = items.contains { $0.name == "checkin" }
+            if items.contains(where: { $0.name == "day" && $0.value == "tomorrow" }) { planner.show(Day.tomorrow()) }
             planner.onOpen?(checkIn)
+            if items.contains(where: { $0.name == "draft" }) { planner.reviewAutoDraft() }
         } else {
             model.handle(url: url)
         }

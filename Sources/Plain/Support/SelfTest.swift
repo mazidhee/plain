@@ -395,7 +395,7 @@ enum SelfTest {
     }
 
     static func planner() {
-        let day = Day.date("2026-11-16")!
+        let day = Day.date("2031-11-17")!
         func at(_ s: String) -> Date { Day.at(day, s)! }
 
         // JSON in Claude's answer, with prose or fences around it.
@@ -411,6 +411,22 @@ enum SelfTest {
         var long = Data("NSString\u{01}".utf8); let words = String(repeating: "a", count: 300)
         long.append(contentsOf: [0x2B, 0x81, 0x2C, 0x01]); long.append(Data(words.utf8))
         check(IMessageBridge.text(fromAttributedBody: long) == words, "long iMessage text read")
+
+        // Chats.
+        let longQ = [WrenMessage(role: .me, text: "Can you move my study block to the morning on Monday please")]
+        check(WrenChat.fallbackTitle(longQ) == "Can you move my study block to…", "chat titled from its first words", WrenChat.fallbackTitle(longQ))
+        check(WrenChat.fallbackTitle([]) == "New chat", "empty chat title")
+        let nowC = Date()
+        check(WrenChat.group(WrenChat(updatedAt: nowC), now: nowC) == "Today", "chat grouped today")
+        check(WrenChat.group(WrenChat(updatedAt: nowC.addingTimeInterval(-86400)), now: nowC) == "Yesterday", "chat grouped yesterday")
+        check(WrenChat.group(WrenChat(updatedAt: nowC.addingTimeInterval(-4 * 86400)), now: nowC) == "Previous 7 days", "chat grouped this week")
+        check(WrenChat.group(WrenChat(updatedAt: nowC.addingTimeInterval(-90 * 86400), pinned: true), now: nowC) == "Pinned", "pinned chat first")
+
+        // Blocks: the next unticked to-do, and which blocks get a timer.
+        var blk = PlanBlock(kind: .work, title: "Work", start: Date(), end: Date().addingTimeInterval(3600), busy: true)
+        blk.items = [BlockItem(thingsID: "a", title: "A", minutes: 20, done: true), BlockItem(thingsID: "b", title: "B", minutes: 20)]
+        check(blk.nextItem?.thingsID == "b", "next item skips ticked ones")
+        check(blk.isFocusable && !PlanBlock(kind: .meal, title: "Lunch", start: Date(), end: Date(), busy: false).isFocusable, "work gets a timer, meals don't")
 
         // Times.
         check(Day.at(day, "09:30").map(Day.hhmm) == "09:30", "hh:mm round trip")
@@ -433,7 +449,7 @@ enum SelfTest {
 
         // Claude's draft is checked: clashes with fixed events and each other are dropped, skips applied.
         let planner = Planner(store: PlanStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent("plans-test-\(UUID().uuidString)")), memory: mem)
-        planner.preview(plan: DayPlan(day: "2026-11-16"), events: [], todos: [PlannerTodo(id: "mix", title: "Mixpanel", area: "Work")], messages: [], day: day)
+        planner.preview(plan: DayPlan(day: "2031-11-17"), events: [], todos: [PlannerTodo(id: "mix", title: "Mixpanel", area: "Work")], messages: [], day: day)
         let events = [
             CalendarEvent(id: "ds", title: "Distributed Systems", start: at("09:00"), end: at("11:00"), busy: true, source: .outlook, tags: ["Class"]),
             CalendarEvent(id: "dm", title: "Data Mining", start: at("14:00"), end: at("16:00"), busy: true, source: .outlook, tags: ["Class"]),
@@ -496,7 +512,7 @@ enum SelfTest {
         var sleeper = WrenProfile()
         sleeper.wake = "07:00"; sleeper.bed = "23:30"; sleeper.windDownMinutes = 60
         sleeper.morning = [.init(title: "Shower", minutes: 15)]; sleeper.windDown = [.init(title: "Read", minutes: 30)]
-        let nightOf = Day.date("2026-11-16")!
+        let nightOf = Day.date("2031-11-17")!
         func stageAt(_ h: Int, _ m: Int, dayOffset: Int = 0) -> (Bedtime.Stage, Double) {
             Bedtime.stage(sleeper, now: Day.at(Calendar.current.date(byAdding: .day, value: dayOffset, to: nightOf)!, h, m), snoozedUntil: nil)
         }

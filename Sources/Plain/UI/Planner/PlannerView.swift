@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum PlannerPage: String { case day, connections, stats }
+enum PlannerPage: String { case day, chat, connections, stats }
 
 /// The planner window: what still needs a home on the left, the day in the middle, Wren on the right.
 struct PlannerView: View {
@@ -25,14 +25,18 @@ struct PlannerView: View {
                 Group {
                     switch page.value {
                     case .day: DayPage(planner: planner, model: model)
+                    case .chat: ChatPage(planner: planner)
                     case .connections: ConnectionsPage(planner: planner)
                     case .stats: DashboardView(model: model, data: dashboard).onAppear { dashboard.load() }
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                if page.value != .stats {
+                if page.value == .chat {
                     Rectangle().fill(P.rule).frame(width: 1)
-                    WrenPane(planner: planner).frame(width: 352)
+                    ChatHistory(planner: planner).frame(width: 300)
+                } else if page.value != .stats {
+                    Rectangle().fill(P.rule).frame(width: 1)
+                    WrenPane(planner: planner) { page.value = .chat }.frame(width: 352)
                 }
             }
             .background(P.ink0)
@@ -60,6 +64,7 @@ struct Sidebar: View {
             Color.clear.frame(height: 52)
             VStack(spacing: 1) {
                 NavRow(icon: "calendar", title: "Day", on: page.value == .day) { page.value = .day }
+                NavRow(icon: "bubble.left.and.text.bubble.right", title: "Chat", on: page.value == .chat) { page.value = .chat }
                 NavRow(icon: "moon", title: "Plan tomorrow", detail: tomorrowDone ? "Done" : timeLabel(planner.settings.checkInTime), on: false) {
                     page.value = .day
                     planner.beginCheckIn()

@@ -118,6 +118,11 @@ enum PlannerSnapshot {
             shot("planner-settings-\(t.rawValue)", .connections)
         }
         ConnectionsPage.startTab = .calendars
+        shot("planner-chat", .chat)
+        Snapshot.render(VStack(spacing: 12) {
+            AgendaCard(model: model, now: at("07:58"))
+            AgendaCard(model: model, now: at("12:58"))
+        }.padding(16).frame(width: 368).background(Theme.bg), to: dir.appendingPathComponent("menu-agenda.png"))
         Snapshot.render(YouSection(planner: planner).frame(width: 760).padding(.horizontal, 28).padding(.bottom, 20).background(P.ink0), to: dir.appendingPathComponent("planner-you.png"))
         Snapshot.render(TodoActions(planner: planner, todo: PlannerTodo(json: ["id": "mix", "title": "Integrating Mixpanel into Metabase", "deadline": "2026-11-09",
             "project": ["title": "Metabase"], "notes": "Leke asked for a way to bring Mixpanel into Metabase through the API."])!, day: day) {}, to: dir.appendingPathComponent("planner-todo-actions.png"))

@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// Wren's side of the window: the conversation, and a box to talk to it.
+/// Wren's side of the window: the open chat, carried on from day to day, and a way to the others.
 struct WrenPane: View {
     @ObservedObject var planner: Planner
-    @StateObject private var draft = Box("")
+    var openChats: () -> Void = {}
 
     var body: some View {
         VStack(spacing: 0) {
@@ -12,17 +12,55 @@ struct WrenPane: View {
                 WrenAvatar(size: 36)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Wren").font(.system(size: 14, weight: .semibold)).foregroundStyle(P.cream)
-                    Text(planner.claudeProblem ?? "Runs on your Claude plan")
-                        .font(.system(size: 12)).foregroundStyle(planner.claudeProblem == nil ? P.dim : P.busy).lineLimit(2)
+                    Text(planner.claudeProblem ?? (planner.messages.isEmpty ? "Runs on your Claude plan" : currentTitle))
+                        .font(.system(size: 12)).foregroundStyle(planner.claudeProblem == nil ? P.dim : P.busy).lineLimit(planner.claudeProblem == nil ? 1 : 2)
                 }
                 Spacer()
+                HeaderIcon(symbol: "square.and.pencil", help: "New chat") { planner.newChat() }
+                    .disabled(planner.messages.isEmpty)
+                HeaderIcon(symbol: "clock.arrow.circlepath", help: "All chats", action: openChats)
             }
-            .padding(.horizontal, 20).padding(.bottom, 14)
+            .padding(.leading, 20).padding(.trailing, 14).padding(.bottom, 14)
             Rectangle().fill(P.rule).frame(height: 1)
+            WrenThread(planner: planner)
+        }
+        .background(P.ink1)
+    }
 
+    private var currentTitle: String { planner.chats.first { $0.id == planner.chatID }?.displayTitle ?? WrenChat.fallbackTitle(planner.messages) }
+}
+
+struct HeaderIcon: View {
+    var symbol: String
+    var help: String
+    var action: () -> Void
+    @StateObject private var hover = Box(false)
+    @Environment(\.isEnabled) private var enabled
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 13, weight: .medium)).foregroundStyle(enabled ? (hover.value ? P.cream : P.dust) : P.dim.opacity(0.5))
+                .frame(width: 28, height: 28)
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(hover.value && enabled ? P.ink3 : .clear))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover.value = $0 }
+        .help(help)
+    }
+}
+
+/// The conversation and the box to talk to Wren in. `wide` for the Chat page.
+struct WrenThread: View {
+    @ObservedObject var planner: Planner
+    var wide = false
+    @StateObject private var draft = Box("")
+
+    var body: some View {
+        VStack(spacing: 0) {
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 18) {
+                    LazyVStack(alignment: .leading, spacing: wide ? 22 : 18) {
                         if planner.messages.isEmpty { intro }
                         ForEach(Array(planner.messages.enumerated()), id: \.element.id) { i, m in
                             if i == 0 || !Calendar.current.isDate(m.at, inSameDayAs: planner.messages[i - 1].at) || m.at.timeIntervalSince(planner.messages[i - 1].at) > 3 * 3600 {
@@ -36,16 +74,19 @@ struct WrenPane: View {
                         }
                         Color.clear.frame(height: 1).id("end")
                     }
-                    .padding(.horizontal, 20).padding(.vertical, 18)
+                    .frame(maxWidth: wide ? 680 : .infinity, alignment: .leading)
+                    .padding(.horizontal, wide ? 32 : 20).padding(.vertical, wide ? 28 : 18)
+                    .frame(maxWidth: .infinity)
                 }
                 .onAppear { proxy.scrollTo("end", anchor: .bottom) }
+                .onChange(of: planner.chatID) { _ in proxy.scrollTo("end", anchor: .bottom) }
                 .onChange(of: planner.messages.count) { _ in withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
                 .onChange(of: planner.working) { _ in withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
             }
-
             composer
+                .frame(maxWidth: wide ? 712 : .infinity)
+                .frame(maxWidth: .infinity)
         }
-        .background(P.ink1)
     }
 
     private var intro: some View {
@@ -112,9 +153,10 @@ struct WrenPane: View {
     }
 
     private func stamp(_ d: Date) -> String {
+        if Calendar.current.isDateInToday(d) { return "Today, " + Day.time.string(from: d) }
         let f = DateFormatter()
-        f.setLocalizedDateFormatFromTemplate(Calendar.current.isDateInToday(d) ? "j:mm" : "EEEE j:mm")
-        return (Calendar.current.isDateInToday(d) ? "Today, " : "") + f.string(from: d)
+        f.setLocalizedDateFormatFromTemplate("EEEE d MMM")
+        return f.string(from: d) + ", " + Day.time.string(from: d)
     }
 }
 

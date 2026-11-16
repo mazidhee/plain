@@ -151,36 +151,7 @@ final class IMessageBridge: ObservableObject {
     // MARK: Answering
 
     private func handleText(_ text: String) {
-        let lower = text.lowercased().trimmingCharacters(in: .punctuationCharacters.union(.whitespaces))
-        switch lower {
-        case "today", "what's today", "whats today", "plan", "my day":
-            reply(planner.summaryForText(of: Date()))
-        case "tomorrow":
-            reply(planner.summaryForText(of: Day.tomorrow()))
-        case "next", "what's next", "whats next", "now":
-            reply(planner.nextForText())
-        case "yes", "yep", "do it", "apply", "ok", "okay", "go ahead":
-            if planner.pending != nil {
-                planner.applyPending()
-                reply("Done. It's on your calendar.")
-            } else { forward(text) }
-        case "no", "discard", "cancel":
-            if planner.pending != nil { planner.discardPending(); reply("Dropped that change.") } else { forward(text) }
-        case "help", "?":
-            reply("Text me anything about your day: \"a friend's over at 6\", \"block 2 to 4 for work\", \"move study to the morning\". Or: today, tomorrow, next. Reply yes to apply a change.")
-        default:
-            forward(text)
-        }
-    }
-
-    private func forward(_ text: String) {
-        planner.onRemoteReply = { [weak self] message in
-            guard let self else { return }
-            var t = message.text
-            if self.planner.pending != nil { t += "\n\n" + self.planner.pendingSummaryForText() + "\nReply yes to put it on your calendar." }
-            self.reply(t)
-        }
-        planner.send(text, via: "iMessage")
+        planner.handleRemote(text, via: "iMessage") { [weak self] in self?.reply($0) }
     }
 
     func reply(_ text: String) {

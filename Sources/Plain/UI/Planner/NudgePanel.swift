@@ -73,21 +73,38 @@ struct NudgeCard: View {
                         Spacer()
                         Text("until \(Day.time.string(from: block.end))").font(.system(size: 12).monospacedDigit()).foregroundStyle(P.dim)
                     }
-                    Text(block.items?.first?.title ?? block.title).font(.system(size: 14, weight: .semibold)).foregroundStyle(P.cream)
+                    Text(block.title).font(.system(size: 14, weight: .semibold)).foregroundStyle(P.cream)
                         .fixedSize(horizontal: false, vertical: true)
                     if block.kind.isLife, let n = block.note, !n.isEmpty {
                         Text(n).font(.system(size: 12)).foregroundStyle(P.dim).lineLimit(2)
                     }
-                    if let rest = block.items?.dropFirst(), !rest.isEmpty {
-                        Text("Then " + rest.prefix(2).map(\.title).joined(separator: ", ")).font(.system(size: 12)).foregroundStyle(P.dim).lineLimit(2)
+                }
+            }
+            if let items = block.items, !items.isEmpty {
+                let next = block.nextItem?.thingsID
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(Array(items.prefix(5).enumerated()), id: \.element.id) { i, item in
+                        let done = item.done == true
+                        HStack(spacing: 9) {
+                            Button { planner.tickItem(item, in: block) } label: {
+                                Image(systemName: done ? "checkmark.circle.fill" : "circle").font(.system(size: 14))
+                                    .foregroundStyle(done ? P.free : item.thingsID == next ? P.lamp : P.dim)
+                            }
+                            .buttonStyle(.plain)
+                            Text(item.title).font(.system(size: 12.5, weight: item.thingsID == next ? .semibold : .regular))
+                                .foregroundStyle(done ? P.dim : P.cream).strikethrough(done, color: P.dim).lineLimit(1)
+                            Spacer(minLength: 6)
+                            Text(Day.duration(item.minutes)).font(.system(size: 11.5)).foregroundStyle(P.dim)
+                        }
                     }
                 }
+                .padding(.leading, 50)
             }
             HStack(spacing: 8) {
                 if block.kind.isLife {
                     PButton(block.kind == .meal ? "Eating now" : "Done", .primary) { planner.doneNudged() }
                 } else {
-                    PButton("Start \(minutes) min", .primary) { planner.startNudged() }
+                    PButton("Start timer · \(minutes) min", .primary) { planner.startNudged() }
                 }
                 PButton("In \(planner.settings.nudgeMinutes) min") { planner.snoozeNudge() }
                 Spacer()

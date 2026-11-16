@@ -309,6 +309,30 @@ struct ConnectionsPage: View {
     // MARK: Planning
 
     @ViewBuilder private var planningTab: some View {
+        SCard(title: "Plan ahead", footer: "Wren plans from your calendar, your to-dos and how each weekday usually goes, so Tuesdays look like your Tuesdays. If you wake to nothing planned, it plans the morning. Change anything in the chat or on the Day page.") {
+            SRow(title: "Each evening, Wren", detail: settings.autoPlan == "auto" ? "Plans tomorrow and puts it on your calendar." : settings.autoPlan == "draft" ? "Plans tomorrow and asks you to look before it goes on the calendar." : "Waits for the check-in.") {
+                Segmented(options: [("auto", "Plans it"), ("draft", "Drafts it"), ("off", "Off")], value: $settings.autoPlan)
+            }
+            if settings.autoPlan != "off" {
+                SDivider()
+                SRow(title: "Plan tomorrow at") { TimeField(value: $settings.autoPlanTime) }
+            }
+        }
+
+        SCard(title: "Menu bar and reminders") {
+            SRow(title: "Show what's on now and next", detail: "Beside Wren in the menu bar, like the timer: \"Reply to Veronica · 35m\".") {
+                PSwitch(on: $settings.menuBarAgenda)
+            }
+            SDivider()
+            SRow(title: "Heads-up before each block", detail: "What's next and, for work, the to-dos in it, with Start timer.") {
+                MinuteStepper(value: $settings.headsUpMinutes, range: 0...15, step: 5) { $0 == 0 ? "Off" : "\($0) min" }
+            }
+            SDivider()
+            SRow(title: "Start timers by themselves", detail: "When a work or study block begins and no timer is running.") {
+                PSwitch(on: $settings.autoStartTimers)
+            }
+        }
+
         SCard(title: "Evening check-in", footer: "If you're in a focus session at that time, Wren waits until it ends.") {
             SRow(title: "Ask about tomorrow at") { TimeField(value: $settings.checkInTime) }
             SDivider()
@@ -334,7 +358,7 @@ struct ConnectionsPage: View {
             SRow(title: "Remind me again every", detail: "While a block that's started hasn't been.") { MinuteStepper(value: $settings.nudgeMinutes, range: 5...30, step: 5) }
         }
 
-        IMessageSection(bridge: planner.imessage)
+        IMessageSection(bridge: planner.imessage, telegram: planner.telegram)
 
         SCard(title: "Daily note", footer: "Each evening Wren writes where your time and attention went, what you finished and what slipped.") {
             SRow(title: "Saved in", detail: (settings.notesFolder as NSString).abbreviatingWithTildeInPath) {
@@ -543,27 +567,71 @@ struct RemoveButton: View {
     }
 }
 
-/// Texting Wren from the phone over iMessage.
+/// Texting Wren from the phone: a Telegram bot of your own, or iMessage to yourself.
 struct IMessageSection: View {
     @ObservedObject var bridge: IMessageBridge
+    @ObservedObject var telegram: TelegramBridge
+    @StateObject private var setup = Box(false)
+    @StateObject private var token = Box("")
 
     var body: some View {
         SCard(title: "Text Wren from your phone",
-              footer: "Send an iMessage to yourself and Wren answers in that thread while this Mac is awake. If you're away when a block starts, the reminder comes to your phone too.") {
-            SRow(icon: .init(symbol: "message.fill", bg: 0x34B85A), title: "iMessage",
+              footer: "Wren answers while this Mac is awake, and reminders come to your phone when you're away from it. Texting yourself on iMessage shows every reply twice, because Messages keeps a sent and a received copy; a Telegram bot doesn't.") {
+            telegramRow
+            if setup.value && !telegram.hasToken {
+                SetupBox(steps: [
+                    "In Telegram, open @BotFather and send /newbot.",
+                    "Give it a name (\"Wren\") and a username ending in bot. BotFather replies with a token.",
+                    "Paste the token here, then open your new bot and press Start.",
+                ], fields: [("Bot token", $token.value)], note: "The token stays in your Keychain. Only the chat that presses Start can talk to Wren.", done: "Connect") {
+                    telegram.connect(token: token.value)
+                    token.value = ""
+                    setup.value = false
+                }
+                .padding(.horizontal, 16)
+            }
+            SDivider()
+            SRow(icon: .init(symbol: "message.fill", bg: 0x34B85A), title: "iMessage, to yourself",
                  detail: bridge.problem ?? (bridge.enabled ? (bridge.lastHeard.map { "Last message \(Day.time.string(from: $0))." } ?? "Listening. Try texting yourself \"today\".") : "Off")) {
                 if bridge.problem != nil { PButton("Open Privacy settings") { bridge.openPrivacySettings() } }
                 else if bridge.enabled { PButton("Send a test", .quiet) { bridge.test() } }
                 PSwitch(on: $bridge.enabled)
             }
-            SDivider()
-            SRow(title: "Your iMessage address") {
-                TextField("you@icloud.com or +234…", text: $bridge.handle).textFieldStyle(.plain)
-                    .font(.system(size: 12.5)).foregroundStyle(P.cream).multilineTextAlignment(.trailing)
-                    .padding(.horizontal, 10).frame(width: 240, height: 28)
-                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(P.ink3))
+            if bridge.enabled {
+                SDivider()
+                SRow(title: "Your iMessage address") {
+                    TextField("you@icloud.com or +234…", text: $bridge.handle).textFieldStyle(.plain)
+                        .font(.system(size: 12.5)).foregroundStyle(P.cream).multilineTextAlignment(.trailing)
+                        .padding(.horizontal, 10).frame(width: 240, height: 28)
+                        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(P.ink3))
+                }
             }
         }
+    }
+
+    private var telegramRow: some View {
+        SRow(icon: .init(symbol: "paperplane.fill", bg: 0x2AABEE), title: "Telegram", detail: telegramDetail) {
+            if telegram.checking { Spinner() }
+            else if telegram.isConnected {
+                PButton("Send a test", .quiet) { telegram.test() }
+                PButton("Disconnect", .quiet) { telegram.disconnect() }
+            } else if telegram.hasToken {
+                PButton("Open in Telegram") {
+                    let name = (telegram.botName ?? "").replacingOccurrences(of: "@", with: "")
+                    if let u = URL(string: "tg://resolve?domain=\(name)") { NSWorkspace.shared.open(u) }
+                }
+                PButton("Disconnect", .quiet) { telegram.disconnect() }
+            } else {
+                PButton(setup.value ? "Cancel" : "Set up", setup.value ? .quiet : .normal) { setup.value.toggle() }
+            }
+        }
+    }
+
+    private var telegramDetail: String {
+        if let p = telegram.problem { return p }
+        if telegram.isConnected { return "Talking with \(telegram.chatName ?? "you") through \(telegram.botName ?? "your bot")." + (telegram.lastHeard.map { " Last message \(Day.time.string(from: $0))." } ?? "") }
+        if telegram.hasToken { return "Open \(telegram.botName ?? "your bot") in Telegram and press Start." }
+        return "A bot of your own, so each reply arrives once. Two minutes to set up."
     }
 }
 
