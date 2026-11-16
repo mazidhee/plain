@@ -2,9 +2,10 @@ import EventKit
 import SwiftUI
 
 enum SettingsTab: String, CaseIterable {
-    case agent, calendars, you, planning
+    case agent, calendars, you, planning, appearance
     var title: String {
         switch self {
+        case .appearance: return "Appearance"
         case .agent: return "Agent"
         case .calendars: return "Calendars and apps"
         case .you: return "You"
@@ -46,6 +47,7 @@ struct ConnectionsPage: View {
                 VStack(alignment: .leading, spacing: 0) {
                     switch tab.value {
                     case .agent: AgentSettings(planner: planner)
+                    case .appearance: AppearanceSettings()
                     case .calendars: calendarsTab
                     case .you: YouSection(planner: planner)
                     case .planning: planningTab
@@ -63,7 +65,7 @@ struct ConnectionsPage: View {
         HStack(spacing: 24) {
             ForEach(SettingsTab.allCases, id: \.self) { t in
                 let on = tab.value == t
-                Button { tab.value = t } label: {
+                Button { tab.value = t; ConnectionsPage.startTab = t } label: {
                     VStack(spacing: 9) {
                         Text(t == .agent ? name : t.title).font(.system(size: 13, weight: on ? .semibold : .medium)).foregroundStyle(on ? P.cream : P.dust)
                         Capsule().fill(on ? P.lamp : .clear).frame(height: 2)

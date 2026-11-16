@@ -97,8 +97,8 @@ extension Planner {
     static let triageSystem = """
     You are Wren, the user's personal agent, sorting their new work email. For each email choose a kind:
     - "reply": a real person is waiting for them to answer. Write "draft": the reply in their voice, short and \
-      natural, no "I hope this finds you well", signed with their first name if you know it. Where you need a fact \
-      you don't have, leave [a gap in brackets] for them.
+      natural, no "I hope this finds you well", signed with their first name if you know it. Write it complete and \
+      ready to send: never leave gaps or [brackets]. Where you don't know a detail, phrase it so it's true without it.
     - "todo": it asks them to do something beyond replying. Give "todo" (a to-do title starting with a verb) and \
       "minutes" (a realistic estimate).
     - "fyi": worth knowing, nothing to do.
@@ -193,6 +193,29 @@ extension Planner {
                 reply?("Sent to \(item.from).")
             }
         }
+    }
+
+    /// Rewrites a drafted reply the way the user says ("shorter", "say I'll send it Friday", "fill the gaps").
+    func rewriteReply(_ id: String, draft: String, instruction: String) async -> String? {
+        guard let item = mail.first(where: { $0.id == id }) else { return nil }
+        let prompt = """
+        The email they got, from \(item.from), subject "\(item.subject)":
+        \(item.snippet)
+
+        Their reply so far:
+        \(draft)
+
+        What they want: \(instruction)
+        """
+        let system = identity.system("""
+        You are Wren, rewriting the user's email reply as they ask. Keep their voice: plain, warm, short. Fill any [gaps] \
+        with sensible wording that stays true without facts you don't have. Return only the reply text, ready to send, \
+        with no subject line, no notes and no quotation marks around it.
+        """)
+        guard let text = try? await ClaudeCLI.ask(prompt, system: system, model: "sonnet", timeout: 90) else { return nil }
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        await MainActor.run { self.setMail(id) { $0.draft = clean } }
+        return clean
     }
 
     /// Opens the reply in Mail with the draft in it, for the user to finish and send.

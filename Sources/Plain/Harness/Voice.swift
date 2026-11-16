@@ -1,5 +1,6 @@
 import AppKit
 import Carbon
+import AVFoundation
 import Speech
 import SwiftUI
 
@@ -17,7 +18,13 @@ final class VoiceController: ObservableObject {
     @Published var wakeOn = UserDefaults.standard.bool(forKey: "voiceWake") { didSet { UserDefaults.standard.set(wakeOn, forKey: "voiceWake"); wakeOn ? wake.start() : wake.stop() } }
 
     private let listener = Listener()
-    private lazy var wake = WakeListener { [weak self] in self?.start(fromWake: true) }
+    private lazy var wake: WakeListener = {
+        let w = WakeListener { [weak self] said in self?.start(fromWake: true, said: said) }
+        w.onStatus = { [weak self] st in self?.wakeStatus = st }
+        return w
+    }()
+    /// For Settings: whether it's listening for its name, or why not.
+    @Published private(set) var wakeStatus = "Off"
     private var panel: NSPanel?
     private var hotKey: HotKey?
     private var watch: Timer?
@@ -64,7 +71,7 @@ final class VoiceController: ObservableObject {
         }
     }
 
-    func start(fromWake: Bool) {
+    func start(fromWake: Bool, said: String = "") {
         hide?.cancel()
         wake.pause()
         Speaker.shared.stop()
@@ -72,6 +79,8 @@ final class VoiceController: ObservableObject {
         phase = .listening
         show()
         if fromWake { NSSound(named: "Tink")?.play() }
+        // "Hey Wren, play some music": already said, so go straight to it.
+        if said.split(separator: " ").count >= 2 { heardAll(said); return }
         listener.start(heard: { [weak self] t in self?.heard = t }, done: { [weak self] t in self?.heardAll(t) })
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             if let p = self?.listener.problem { self?.answer = p; self?.phase = .answered; self?.wake.resume() }
@@ -217,7 +226,7 @@ struct VoicePanelView: View {
         .frame(width: 420, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(P.ink1))
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(voice.phase == .needsYou ? P.lamp.opacity(0.5) : P.rule2))
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(P.scheme)
     }
 
     private var icon: String {
@@ -240,58 +249,118 @@ struct VoicePanelView: View {
     }
 }
 
-/// Listens on the Mac, on-device, for "Hey Wren". Recognition requests are restarted every minute.
+/// Listens for "Hey Wren". On this Mac when it can (on-device recognition); otherwise Apple's speech service.
+/// Recognition requests are restarted every minute.
 final class WakeListener {
-    private let found: () -> Void
+    private let found: (String) -> Void
+    /// After the name: the rest of what was said, until a pause.
+    private var capturing: String?
+    private var quiet: Timer?
     private let engine = AVAudioEngine()
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
     private var restart: Timer?
     private var wanted = false
     private var paused = false
+    /// What's happening, for Settings: "Listening", or why not.
+    var onStatus: ((String) -> Void)?
 
-    init(found: @escaping () -> Void) { self.found = found }
+    init(found: @escaping (String) -> Void) { self.found = found }
 
     func start() {
         wanted = true
-        SFSpeechRecognizer.requestAuthorization { s in DispatchQueue.main.async { if s == .authorized { self.begin() } } }
+        onStatus?("Starting…")
+        SFSpeechRecognizer.requestAuthorization { s in
+            DispatchQueue.main.async {
+                guard s == .authorized else { self.onStatus?("Allow Speech Recognition for Plain in System Settings → Privacy & Security."); return }
+                AVCaptureDevice.requestAccess(for: .audio) { ok in
+                    DispatchQueue.main.async {
+                        guard ok else { self.onStatus?("Allow the microphone for Plain in System Settings → Privacy & Security."); return }
+                        self.begin()
+                    }
+                }
+            }
+        }
     }
 
-    func stop() { wanted = false; end() }
+    func stop() { wanted = false; end(); onStatus?("Off") }
     func pause() { paused = true; end() }
     func resume() { paused = false; if wanted { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.begin() } } }
 
-    private var phrase: String { "hey " + (Harness.shared.planner?.identity.displayName.lowercased() ?? "wren") }
+    private var name: String { Harness.shared.planner?.identity.displayName.lowercased() ?? "wren" }
+
+    /// "hey wren", "hey ren", "a wren", "hey rin": close enough to the name after a greeting.
+    func heard(_ text: String) -> Bool { after(text) != nil }
+
+    /// What came after "hey <name>", or nil if it wasn't said.
+    func after(_ text: String) -> String? {
+        let words = text.split(separator: " ").map(String.init)
+        let clean = words.map { $0.lowercased().filter { $0.isLetter || $0.isNumber } }
+        for (i, w) in clean.enumerated() where ["hey", "hi", "ok", "okay", "a", "hay"].contains(w) && i + 1 < clean.count {
+            if Self.close(clean[i + 1], name) { return words.dropFirst(i + 2).joined(separator: " ") }
+        }
+        return nil
+    }
+
+    static func close(_ a: String, _ b: String) -> Bool {
+        if a == b { return true }
+        let x = Array(a), y = Array(b)
+        guard abs(x.count - y.count) <= 2 else { return false }
+        var d = Array(0...y.count)
+        for i in 1...max(1, x.count) where !x.isEmpty {
+            var prev = d[0]; d[0] = i
+            for j in 1...max(1, y.count) where !y.isEmpty {
+                let t = d[j]
+                d[j] = min(d[j] + 1, d[j - 1] + 1, prev + (x[i - 1] == y[j - 1] ? 0 : 1))
+                prev = t
+            }
+        }
+        return d[y.count] <= (b.count <= 3 ? 1 : 2)
+    }
 
     private func begin() {
-        guard wanted, !paused, task == nil, let r = SFSpeechRecognizer(locale: Locale(identifier: "en-GB")), r.isAvailable, r.supportsOnDeviceRecognition else { return }
+        guard wanted, !paused, task == nil else { return }
+        let r = [Locale(identifier: "en-GB"), Locale(identifier: "en-US"), Locale.current].lazy.compactMap { SFSpeechRecognizer(locale: $0) }.first { $0.isAvailable }
+        guard let r else { onStatus?("Speech recognition isn't available right now."); return }
         let req = SFSpeechAudioBufferRecognitionRequest()
         req.shouldReportPartialResults = true
-        req.requiresOnDeviceRecognition = true      // never leaves the Mac
-        req.contextualStrings = [phrase]
+        req.requiresOnDeviceRecognition = r.supportsOnDeviceRecognition
+        req.contextualStrings = ["hey \(name)", name]
         request = req
         let input = engine.inputNode
+        let format = input.outputFormat(forBus: 0)
+        guard format.sampleRate > 0 else { onStatus?("No microphone found."); return }
         input.removeTap(onBus: 0)
-        input.installTap(onBus: 0, bufferSize: 2048, format: input.outputFormat(forBus: 0)) { b, _ in req.append(b) }
+        input.installTap(onBus: 0, bufferSize: 2048, format: format) { b, _ in req.append(b) }
         engine.prepare()
-        guard (try? engine.start()) != nil else { return }
+        guard (try? engine.start()) != nil else { onStatus?("The microphone is busy."); return }
+        onStatus?(r.supportsOnDeviceRecognition ? "Listening, on this Mac" : "Listening (through Apple's speech service; this Mac has no on-device model)")
         task = r.recognitionTask(with: req) { [weak self] result, error in
             DispatchQueue.main.async {
                 guard let self else { return }
-                if let t = result?.bestTranscription.formattedString.lowercased(), t.contains(self.phrase) {
-                    self.end()
-                    self.found()
+                if let t = result?.bestTranscription.formattedString, let rest = self.after(t) {
+                    // Keep listening until a pause, so "Hey Wren, play some music" is one go.
+                    self.capturing = rest
+                    self.quiet?.invalidate()
+                    self.quiet = Timer.scheduledTimer(withTimeInterval: rest.isEmpty ? 0.9 : 1.6, repeats: false) { [weak self] _ in
+                        guard let self else { return }
+                        let said = self.capturing ?? ""
+                        self.capturing = nil
+                        self.end()
+                        self.found(said)
+                    }
                     return
                 }
                 if error != nil || result?.isFinal == true { self.end(); self.resume() }
             }
         }
         restart?.invalidate()
-        restart = Timer.scheduledTimer(withTimeInterval: 55, repeats: false) { [weak self] _ in self?.end(); self?.resume() }
+        restart = Timer.scheduledTimer(withTimeInterval: 50, repeats: false) { [weak self] _ in self?.end(); self?.resume() }
     }
 
     private func end() {
         restart?.invalidate()
+        quiet?.invalidate()
         task?.cancel(); task = nil
         request?.endAudio(); request = nil
         if engine.isRunning { engine.stop() }

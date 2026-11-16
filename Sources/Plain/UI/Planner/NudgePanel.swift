@@ -115,7 +115,7 @@ struct NudgeCard: View {
         .frame(width: 360)
         .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(hex: 0x2C2520).opacity(0.97)))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.08)))
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(P.scheme)
     }
 
     private func heading(_ again: Bool) -> String {

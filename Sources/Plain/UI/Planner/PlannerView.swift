@@ -7,6 +7,7 @@ struct PlannerView: View {
     @ObservedObject var planner: Planner
     @ObservedObject var model: AppModel
     @ObservedObject var harness = Harness.shared
+    @ObservedObject var theme = ThemeStore.shared
     var dashboard: DashboardData
     @StateObject private var page: Box<PlannerPage>
 
@@ -63,7 +64,12 @@ struct PlannerView: View {
         .animation(.easeOut(duration: 0.25), value: planner.checkIn != nil)
         .onAppear { planner.pageRequest = { [weak page] p in page?.value = p } }
         .ignoresSafeArea(.container, edges: .top)
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(P.scheme)
+        // A new theme redraws the whole window with its colours.
+        .id(theme.theme.rawValue + (P.current.dark ? "d" : "l"))
+        .onReceive(DistributedNotificationCenter.default().publisher(for: Notification.Name("AppleInterfaceThemeChangedNotification"))) { _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { theme.refresh() }
+        }
     }
 }
 
@@ -353,7 +359,7 @@ struct TodoActions: View {
         }
         .frame(width: 300)
         .background(P.ink1)
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(P.scheme)
     }
 
     private var meta: String {

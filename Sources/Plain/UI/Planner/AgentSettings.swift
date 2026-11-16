@@ -53,9 +53,7 @@ struct AgentSettings: View {
                     VoiceShortcutField()
                 }
                 SDivider()
-                SRow(title: "Listen for \"Hey \(name)\"", detail: "Listens on this Mac only, never sent anywhere. Uses a little battery while on.") {
-                    PSwitch(on: Binding(get: { VoiceController.shared.wakeOn }, set: { VoiceController.shared.wakeOn = $0 }))
-                }
+                WakeRow(name: name)
                 SDivider()
                 SRow(title: "Talk instead of typing", detail: "Press the microphone in the chat and speak. It sends when you stop. Turned into text on this Mac.") { EmptyView() }
             }
@@ -231,4 +229,80 @@ struct PhoneSection: View {
 private struct VoiceShortcutField: View {
     @ObservedObject var voice = VoiceController.shared
     var body: some View { ShortcutRecorder(current: voice.shortcut) { voice.setShortcut($0) } }
+}
+
+/// Pick the planner's look: each theme shown as a small window in its own colours.
+struct AppearanceSettings: View {
+    @ObservedObject var store = ThemeStore.shared
+    private let columns = [GridItem(.adaptive(minimum: 200), spacing: 14)]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("THEME").font(.system(size: 11, weight: .semibold)).tracking(0.7).foregroundStyle(P.dim).padding(.leading, 2)
+            LazyVGrid(columns: columns, alignment: .leading, spacing: 14) {
+                ForEach(PTheme.allCases) { t in
+                    Button { withAnimation(.easeOut(duration: 0.2)) { store.theme = t } } label: { ThemeCard(theme: t, on: store.theme == t) }
+                        .buttonStyle(.plain)
+                }
+            }
+            Text("The planner window, the voice panel and the reminders follow it. The menu bar timer keeps its own look.")
+                .font(.system(size: 12)).foregroundStyle(P.dim).padding(.top, 6)
+        }
+    }
+}
+
+private struct ThemeCard: View {
+    var theme: PTheme
+    var on: Bool
+
+    var body: some View {
+        let c = theme.palette
+        VStack(alignment: .leading, spacing: 10) {
+            // A tiny window: sidebar, page with lines, and an accent button.
+            HStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: 5) {
+                    ForEach(0..<4) { i in RoundedRectangle(cornerRadius: 2).fill(Color(hex: i == 1 ? c.ink3 : c.ink1)).frame(height: 7) }
+                }
+                .padding(6).frame(width: 52).frame(maxHeight: .infinity, alignment: .top).background(Color(hex: c.ink1))
+                VStack(alignment: .leading, spacing: 6) {
+                    RoundedRectangle(cornerRadius: 2).fill(Color(hex: c.cream)).frame(width: 70, height: 7)
+                    RoundedRectangle(cornerRadius: 2).fill(Color(hex: c.dust)).frame(width: 100, height: 5)
+                    RoundedRectangle(cornerRadius: 6).fill(Color(hex: c.ink2)).frame(height: 26)
+                        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color(hex: c.rule2)))
+                    HStack(spacing: 5) {
+                        RoundedRectangle(cornerRadius: 4).fill(Color(hex: c.lamp)).frame(width: 34, height: 12)
+                        Circle().fill(Color(hex: c.free)).frame(width: 7, height: 7)
+                        Circle().fill(Color(hex: c.busy)).frame(width: 7, height: 7)
+                    }
+                }
+                .padding(8).frame(maxWidth: .infinity, alignment: .leading).background(Color(hex: c.ink0))
+            }
+            .frame(height: 96)
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color(hex: c.rule2)))
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(theme.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(P.cream)
+                    Text(theme.blurb).font(.system(size: 11.5)).foregroundStyle(P.dust).lineLimit(2)
+                }
+                Spacer(minLength: 4)
+                if on { Image(systemName: "checkmark.circle.fill").foregroundStyle(P.lamp) }
+            }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(P.ink1))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(on ? P.lamp : P.rule, lineWidth: on ? 2 : 1))
+        .contentShape(Rectangle())
+    }
+}
+
+/// "Hey Wren" on or off, with what it's doing right now.
+private struct WakeRow: View {
+    var name: String
+    @ObservedObject var voice = VoiceController.shared
+    var body: some View {
+        SRow(title: "Listen for \"Hey \(name)\"", detail: voice.wakeOn ? voice.wakeStatus : "Say \"Hey \(name)\" and then what you want. Uses a little battery while on.") {
+            PSwitch(on: $voice.wakeOn)
+        }
+    }
 }

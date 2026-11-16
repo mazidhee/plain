@@ -643,7 +643,13 @@ enum SelfTest {
         rep.thingsDone = ["x", "y"]
         let sum = Planner.summary(rep)
         check(sum.contains("6h 40m at the Mac") && sum.contains("3h 20m focused of 4h planned") && sum.contains("Ghostty 2h 20m") && sum.contains("Kept 1 of 2") && sum.contains("2 to-dos"), "daily review summary", sum)
-        check(args.contains("--permission-prompt-tool") && args.contains("mcp__plain__approve") && args.suffix(2) == ["--resume", "abc"], "bot run arguments")
+        let mixed = try? JSONDecoder().decode(Planner.DraftAnswer.self, from: Data(#"{"blocks":[{"kind":"work","title":"W","start":"09:00","end":"10:00","items":["Pull event from Mixpanel",{"thingsId":"x","title":"Y","minutes":20}]}]}"#.utf8))
+        check(mixed?.blocks.first?.items?.count == 2 && mixed?.blocks.first?.items?.first?.title == "Pull event from Mixpanel", "plan items as plain titles")
+        let wl = WakeListener { _ in }
+        check(wl.after("Hey Wren play some music") == "play some music" && wl.after("hey ren, what's next") == "what's next" && wl.after("hey Rin") == "" && wl.after("hello there") == nil && wl.after("hey friend") == nil, "wake phrase")
+        check(Shortcut.voiceDefault.label == "⌃⌥W", "voice shortcut default")
+        check(PTheme.allCases.count == 7 && !PTheme.paper.palette.dark && PTheme.midnight.palette.dark, "themes")
+                check(args.contains("--permission-prompt-tool") && args.contains("mcp__plain__approve") && args.suffix(2) == ["--resume", "abc"], "bot run arguments")
     }
 
     static func misc() {

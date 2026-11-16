@@ -185,6 +185,6 @@ private struct TeachBar: View {
         .frame(width: 360, height: 40)
         .background(Capsule().fill(P.ink2))
         .overlay(Capsule().strokeBorder(P.busy.opacity(0.5)))
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(P.scheme)
     }
 }

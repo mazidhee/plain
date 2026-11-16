@@ -607,7 +607,20 @@ final class Planner: ObservableObject {
             var items: [Item]?
             var replaces: String?
         }
-        struct Item: Decodable { var thingsId: String; var title: String; var minutes: Int? }
+        struct Item: Decodable {
+            var thingsId: String
+            var title: String
+            var minutes: Int?
+            enum K: String, CodingKey { case thingsId, title, minutes }
+            /// Claude sometimes lists an item as just its title; take that too.
+            init(from d: Decoder) throws {
+                if let t = try? d.singleValueContainer().decode(String.self) { thingsId = ""; title = t; minutes = nil; return }
+                let c = try d.container(keyedBy: K.self)
+                thingsId = (try? c.decode(String.self, forKey: .thingsId)) ?? ""
+                title = (try? c.decode(String.self, forKey: .title)) ?? ""
+                minutes = (try? c.decode(Int.self, forKey: .minutes)) ?? (try? c.decode(Double.self, forKey: .minutes)).map { Int($0) }
+            }
+        }
         var blocks: [Block]
         var skip: [String]?
         var reasoning: String?
@@ -745,8 +758,11 @@ final class Planner: ObservableObject {
             var block = PlanBlock(kind: kind, title: b.title, start: start, end: end, note: b.note, source: .wren,
                                   thingsID: b.thingsId.flatMap { id in todos.contains { $0.id == id } ? id : nil },
                                   busy: b.busy ?? kind.busyByDefault, state: .draft)
-            block.items = b.items?.filter { i in todos.contains { $0.id == i.thingsId } }
-                .map { BlockItem(thingsID: $0.thingsId, title: $0.title, minutes: $0.minutes ?? 30) }
+            // Items given only by title are matched to the to-do with that title.
+            block.items = b.items?.compactMap { i -> BlockItem? in
+                let id = todos.contains { $0.id == i.thingsId } ? i.thingsId : todos.first { $0.title.lowercased() == i.title.lowercased() }?.id
+                return id.map { BlockItem(thingsID: $0, title: i.title, minutes: i.minutes ?? 30) }
+            }
             if block.items?.isEmpty == true { block.items = nil }
             placed.append(block)
         }

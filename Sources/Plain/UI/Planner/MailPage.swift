@@ -133,6 +133,8 @@ struct MailReplyCard: View {
     @StateObject private var text: Box<String>
     @StateObject private var showOriginal = Box(false)
     @StateObject private var sending = Box(false)
+    @StateObject private var ask = Box("")
+    @StateObject private var rewriting = Box(false)
 
     init(planner: Planner, item: MailItem, compact: Bool = false) {
         self.planner = planner
@@ -142,6 +144,26 @@ struct MailReplyCard: View {
     }
 
     private var live: MailItem { planner.mail.first { $0.id == item.id } ?? item }
+
+    private var quick: [(String, String)] {
+        var q: [(String, String)] = []
+        if text.value.contains("[") { q.append(("Fill the gaps", "Fill every [gap] for me with sensible wording.")) }
+        q += [("Shorter", "Make it shorter."), ("Warmer", "Make it a little warmer."), ("More formal", "Make it more formal."), ("Say no politely", "Turn it into a polite no.")]
+        return q
+    }
+
+    private func rewrite(_ instruction: String) {
+        let i = instruction.trimmingCharacters(in: .whitespaces)
+        guard !i.isEmpty, !rewriting.value else { return }
+        rewriting.value = true
+        Task {
+            let new = await planner.rewriteReply(item.id, draft: text.value, instruction: i)
+            await MainActor.run {
+                if let new { text.value = new; ask.value = "" }
+                rewriting.value = false
+            }
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -184,6 +206,29 @@ struct MailReplyCard: View {
                 }
                 .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(P.ink2))
                 .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(P.rule2))
+                .opacity(rewriting.value ? 0.5 : 1)
+                // Tell the agent what to change instead of editing it yourself.
+                HStack(spacing: 8) {
+                    Image(systemName: "sparkle").font(.system(size: 11, weight: .semibold)).foregroundStyle(P.lamp)
+                    TextField("", text: $ask.value, prompt: Text("Tell \(planner.identity.displayName) what to change, e.g. \"say I'll send the testimonial on Friday\"").foregroundColor(P.dim))
+                        .onSubmit { rewrite(ask.value) }
+                        .textFieldStyle(.plain).font(.system(size: 12.5)).foregroundStyle(P.cream)
+                    if rewriting.value { Spinner() }
+                }
+                .padding(.horizontal, 10).frame(height: 32)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(P.ink2))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(P.lamp.opacity(0.3)))
+                .disabled(rewriting.value)
+                HStack(spacing: 6) {
+                    ForEach(quick, id: \.0) { q in
+                        Button { rewrite(q.1) } label: {
+                            Text(q.0).font(.system(size: 11.5, weight: .medium)).foregroundStyle(P.dust)
+                                .padding(.horizontal, 9).padding(.vertical, 4)
+                                .background(Capsule().fill(P.ink2)).overlay(Capsule().strokeBorder(P.rule2))
+                        }
+                        .buttonStyle(.plain).disabled(rewriting.value)
+                    }
+                }
                 HStack(spacing: 8) {
                     if sending.value { Spinner() } else {
                         PButton("Send", .primary) {

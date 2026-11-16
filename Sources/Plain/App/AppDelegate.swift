@@ -126,6 +126,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
         if let path = ProcessInfo.processInfo.environment["PLAIN_REPORT_ISLAND"] { reportIsland(to: path) }
         if ProcessInfo.processInfo.environment["PLAIN_TEST_PANEL"] != nil { showTestPanel() }
+        _ = ThemeStore.shared
         VoiceController.shared.install()
     }
 

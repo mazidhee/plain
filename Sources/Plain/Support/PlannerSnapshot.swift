@@ -209,6 +209,13 @@ enum PlannerSnapshot {
         rep.note = "Most of the day went where you meant it to: the two Metabase blocks held, and study ran close to plan. Teams took an hour and a half in small bites through the afternoon, which is where the risk AC prep got squeezed. The 5 pm admin block slipped again; tomorrow I'll put it straight after lunch, when you've cleared it before."
         ReviewPage.preview = rep
         shot("planner-review-day", .review)
+        for t in [PTheme.paper, .midnight] {
+            ThemeStore.shared.theme = t
+            shot("planner-theme-\(t.rawValue)", .mail)
+        }
+        ThemeStore.shared.theme = .ember
+        ConnectionsPage.startTab = .appearance
+        shot("planner-settings-appearance", .connections)
         Snapshot.render(VoicePanelView(voice: VoiceController.shared, harness: Harness.shared).padding(20).background(Color(hex: 0x3a5068)), to: dir.appendingPathComponent("voice-panel.png"))
         ConnectionsPage.startTab = .calendars
         shot("planner-chat", .chat)
