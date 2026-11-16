@@ -69,6 +69,7 @@ final class Harness: ObservableObject {
 
     func start(planner: Planner) {
         self.planner = planner
+        hands()                     // Wren's own working session exists from the start
         _ = MCPBridge.pending()     // calls left over from before
         timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.serve() }
         routineTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in self?.runDueRoutines() }
@@ -82,7 +83,9 @@ final class Harness: ObservableObject {
     static let handsID = "hands"
     static let handsJob = """
     Do what the user asks out loud, right now, on their Mac: play music, open things, look things up, set reminders, \
-    find files, check their day. Be quick. Prefer AppleScript (osascript) for apps that support it: Spotify and Music \
+    find files, check their day, research, tidy, sort out their Mac. Be quick. You're the only agent they talk to: \
+    when a job is big or has parts that can run side by side, start helper agents with the Task tool and bring \
+    their results together; they never have to manage other bots. Prefer AppleScript (osascript) for apps that support it: Spotify and Music \
     (for a song by name, search with the screen or use "open location \"spotify:search:…\"" then play), Safari, Finder, \
     Notes, Calendar, Reminders. Use the screen tools when there's no other way. Calls go through their iPhone with \
     `open tel:NUMBER` (find numbers in Contacts with AppleScript); that always asks them first. For disk space, use \
@@ -109,6 +112,16 @@ final class Harness: ObservableObject {
 
     /// Bots shown in the sidebar: everything but the voice one, which lives in the voice panel.
     var listed: [Bot] { bots.filter { $0.id != Self.handsID } }
+
+    /// Separate bots to make and manage. Off: Wren is the one agent, starting helpers itself.
+    @Published var showBots = UserDefaults.standard.bool(forKey: "separateBots") { didSet { UserDefaults.standard.set(showBots, forKey: "separateBots") } }
+
+    /// The events of a bot's run in progress (since the last message it was given).
+    func current(_ id: String) -> [BotEvent] {
+        let t = threads[id] ?? []
+        guard let start = t.lastIndex(where: { $0.kind == .user || $0.kind == .handoff }) else { return [] }
+        return Array(t[(start + 1)...])
+    }
 
     @discardableResult
     func create(name: String, label: String = "", job: String = "", color: UInt32? = nil, symbol: String? = nil) -> Bot {
@@ -250,6 +263,14 @@ final class Harness: ObservableObject {
     static func seconds(_ s: Int) -> String { s < 60 ? "\(s)s" : "\(s / 60)m \(s % 60)s" }
 
     func isWorking(_ id: String) -> Bool { working.contains(id) }
+
+    /// Every question waiting on the user, oldest first, with the bot asking.
+    var openRequests: [(bot: Bot, event: BotEvent)] {
+        waiting.compactMap { rid, w -> (Bot, BotEvent)? in
+            guard let b = bot(w.bot), let e = threads[w.bot]?.first(where: { $0.request == rid }) else { return nil }
+            return (b, e)
+        }.sorted { $0.1.at < $1.1.at }
+    }
     func needsYou(_ id: String) -> Bool { waiting.values.contains { $0.bot == id } }
 
     // MARK: Who it is
@@ -299,9 +320,15 @@ final class Harness: ObservableObject {
         case "remember":
             let line = s("line")
             guard !line.isEmpty else { MCPBridge.answer(r.id, "Nothing to remember.", error: true); return }
-            var mem = memory(b.id)
-            if !mem.hasSuffix("\n") && !mem.isEmpty { mem += "\n" }
-            setMemory(b.id, mem + "- \(line)\n")
+            if b.id == Self.handsID {
+                // Wren's own memory, one place for everything it knows about you.
+                planner?.memory.learn([line], from: "working on your Mac")
+                objectWillChange.send()
+            } else {
+                var mem = memory(b.id)
+                if !mem.hasSuffix("\n") && !mem.isEmpty { mem += "\n" }
+                setMemory(b.id, mem + "- \(line)\n")
+            }
             MCPBridge.answer(r.id, "Saved.")
         case "message_user":
             let text = s("text")
@@ -448,6 +475,10 @@ final class Harness: ObservableObject {
             allow(rid, input); return
         }
         if tool == "Bash", Self.risky(command) { ask(rid, bot: b, tool: tool, input: input, why: Self.riskReason(command)); return }
+        // Terminal set to Read: only looking commands run by themselves.
+        if tool == "Bash", b.tools.level("shell") == .read, !Self.readOnlyCommand(command) {
+            ask(rid, bot: b, tool: tool, input: input, why: "The terminal is set to Read, and this could change something."); return
+        }
         guard b.autoReview else { ask(rid, bot: b, tool: tool, input: input, why: nil); return }
         let recent = (threads[b.id] ?? []).last { $0.kind == .user || $0.kind == .handoff }?.text ?? ""
         let rules = b.rules.filter { $0.tool == nil }.map { "- \($0.effect == .ask ? "Ask first" : "Allow"): \($0.text)" }.joined(separator: "\n")
@@ -492,6 +523,17 @@ final class Harness: ObservableObject {
         return c.contains("application \"spotify\"") || c.contains("application \"music\"") || c.contains("set volume")
     }
 
+    /// Commands that only look: listing, sizes, searching, reading.
+    static func readOnlyCommand(_ cmd: String) -> Bool {
+        let c = cmd.lowercased()
+        if [">", "-delete", "-exec", " rm", "mv ", "cp ", "chmod", "sudo", "kill", "tee "].contains(where: c.contains) { return false }
+        let ok = ["ls", "du", "df", "find", "cat", "head", "tail", "grep", "rg", "wc", "stat", "file", "pwd", "echo", "which", "sw_vers",
+                  "system_profiler", "pmset", "sort", "uniq", "awk", "cut", "mdfind", "mdls", "date", "uptime", "top", "ps", "diskutil", "tree", "xargs"]
+        // Every command in a pipe or chain has to be a looking one.
+        let parts = c.components(separatedBy: CharacterSet(charactersIn: "|;&")).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        return !parts.isEmpty && parts.allSatisfy { p in ok.contains(String(p.split(separator: " ").first ?? "")) }
+    }
+
     static func riskReason(_ cmd: String) -> String {
         let c = cmd.lowercased()
         if c.contains("tel:") || c.contains("facetime") { return "Places a call through your iPhone." }
@@ -514,8 +556,10 @@ final class Harness: ObservableObject {
         add(b.id, BotEvent(kind: .approval, text: what, tool: tool, detail: detail, request: rid, decision: nil, reason: why))
         if let i = runs.firstIndex(where: { $0.bot == b.id && $0.status == .running }) { runs[i].status = .needsYou }
         planner?.notify(id: "approve-\(rid)", title: "\(b.name) wants to \(what)", body: why ?? (detail ?? ""), action: "plain://bots?id=\(b.id)")
-        if AppUsage.secondsIdle() > 300 {
-            planner?.remoteNotify("\(b.name) wants to \(what): \(String((detail ?? "").prefix(200)))\(why.map { "\n\($0)" } ?? "")\n\nReply allow or deny.")
+        // Not answered on the Mac within three minutes: it comes to the phone.
+        let text = "\(b.name) wants to \(what): \(String((detail ?? "").prefix(200)))\(why.map { "\n\($0)" } ?? "")\n\nReply allow or deny."
+        DispatchQueue.main.asyncAfter(deadline: .now() + 180) { [weak self] in
+            if self?.waiting[rid] != nil { self?.planner?.remoteNotify(text) }
         }
     }
 

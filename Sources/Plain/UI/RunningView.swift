@@ -51,6 +51,7 @@ struct RunningScreen: View {
             header
             if model.isTracker { countUp } else { countdown }
             controls
+            NeedsYouCard()
             if !onBreak { AgendaCard(model: model, compact: true) }
             if model.isTracker || model.plan?.lockIn == true, model.plan?.taskID == nil, !onBreak { attach }
             soundRow

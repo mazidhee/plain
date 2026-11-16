@@ -409,6 +409,12 @@ struct ApprovalCard: View {
         } else { card }
     }
 
+    @ViewBuilder private func buttons(_ rid: String) -> some View {
+        PButton("Allow once", .primary) { harness.decide(rid, allow: true) }.keyboardShortcut(.return, modifiers: .command).fixedSize()
+        PButton("Always allow") { harness.decide(rid, allow: true, always: true) }.fixedSize()
+        PButton("Deny", .quiet) { harness.decide(rid, allow: false) }.keyboardShortcut(.escape, modifiers: []).fixedSize()
+    }
+
     private var card: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
@@ -424,12 +430,21 @@ struct ApprovalCard: View {
             if let d = event.decision {
                 Text(d).font(.system(size: 12, weight: .medium)).foregroundStyle(d == "Denied" ? P.busy : P.free)
             } else if let rid = event.request {
-                HStack(spacing: 8) {
-                    PButton("Allow once", .primary) { harness.decide(rid, allow: true) }.keyboardShortcut(.return, modifiers: .command)
-                    PButton("Always allow") { harness.decide(rid, allow: true, always: true) }
-                    Spacer()
-                    PButton("Deny", .quiet) { harness.decide(rid, allow: false) }.keyboardShortcut(.escape, modifiers: [])
-                    Text("⌘↩ allow · ⎋ deny").font(.system(size: 11)).foregroundStyle(P.dim)
+                // Wide: one row with the shortcuts. Narrow (the chat pane): buttons only, never cut short.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        buttons(rid)
+                        Spacer(minLength: 8)
+                        Text("⌘↩ allow · ⎋ deny").font(.system(size: 11)).foregroundStyle(P.dim).fixedSize()
+                    }
+                    HStack(spacing: 6) { buttons(rid); Spacer(minLength: 0) }
+                    VStack(alignment: .leading, spacing: 6) {
+                        PButton("Allow once", .primary) { harness.decide(rid, allow: true) }.fixedSize()
+                        HStack(spacing: 6) {
+                            PButton("Always allow") { harness.decide(rid, allow: true, always: true) }.fixedSize()
+                            PButton("Deny", .quiet) { harness.decide(rid, allow: false) }.fixedSize()
+                        }
+                    }
                 }
             }
         }
@@ -513,6 +528,9 @@ struct Replay: View {
             }
             if steps.count > 1 { Slider(value: $index.value, in: 0...Double(steps.count - 1), step: 1).tint(P.lamp) }
         }
+        .focusable()
+        .onKeyPress(.leftArrow) { index.value = max(0, index.value - 1); return .handled }
+        .onKeyPress(.rightArrow) { index.value = min(Double(steps.count - 1), index.value + 1); return .handled }
         .padding(12)
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(P.ink1))
     }

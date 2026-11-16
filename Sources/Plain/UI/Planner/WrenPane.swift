@@ -4,6 +4,7 @@ import SwiftUI
 struct WrenPane: View {
     @ObservedObject var planner: Planner
     var openChats: () -> Void = {}
+    @StateObject private var teaching = Box(false)
 
     var body: some View {
         VStack(spacing: 0) {
@@ -16,12 +17,14 @@ struct WrenPane: View {
                         .font(.system(size: 12)).foregroundStyle(planner.claudeProblem == nil ? P.dim : P.busy).lineLimit(planner.claudeProblem == nil ? 1 : 2)
                 }
                 Spacer()
+                HeaderIcon(symbol: "record.circle", help: "Teach a task: do it once while \(planner.identity.displayName) watches") { teaching.value.toggle() }
                 HeaderIcon(symbol: "square.and.pencil", help: "New chat") { planner.newChat() }
                     .disabled(planner.messages.isEmpty)
                 HeaderIcon(symbol: "clock.arrow.circlepath", help: "All chats", action: openChats)
             }
             .padding(.leading, 20).padding(.trailing, 14).padding(.bottom, 14)
             Rectangle().fill(P.rule).frame(height: 1)
+            if teaching.value { TeachStart(planner: planner) { teaching.value = false } }
             WrenThread(planner: planner)
         }
         .background(P.ink1)
@@ -56,6 +59,7 @@ struct WrenThread: View {
     var wide = false
     @StateObject private var draft = Box("")
     @StateObject private var listener = Listener()
+    @ObservedObject private var harness = Harness.shared
 
     var body: some View {
         VStack(spacing: 0) {
@@ -70,7 +74,9 @@ struct WrenThread: View {
                             MessageView(planner: planner, message: m)
                         }
                         if planner.pending != nil { PendingCard(planner: planner) }
-                        if let w = planner.working {
+                        if harness.isWorking(Harness.handsID) {
+                            HandsCard(harness: harness)
+                        } else if let w = planner.working {
                             HStack(alignment: .top, spacing: 10) { WrenAvatar(size: 24); StepList(steps: [], pending: w).padding(.top, 5) }
                         }
                         Color.clear.frame(height: 1).id("end")
@@ -296,6 +302,7 @@ struct MessageView: View {
                     if let e = message.email { EmailCard(planner: planner, message: message, draft: e) }
                     if let id = message.mailID, let item = planner.mail.first(where: { $0.id == id }) { MailReplyCard(planner: planner, item: item, compact: true) }
                     if let t = message.tidy { TidyCard(planner: planner, message: message, plan: t) }
+                    if let r = message.teach { TeachReview(planner: planner, record: r) }
                 }
             }
         }
@@ -481,6 +488,137 @@ struct TidyCard: View {
                     Spacer(minLength: 0)
                 }
                 Text("\(plan.moves.count) moves. Nothing is deleted, and you can undo it.").font(.system(size: 11.5)).foregroundStyle(P.dim)
+            }
+        }
+    }
+}
+
+/// What Wren is doing on the Mac right now: each step with how long it took, questions for you inline, Stop.
+struct HandsCard: View {
+    @ObservedObject var harness: Harness
+    @StateObject private var pulse = Box(false)
+
+    var body: some View {
+        let events = harness.current(Harness.handsID)
+        let steps = events.filter { $0.kind == .tool }
+        let asks = events.filter { $0.kind == .approval && $0.decision == nil }
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                WrenAvatar(size: 24)
+                Text(asks.isEmpty ? "Working on it" : "Needs your OK").font(.system(size: 13, weight: .semibold)).foregroundStyle(asks.isEmpty ? P.cream : P.lamp)
+                Spacer()
+                PButton("Stop", .quiet) { harness.stop(Harness.handsID) }
+            }
+            if steps.count > 6 { Text("and \(steps.count - 6) earlier steps").font(.system(size: 11.5)).foregroundStyle(P.dim).padding(.leading, 34) }
+            ForEach(Array(steps.suffix(6).enumerated()), id: \.element.id) { i, e in
+                let last = i == min(steps.count, 6) - 1 && asks.isEmpty
+                HStack(spacing: 8) {
+                    Image(systemName: last ? "circle.dotted" : "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(last ? P.lamp : P.free).frame(width: 12)
+                    Text(e.text).font(.system(size: 12.5)).foregroundStyle(last ? P.cream : P.dust).lineLimit(1)
+                        .opacity(last && pulse.value ? 0.55 : 1)
+                    Spacer(minLength: 6)
+                    Text(duration(e, in: events)).font(.system(size: 11).monospacedDigit()).foregroundStyle(P.dim)
+                }
+                .padding(.leading, 34)
+            }
+            if harness.driving == Harness.handsID, let shot = harness.screens[Harness.handsID], let img = NSImage(contentsOfFile: shot) {
+                Image(nsImage: img).resizable().aspectRatio(contentMode: .fit).frame(maxHeight: 150)
+                    .clipShape(RoundedRectangle(cornerRadius: 8)).overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(P.rule2))
+                    .padding(.leading, 34)
+            }
+            ForEach(asks) { a in ApprovalCard(harness: harness, event: a).padding(.leading, 34) }
+        }
+        .onAppear { withAnimation(.easeInOut(duration: 0.8).repeatForever()) { pulse.value = true } }
+    }
+
+    /// How long a step took: until the next thing happened, or "…" while it's the one running.
+    private func duration(_ e: BotEvent, in all: [BotEvent]) -> String {
+        guard let i = all.firstIndex(where: { $0.id == e.id }), i + 1 < all.count else { return "…" }
+        let s = Int(all[i + 1].at.timeIntervalSince(e.at).rounded())
+        return s < 1 ? "<1s" : Harness.seconds(s)
+    }
+}
+
+/// Say what you'll show, then 3, 2, 1, and Plain watches you do it.
+struct TeachStart: View {
+    @ObservedObject var planner: Planner
+    var close: () -> Void
+    @StateObject private var goal = Box("")
+    @StateObject private var count = Box(0)
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Teach \(planner.identity.displayName) a task").font(.system(size: 13, weight: .semibold)).foregroundStyle(P.cream)
+            Text("Do it once, the normal way. Plain notes each app, what you click and what you type (never passwords), for up to ten minutes.")
+                .font(.system(size: 12)).foregroundStyle(P.dust).fixedSize(horizontal: false, vertical: true)
+            TextField("", text: $goal.value, prompt: Text("What will you show? e.g. export last week's Mixpanel events").foregroundColor(P.dim))
+                .textFieldStyle(.plain).font(.system(size: 12.5)).foregroundStyle(P.cream)
+                .padding(.horizontal, 10).frame(height: 30).background(RoundedRectangle(cornerRadius: 8).fill(P.ink2))
+            HStack(spacing: 8) {
+                if count.value > 0 {
+                    Text("\(count.value)").font(.system(size: 18, weight: .semibold).monospacedDigit()).foregroundStyle(P.lamp)
+                } else {
+                    PButton("Start", .primary) { begin() }.disabled(goal.value.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+                PButton("Cancel", .quiet, action: close)
+            }
+        }
+        .padding(.horizontal, 18).padding(.vertical, 14)
+        .background(P.ink2.opacity(0.5))
+        .overlay(alignment: .bottom) { Rectangle().fill(P.rule).frame(height: 1) }
+    }
+
+    private func begin() {
+        count.value = 3
+        func tick() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                count.value -= 1
+                if count.value > 0 { tick(); return }
+                let g = goal.value
+                close()
+                NSApp.hide(nil)
+                TeachRecorder.shared.start(bot: Harness.shared.hands().id, goal: g)
+            }
+        }
+        tick()
+    }
+}
+
+/// The recorded steps, numbered, each with the screenshot from its click, to check before the skill is used.
+struct TeachReview: View {
+    @ObservedObject var planner: Planner
+    var record: TeachRecord
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Check the steps, and tell me anything that should ask you first.")
+                .font(.system(size: 12)).foregroundStyle(P.cream)
+                .padding(.horizontal, 10).padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 8).fill(P.lamp.opacity(0.12)))
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(P.lamp.opacity(0.3)))
+            VStack(spacing: 0) {
+                ForEach(Array(record.steps.prefix(12).enumerated()), id: \.offset) { i, step in
+                    let parts = step.split(separator: "]", maxSplits: 1)
+                    let text = parts.count == 2 ? parts[1].trimmingCharacters(in: .whitespaces) : step
+                    HStack(spacing: 10) {
+                        Text("\(i + 1)").font(.system(size: 12, weight: .bold).monospacedDigit()).foregroundStyle(P.lamp).frame(width: 18, alignment: .leading)
+                        if let img = NSImage(contentsOfFile: (record.dir as NSString).appendingPathComponent("shot-\(i + 1).png")) {
+                            Image(nsImage: img).resizable().aspectRatio(contentMode: .fill).frame(width: 54, height: 34).clipShape(RoundedRectangle(cornerRadius: 5))
+                        }
+                        Text(text).font(.system(size: 12.5)).foregroundStyle(P.cream).lineLimit(2)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.vertical, 6)
+                    if i < min(record.steps.count, 12) - 1 { Rectangle().fill(P.rule).frame(height: 1) }
+                }
+            }
+            if record.steps.count > 12 { Text("and \(record.steps.count - 12) more").font(.system(size: 11.5)).foregroundStyle(P.dim) }
+            HStack(spacing: 8) {
+                PButton("Try it on a safe example", .primary) {
+                    planner.handOff("Try the skill you just saved from my recording (\(record.goal)) on a safe example. Ask before anything that changes or sends things, and tell me how it went.")
+                }
+                PButton("Open skills", .quiet) { NSWorkspace.shared.open(BotFiles.skills) }
             }
         }
     }

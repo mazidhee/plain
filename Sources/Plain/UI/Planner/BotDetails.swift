@@ -211,14 +211,18 @@ struct RoutineRow: View {
                 Button { open.value.toggle() } label: {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(routine.title).font(.system(size: 12.5, weight: .medium)).foregroundStyle(routine.paused ? P.dim : P.cream).lineLimit(1)
-                        Text(routine.paused ? "Paused" : routine.schedule.text).font(.system(size: 11.5)).foregroundStyle(P.dust)
+                        Text(routine.paused ? "Paused" : routine.schedule.text + (routine.schedule.next(last: routine.runs.first?.start).map { " · next \(BotRoutine.Schedule.when($0))" } ?? ""))
+                            .font(.system(size: 11.5)).foregroundStyle(P.dust).lineLimit(1)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                if let last = routine.runs.first {
-                    Circle().fill(last.status == .succeeded ? P.free : last.status == .failed ? P.busy : P.lamp).frame(width: 6, height: 6)
-                        .help("\(last.status.rawValue.capitalized) \(Day.dayLabel(last.start)) \(Day.time.string(from: last.start))")
+                // The last five runs, newest on the right.
+                HStack(spacing: 3) {
+                    ForEach(routine.runs.prefix(5).reversed()) { r in
+                        Circle().fill(r.status == .succeeded ? P.free : r.status == .failed ? P.busy : P.lamp).frame(width: 6, height: 6)
+                            .help("\(r.status.rawValue.capitalized) \(Day.dayLabel(r.start)) \(Day.time.string(from: r.start))")
+                    }
                 }
                 icon("play.fill", "Test: run it now") { harness.runRoutine(bot, routine.id) }
                 icon(routine.paused ? "playpause.fill" : "pause.fill", routine.paused ? "Resume" : "Pause") { harness.updateRoutine(bot, routine.id) { $0.paused.toggle() } }
@@ -256,9 +260,19 @@ struct TasksPage: View {
             Color.clear.frame(height: 52)
             VStack(alignment: .leading, spacing: 6) {
                 Text("Tasks").font(.system(size: 26, weight: .semibold)).foregroundStyle(P.cream).tracking(-0.3)
-                Text("What your bots are doing and have done. About $\(String(format: "%.2f", harness.weekCost())) of plan usage this week.").foregroundStyle(P.dust)
+                Text("What \(Planner.shared.identity.displayName) and its helpers are doing and have done. About $\(String(format: "%.2f", harness.weekCost())) of plan usage this week.").foregroundStyle(P.dust)
             }
             .padding(.horizontal, 28)
+            let all = harness.bots.flatMap { b in (harness.routines[b.id] ?? []).map { (b.id, $0) } }
+            if !all.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("ROUTINES").font(.system(size: 11, weight: .semibold)).tracking(0.7).foregroundStyle(P.dim)
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 10)], spacing: 10) {
+                        ForEach(all, id: \.1.id) { pair in RoutineRow(harness: harness, bot: pair.0, routine: pair.1) }
+                    }
+                }
+                .padding(.horizontal, 28).padding(.top, 20)
+            }
             HStack(alignment: .top, spacing: 14) {
                 column("Running", .running)
                 column("Needs you", .needsYou)

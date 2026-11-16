@@ -213,6 +213,15 @@ struct WrenMessage: Codable, Identifiable, Equatable {
     var mailID: String?
     /// Moves proposed for a folder, waiting for a yes.
     var tidy: TidyPlan?
+    /// A task the user showed by doing it, to check as a skill.
+    var teach: TeachRecord?
+}
+
+/// What Teach a task recorded: the goal, each step, and the folder with a screenshot per click.
+struct TeachRecord: Codable, Equatable {
+    var goal: String
+    var steps: [String]
+    var dir: String
 }
 
 /// A weekly class from a pasted timetable.
@@ -350,14 +359,24 @@ final class WrenMemory {
     }
 
     /// Adds lines, replacing any that start the same way (same subject, newer lesson).
-    func learn(_ new: [String]) {
+    func learn(_ new: [String], from source: String = "the chat") {
         var all = lines
+        var src = sources
+        let stamp = Day.dayLabel(Date()) == "today" ? { let f = DateFormatter(); f.setLocalizedDateFormatFromTemplate("d MMM"); return f.string(from: Date()) }() : Day.dayLabel(Date())
         for line in new.map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) }) where !line.isEmpty {
             let head = line.lowercased().prefix(24)
             all.removeAll { $0.lowercased().hasPrefix(head) }
             all.append(line)
+            src[line] = "From \(source) · \(stamp)"
         }
         lines = all
+        sources = src
+    }
+
+    /// Where each line came from ("From the chat · 16 Nov"), kept beside the file.
+    var sources: [String: String] {
+        get { JSONFiles.load([String: String].self, from: url.deletingLastPathComponent().appendingPathComponent("wren-memory-sources.json")) ?? [:] }
+        set { JSONFiles.save(newValue, to: url.deletingLastPathComponent().appendingPathComponent("wren-memory-sources.json")) }
     }
 }
 

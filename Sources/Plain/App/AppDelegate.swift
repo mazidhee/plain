@@ -101,6 +101,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         planner.onNudge = { [weak self] block in self?.nudgePanel.show(block) }
         planner.objectWillChange.receive(on: RunLoop.main)
             .sink { [weak self] in DispatchQueue.main.async { self?.updateIcon() } }.store(in: &cancellables)
+        Harness.shared.objectWillChange.debounce(for: .milliseconds(300), scheduler: RunLoop.main)
+            .sink { [weak self] in self?.updateIcon() }.store(in: &cancellables)
         planner.start()
         // The menu bar's "in 12m" counts down even when nothing else changes.
         Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in self?.updateIcon() }
@@ -185,6 +187,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         if model.prompt != nil && !model.settings.islandEnabled { title = " ✦" }
         // Between sessions: what's on now, or next, from today's plan.
         if !model.isRunning, title.isEmpty, let line = planner.menuBarLine() { title = " " + line }
+        // Questions and drafts waiting on you, as a count beside Wren.
+        let waiting = Harness.shared.openRequests.count + (planner.pending != nil ? 1 : 0)
+        if waiting > 0 { title += (title.isEmpty ? " " : "  ") + "● \(waiting)" }
         let key = "\(activity.rawValue)-\(tick)-\(color)-\(title)"
         guard key != lastIconKey else { return }
         lastIconKey = key

@@ -30,6 +30,39 @@ struct Bot: Codable, Identifiable, Equatable {
         var plain = true
         /// Looking at the screen and using apps by clicking and typing, after the user's OK each task.
         var screen = true
+        /// Areas allowed to look but not change things: "plain", "files", "shell", "screen".
+        var readOnly: [String] = []
+
+        enum Level: String, CaseIterable { case off, read, act
+            var title: String { self == .off ? "Off" : self == .read ? "Read" : "Read and act" }
+        }
+
+        func level(_ area: String) -> Level {
+            let on: Bool
+            switch area {
+            case "web": on = web
+            case "files": on = files
+            case "shell": on = shell
+            case "plain": on = plain
+            case "screen": on = screen
+            default: on = false
+            }
+            return !on ? .off : readOnly.contains(area) ? .read : .act
+        }
+
+        mutating func set(_ area: String, _ l: Level) {
+            let on = l != .off
+            switch area {
+            case "web": web = on
+            case "files": files = on
+            case "shell": shell = on
+            case "plain": plain = on
+            case "screen": screen = on
+            default: break
+            }
+            readOnly.removeAll { $0 == area }
+            if l == .read { readOnly.append(area) }
+        }
 
         init() {}
         init(from d: Decoder) throws {
@@ -39,6 +72,7 @@ struct Bot: Codable, Identifiable, Equatable {
             shell = (try? c.decode(Bool.self, forKey: .shell)) ?? true
             plain = (try? c.decode(Bool.self, forKey: .plain)) ?? true
             screen = (try? c.decode(Bool.self, forKey: .screen)) ?? true
+            readOnly = (try? c.decode([String].self, forKey: .readOnly)) ?? []
         }
     }
 
@@ -136,6 +170,31 @@ struct BotRoutine: Codable, Identifiable, Equatable {
             else if t.contains("weekend") { days = [1, 7] }
             else { for (k, v) in names where t.contains(k) { days.append(v) } }
             return Schedule(time: time, weekdays: days.sorted())
+        }
+
+        /// When it next runs, after the last run.
+        func next(after now: Date = Date(), last: Date?) -> Date? {
+            if let m = everyMinutes { return max(now, (last ?? now).addingTimeInterval(Double(max(5, m)) * 60)) }
+            guard let time else { return nil }
+            let cal = Calendar.current
+            for d in 0..<8 {
+                guard let day = cal.date(byAdding: .day, value: d, to: cal.startOfDay(for: now)), let at = Day.at(day, time) else { continue }
+                let wd = cal.component(.weekday, from: day)
+                guard weekdays.isEmpty || weekdays.contains(wd), at > now else { continue }
+                if let last, cal.isDate(last, inSameDayAs: at), last >= at { continue }
+                return at
+            }
+            return nil
+        }
+
+        /// "tomorrow 8:00 am", "Fri 5:30 pm", "in 40 min".
+        static func when(_ d: Date, now: Date = Date()) -> String {
+            let cal = Calendar.current
+            if d.timeIntervalSince(now) < 3600 { return "in \(max(1, Int(d.timeIntervalSince(now) / 60))) min" }
+            if cal.isDateInToday(d) { return "today \(Day.time.string(from: d))" }
+            if cal.isDateInTomorrow(d) { return "tomorrow \(Day.time.string(from: d))" }
+            let f = DateFormatter(); f.setLocalizedDateFormatFromTemplate("EEE")
+            return "\(f.string(from: d)) \(Day.time.string(from: d))"
         }
 
         /// Whether a run is due now, given the last one.

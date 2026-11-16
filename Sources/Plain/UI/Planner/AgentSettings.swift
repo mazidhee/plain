@@ -58,9 +58,16 @@ struct AgentSettings: View {
                 SRow(title: "Talk instead of typing", detail: "Press the microphone in the chat and speak. It sends when you stop. Turned into text on this Mac.") { EmptyView() }
             }
 
+            AccessCard(planner: planner)
+            MemoryCard(planner: planner)
             mailCard
             PhoneSection(planner: planner, bridge: planner.imessage, telegram: planner.telegram)
             permissions
+            SCard(title: "Helpers", footer: "Either way, everything still asks before it sends, moves or deletes.") {
+                SRow(title: "Make my own bots too", detail: "Off: you talk to \(name), and it starts helper agents by itself when a job needs them. On: you can also make and manage separate bots in the sidebar.") {
+                    PSwitch(on: Binding(get: { Harness.shared.showBots }, set: { Harness.shared.showBots = $0; planner.objectWillChange.send() }))
+                }
+            }
         }
     }
 
@@ -303,6 +310,78 @@ private struct WakeRow: View {
     var body: some View {
         SRow(title: "Listen for \"Hey \(name)\"", detail: voice.wakeOn ? voice.wakeStatus : "Say \"Hey \(name)\" and then what you want. Uses a little battery while on.") {
             PSwitch(on: $voice.wakeOn)
+        }
+    }
+}
+
+/// What Wren may use, area by area: Off, Read (look only), or Read and act. Each with why it wants it.
+struct AccessCard: View {
+    @ObservedObject var planner: Planner
+    @ObservedObject var harness = Harness.shared
+
+    private let areas: [(String, String, String, UInt32, String, [Bot.Tools.Level])] = [
+        ("plain", "Your day, mail and to-dos", "To plan, sort mail and draft replies. Nothing sends without you.", 0x2F6FD8, "envelope.fill", [.off, .read, .act]),
+        ("web", "The web", "To look things up and read pages.", 0x3A7D8C, "globe", [.off, .act]),
+        ("files", "Files", "To read your files, and write in Plain Bots when acting.", 0x8A6D3B, "doc.fill", [.off, .read, .act]),
+        ("shell", "Terminal", "Read: only looking (sizes, searches) runs by itself. Changes ask.", 0x7A4E2D, "terminal.fill", [.off, .read, .act]),
+        ("screen", "Your screen", "To use apps that have no other way in. Asks each task.", 0x3A7D5A, "macwindow", [.off, .read, .act]),
+    ]
+
+    var body: some View {
+        let hands = harness.hands()
+        SCard(title: "What \(planner.identity.displayName) can use", footer: "Deleting, installing, controlling other apps and sending anything always ask, whatever's set here.") {
+            ForEach(Array(areas.enumerated()), id: \.offset) { i, a in
+                if i > 0 { SDivider() }
+                SRow(icon: .init(symbol: a.4, bg: a.3), title: a.1, detail: a.2) {
+                    Segmented(options: a.5.map { ($0.rawValue, a.5.count == 2 && $0 == .act ? "On" : $0.title) },
+                              value: Binding(get: { hands.tools.level(a.0).rawValue },
+                                             set: { v in harness.update(hands.id) { $0.tools.set(a.0, Bot.Tools.Level(rawValue: v) ?? .act) } }))
+                }
+            }
+        }
+    }
+}
+
+/// Everything Wren remembers about you, where each came from, searchable, with Undo.
+struct MemoryCard: View {
+    @ObservedObject var planner: Planner
+    @StateObject private var query = Box("")
+    @StateObject private var undo = Box<(String, String)?>(nil)
+
+    var body: some View {
+        let lines = planner.memory.lines
+        let src = planner.memory.sources
+        let q = query.value.lowercased()
+        let shown = q.isEmpty ? lines : lines.filter { $0.lowercased().contains(q) }
+        SCard(title: "What \(planner.identity.displayName) remembers", footer: "It reads these before planning and working. Remove anything that's wrong.") {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(P.dim)
+                TextField("", text: $query.value, prompt: Text("Search memory").foregroundColor(P.dim)).textFieldStyle(.plain).font(.system(size: 12.5)).foregroundStyle(P.cream)
+                if let u = undo.value {
+                    Text("Forgot it.").font(.system(size: 12)).foregroundStyle(P.dust)
+                    PButton("Undo", .quiet) {
+                        planner.memory.learn([u.0], from: "the chat")
+                        var s = planner.memory.sources; s[u.0] = u.1; planner.memory.sources = s
+                        undo.value = nil
+                        planner.objectWillChange.send()
+                    }
+                }
+            }
+            .padding(.horizontal, 16).frame(height: 40)
+            if lines.isEmpty {
+                SDivider()
+                SRow(title: "Nothing yet", detail: "It learns from the chat, from how your days go, and while working on your Mac.") { EmptyView() }
+            }
+            ForEach(shown, id: \.self) { l in
+                SDivider()
+                SRow(title: l, detail: src[l] ?? "From earlier") {
+                    RemoveButton(help: "Forget") {
+                        undo.value = (l, src[l] ?? "From earlier")
+                        planner.forgetMemory(l)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 6) { if undo.value?.0 == l { undo.value = nil } }
+                    }
+                }
+            }
         }
     }
 }

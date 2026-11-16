@@ -175,13 +175,21 @@ enum PlannerSnapshot {
         func run(_ b: Bot, _ t: String, _ st: Harness.RunRecord.Status, _ at: String, _ sum: String = "") -> Harness.RunRecord {
             Harness.RunRecord(id: UUID().uuidString, bot: b.id, title: t, start: Day.at(day, at)!, status: st, cost: 0.4, summary: sum)
         }
-        Harness.shared.preview(bots: [scout, penny, tidy], threads: [scout.id: thread], routines: [scout.id: [nightly]], runs: [
+        var handsBot = Bot(name: "Wren", label: "Voice", color: 0xF2C46D, symbol: "waveform"); handsBot.id = Harness.handsID
+        let handsThread: [BotEvent] = [
+            ev(.user, "What's taking up the most space on my Mac?", "17:20"),
+            ev(.tool, "Ran a command", "17:20", tool: "Bash", detail: "du -sh ~/* | sort -rh | head"),
+            ev(.tool, "Started a helper: look inside Library caches", "17:20", tool: "Task"),
+            ev(.tool, "Ran a command", "17:21", tool: "Bash", detail: "find ~ -size +1G"),
+            ev(.approval, "run a command", "17:21", tool: "Bash", detail: "rm -rf ~/Library/Caches/com.spotify.client", request: "r2", reason: "Deletes files."),
+        ]
+        Harness.shared.preview(bots: [scout, penny, tidy, handsBot], threads: [scout.id: thread, Harness.handsID: handsThread], routines: [scout.id: [nightly]], runs: [
             run(scout, "Set that up as a nightly script", .needsYou, "09:20", "Wants to install requests and psycopg2."),
             run(penny, "Draft replies to this morning's mail", .running, "09:18"),
             run(scout, "Compare Mixpanel's export API with Amplitude's", .done, "09:12", "The brief is in Plain Bots/mixpanel-vs-amplitude.md."),
             run(tidy, "Routine: Weekly Downloads tidy", .done, "08:30", "Proposed 41 moves into 5 folders."),
             run(penny, "Find the BCG application deadline", .failed, "08:05", "Gmail search needed the Mail app open."),
-        ], working: [penny.id, scout.id])
+        ], working: [penny.id, scout.id, Harness.handsID])
         shot("planner-bots", .bots)
         shot("planner-tasks", .tasks)
         let group = Harness.shared.createGroup(name: "Scout, Penny and Tidy", members: [scout.id, penny.id, tidy.id])

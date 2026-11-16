@@ -65,7 +65,15 @@ final class TeachRecorder: ObservableObject {
         app supports it, the screen tools where it doesn't), how to check it worked, what to give back, and what must ask \
         me first. Then show me the draft in a few short lines.
         """
-        Harness.shared.send(message, to: bot)
+        if bot == Harness.handsID {
+            // Wren's own: shown in the chat to check, then turned into a skill in the background.
+            var m = WrenMessage(role: .wren, text: "I watched \(steps.count) steps. I'm writing them up as a skill; check them below.")
+            m.teach = TeachRecord(goal: goal, steps: steps, dir: dir.path)
+            Planner.shared.post(m)
+            Planner.shared.handOff(message)
+        } else {
+            Harness.shared.send(message, to: bot)
+        }
         self.bot = nil
     }
 

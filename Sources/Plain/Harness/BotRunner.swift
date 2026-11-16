@@ -18,7 +18,8 @@ final class BotRunner {
 
     /// What the bot may do without asking, and what it may never do.
     static func toolFlags(_ bot: Bot) -> (allowed: [String], disallowed: [String]) {
-        var allowed = ["Read", "Glob", "Grep", "TodoWrite", "Skill"]
+        // Task / Agent: Claude Code's own helper agents, so one bot can split a job across several.
+        var allowed = ["Read", "Glob", "Grep", "TodoWrite", "Skill", "Task", "Agent"]
         var disallowed: [String] = ["NotebookEdit"]
         if bot.tools.web { allowed += ["WebSearch", "WebFetch"] } else { disallowed += ["WebSearch", "WebFetch"] }
         if !bot.tools.files { disallowed += ["Write", "Edit", "MultiEdit"] }
@@ -28,6 +29,12 @@ final class BotRunner {
         if !bot.tools.plain { disallowed += ["mcp__plain__today", "mcp__plain__mail_waiting", "mcp__plain__draft_email", "mcp__plain__add_todo"] }
         // Screen tools aren't pre-allowed: the first use in a task asks the user (see Harness.approve).
         if !bot.tools.screen { disallowed += screenTools.map { "mcp__plain__\($0)" } }
+        // Read only: it can look, not change.
+        let t = bot.tools
+        if t.level("files") == .read { disallowed += ["Write", "Edit", "MultiEdit"] }
+        if t.level("files") == .off { disallowed += ["Read", "Glob", "Grep"]; allowed.removeAll { ["Read", "Glob", "Grep"].contains($0) } }
+        if t.level("plain") == .read { disallowed += ["mcp__plain__draft_email", "mcp__plain__add_todo"]; allowed.removeAll { $0 == "mcp__plain__draft_email" || $0 == "mcp__plain__add_todo" } }
+        if t.level("screen") == .read { disallowed += ["screen_click", "screen_type", "screen_key", "screen_scroll", "screen_open_app"].map { "mcp__plain__\($0)" } }
         return (allowed, disallowed)
     }
 
@@ -170,6 +177,7 @@ final class BotRunner {
         case "WebSearch": return ("Searched the web: \(s("query"))", nil)
         case "WebFetch": return ("Read \(URL(string: s("url"))?.host ?? s("url"))", s("url"))
         case "TodoWrite", "ToolSearch": return nil
+        case "Task", "Agent": return ("Started a helper: \(s("description").isEmpty ? "a side job" : s("description"))", s("prompt").isEmpty ? nil : String(s("prompt").prefix(400)))
         case "Skill": return ("Used the \(s("skill")) skill", nil)
         case "mcp__plain__approve": return nil
         case "mcp__plain__remember": return ("Remembered: \(s("line"))", nil)

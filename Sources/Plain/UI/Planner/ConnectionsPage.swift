@@ -383,20 +383,6 @@ struct ConnectionsPage: View {
             }
         }
 
-        let lines = planner.memory.lines
-        SCard(title: "What \(name) has learned", footer: lines.isEmpty ? nil : "\(name) reads these before planning. Remove anything that's wrong.") {
-            if lines.isEmpty {
-                SRow(title: "Nothing yet", detail: "\(name) learns from how each planned day actually goes.") { EmptyView() }
-            }
-            ForEach(Array(lines.enumerated()), id: \.offset) { i, l in
-                if i > 0 { SDivider() }
-                SRow(title: l) { RemoveButton(help: "Forget") { planner.forgetMemory(l) } }
-            }
-            if !lines.isEmpty {
-                SDivider()
-                SRow(title: "wren-memory.md") { PButton("Open the file", .quiet) { NSWorkspace.shared.open(planner.memory.url) } }
-            }
-        }
     }
 
     private static func list(_ items: [String]) -> String {

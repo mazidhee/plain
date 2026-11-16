@@ -141,8 +141,10 @@ struct Sidebar: View {
             .padding(.horizontal, 10)
             .padding(.bottom, 12)
 
-            botList
-            groupList
+            if harness.showBots {
+                botList
+                groupList
+            }
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {

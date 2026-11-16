@@ -818,7 +818,7 @@ final class Planner: ObservableObject {
             }
         }
         if timed > 0 { steps.append("Put times on \(timed) to-do\(timed == 1 ? "" : "s") in Things 4") }
-        memory.learn(p.learned)
+        memory.learn(p.learned, from: "how your days went")
         if !p.learned.isEmpty { steps.append("Learned: \(p.learned.joined(separator: " "))") }
         store.save(p)
         let saved = p
@@ -1546,7 +1546,12 @@ final class Planner: ObservableObject {
         h.whenDone(hands.id) { [weak self] ok, text in
             guard let self else { return }
             self.working = nil
-            var m = WrenMessage(role: .wren, text: ok ? text : "That didn't finish: \(text)", steps: ["Worked on your Mac · steps in Bots → \(hands.name)"])
+            let steps = h.current(hands.id).filter { $0.kind == .tool }
+            let verbs = steps.map { $0.text.components(separatedBy: CharacterSet(charactersIn: ":·")).first?.trimmingCharacters(in: .whitespaces) ?? "" }
+            var seen: [String] = []
+            for v in verbs where !v.isEmpty && !seen.contains(v) { seen.append(v) }
+            let line = steps.isEmpty ? [] : ["\(steps.count) step\(steps.count == 1 ? "" : "s") · \(seen.prefix(3).joined(separator: ", ").lowercased())"]
+            var m = WrenMessage(role: .wren, text: ok ? text : "That didn't finish: \(text)", steps: line)
             m.via = remote
             self.post(m)
             if remote != nil { self.remoteNotify(m.text) }

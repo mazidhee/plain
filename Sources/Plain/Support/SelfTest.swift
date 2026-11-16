@@ -653,6 +653,13 @@ enum SelfTest {
         func lb(_ id: String, _ a: String, _ e: String) -> PlanBlock { var x = PlanBlock(kind: .work, title: id, start: Day.at(lday, a)!, end: Day.at(lday, e)!, busy: true); x.id = id; return x }
         let ln = DayTimeline.lanes([lb("a", "11:00", "11:30"), lb("b", "11:15", "11:45"), lb("c", "11:50", "12:00"), lb("d", "11:30", "11:40")])
         check(ln["a"]! == (0, 2) && ln["b"]! == (1, 2) && ln["d"]! == (0, 2) && ln["c"]! == (0, 1), "overlapping blocks share lanes", "\(ln)")
+                check(Harness.readOnlyCommand("du -sk ~/Downloads/* | sort -rn | head -5") && Harness.readOnlyCommand("find ~ -size +500M") && !Harness.readOnlyCommand("find ~ -name x -delete") && !Harness.readOnlyCommand("ls > out.txt") && !Harness.readOnlyCommand("python3 x.py"), "read-only commands")
+        var tl = Bot.Tools(); tl.set("files", .read); tl.set("web", .off)
+        check(tl.level("files") == .read && tl.level("web") == .off && tl.level("shell") == .act, "access levels")
+        let tf = BotRunner.toolFlags({ var x = Bot(name: "R"); x.tools = tl; return x }())
+        check(tf.disallowed.contains("Write") && tf.allowed.contains("Read") && tf.allowed.contains("Task"), "read-only files keep reading; helpers allowed")
+        let nmon = Day.at(Day.date("2031-11-17")!, "09:00")!
+        check(BotRoutine.Schedule(time: "08:00", weekdays: Array(2...6)).next(after: nmon, last: nil) == Day.at(Day.date("2031-11-18")!, "08:00"), "routine next run")
                 check(args.contains("--permission-prompt-tool") && args.contains("mcp__plain__approve") && args.suffix(2) == ["--resume", "abc"], "bot run arguments")
     }
 
