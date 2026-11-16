@@ -128,6 +128,19 @@ if let bot = argument(after: "--mcp") {
         }
     }
     exit(0)
+} else if args.contains("--shortcut-check") {
+    // Which of a few shortcuts Plain could claim right now, and why not.
+    _ = NSApplication.shared
+    import_check: do {
+        let tries: [(String, UInt32, UInt32)] = [("⌥Space", 49, 0x800), ("⌘Space", 49, 0x100), ("⌃⌥W", 13, 0x1800), ("⌃⌥Space", 49, 0x1800)]
+        for (label, key, mods) in tries {
+            let s = Shortcut(keyCode: key, modifiers: mods, label: label)
+            if let c = s.conflict { print("\(label): \(c)"); continue }
+            let hk = HotKey(keyCode: key, modifiers: mods) {}
+            print("\(label): \(hk == nil ? "taken by another app" : "free")")
+        }
+    }
+    exit(0)
 } else if args.contains("--group-check") {
     // A scratch group: one message to everyone, then one that @mentions a single bot.
     _ = NSApplication.shared

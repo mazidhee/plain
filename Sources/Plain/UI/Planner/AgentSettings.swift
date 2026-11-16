@@ -43,9 +43,14 @@ struct AgentSettings: View {
                     PButton("Listen", .quiet) { Speaker.shared.say("Hi\(planner.identity.userName.isEmpty ? "" : " \(planner.identity.userName)"), I'm \(name). Your next block is at two.", voice: planner.identity.voice) }
                 }
                 SDivider()
-                SRow(title: "Talk from anywhere", detail: "Press ⌥Space in any app and say what you want: \"play some Burna Boy on Spotify\", \"what's next today?\", \"open my bank recon folder\". It answers out loud.") {
-                    Text("⌥ Space").font(.system(size: 12, weight: .semibold, design: .rounded)).foregroundStyle(P.cream)
-                        .padding(.horizontal, 8).frame(height: 24).background(RoundedRectangle(cornerRadius: 6).fill(P.ink3))
+                SRow(title: "Start a timer from anywhere", detail: "Quick start for a focus session. Change it in the timer's settings, from the menu bar.") {
+                    Text(AppModel.shared.settings.hotkeyEnabled ? HotKeyPreset.named(AppModel.shared.settings.hotkey).label : "Off")
+                        .font(.system(size: 12.5, weight: .semibold, design: .rounded)).foregroundStyle(P.dust)
+                        .padding(.horizontal, 10).frame(minWidth: 84).frame(height: 26).background(RoundedRectangle(cornerRadius: 6).fill(P.ink2))
+                }
+                SDivider()
+                SRow(title: "Talk from anywhere", detail: "Press your shortcut in any app and say what you want: \"play some Burna Boy on Spotify\", \"what's next today?\", \"open my bank recon folder\". It answers out loud. Click the shortcut to change it.") {
+                    VoiceShortcutField()
                 }
                 SDivider()
                 SRow(title: "Listen for \"Hey \(name)\"", detail: "Listens on this Mac only, never sent anywhere. Uses a little battery while on.") {
@@ -221,4 +226,9 @@ struct PhoneSection: View {
             if let button { PButton(button, .quiet, action: action) }
         }
     }
+}
+
+private struct VoiceShortcutField: View {
+    @ObservedObject var voice = VoiceController.shared
+    var body: some View { ShortcutRecorder(current: voice.shortcut) { voice.setShortcut($0) } }
 }

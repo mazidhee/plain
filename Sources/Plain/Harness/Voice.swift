@@ -25,10 +25,35 @@ final class VoiceController: ObservableObject {
     private var hide: DispatchWorkItem?
     private var harness: Harness { Harness.shared }
 
+    /// The shortcut that starts talking; nil is off.
+    @Published private(set) var shortcut: Shortcut?
+
     func install() {
-        // ⌥Space: kVK_Space with optionKey.
-        hotKey = HotKey(keyCode: 49, modifiers: UInt32(optionKey)) { [weak self] in self?.toggle() }
+        let saved = UserDefaults.standard.data(forKey: "voiceShortcut")
+        let s: Shortcut? = saved == nil ? .voiceDefault : (try? JSONDecoder().decode(Shortcut?.self, from: saved!)) ?? nil
+        _ = setShortcut(s)
         if wakeOn { wake.start() }
+    }
+
+    /// Claims the shortcut. If macOS or another app already has it, says which and keeps the old one.
+    func setShortcut(_ s: Shortcut?) -> String? {
+        if let s, let taken = s.conflict, !s.label.isEmpty { return "\(taken), so pressing it could open that instead. Pick another, or change it there first." }
+        let old = shortcut
+        hotKey = nil
+        guard let s else {
+            shortcut = nil
+            UserDefaults.standard.set(try? JSONEncoder().encode(Shortcut?.none), forKey: "voiceShortcut")
+            return nil
+        }
+        if let hk = HotKey(keyCode: s.keyCode, modifiers: s.modifiers, action: { [weak self] in self?.toggle() }) {
+            hotKey = hk
+            shortcut = s
+            UserDefaults.standard.set(try? JSONEncoder().encode(Optional(s)), forKey: "voiceShortcut")
+            return nil
+        }
+        // Taken by another app: put the old one back.
+        if let o = old { hotKey = HotKey(keyCode: o.keyCode, modifiers: o.modifiers) { [weak self] in self?.toggle() } }
+        return "Another app already uses \(s.label), so Plain can't have it. Try another."
     }
 
     func toggle() {
