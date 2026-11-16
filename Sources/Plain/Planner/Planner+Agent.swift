@@ -179,11 +179,24 @@ extension Planner {
         change(&mail[i])
     }
 
-    /// Sends the reply through Mail, in the thread.
+    /// The reply as a new email to the sender, "Re: subject", with the original quoted. Finding the original
+    /// inside Mail by script is very slow on Gmail (it searches All Mail), so it isn't looked up; mail apps
+    /// still group it in the same conversation by subject.
+    private func replyMail(_ item: MailItem, _ text: String, send: Bool, _ done: @escaping (String?) -> Void) {
+        let account = mailAccount(item.account)
+        let subject = item.subject.lowercased().hasPrefix("re:") ? item.subject : "Re: \(item.subject)"
+        let when = DateFormatter.localizedString(from: item.received, dateStyle: .medium, timeStyle: .short)
+        // The whole original, read from Mail's files on disk (quick), else the snippet kept at triage.
+        let original = String((AppleMail.body(account: item.account ?? "", rowID: item.rowID) ?? item.snippet).prefix(4000))
+        let quoted = original.isEmpty ? "" : "\n\nOn \(when), \(item.from) wrote:\n" + original.split(separator: "\n", omittingEmptySubsequences: false).map { "> \($0)" }.joined(separator: "\n")
+        AppleMail.compose(account: account?.id ?? "", from: account?.email ?? "", to: [item.address], subject: subject, text: text + quoted, send: send, done: done)
+    }
+
+    /// Sends the reply through Mail.
     func sendReply(_ id: String, text: String, reply: ((String) -> Void)? = nil) {
         guard let item = mail.first(where: { $0.id == id }) else { return }
-        setMail(id) { $0.draft = text }
-        AppleMail.reply(account: item.account ?? "", messageID: item.messageID, text: text, send: true) { [weak self] err in
+        setMail(id) { $0.draft = text; if $0.why.hasPrefix("Didn't send") { $0.why = "" } }
+        replyMail(item, text, send: true) { [weak self] err in
             guard let self else { return }
             if let err {
                 self.setMail(id) { $0.why = "Didn't send: \(err)" }
@@ -222,7 +235,7 @@ extension Planner {
     func openReply(_ id: String, text: String) {
         guard let item = mail.first(where: { $0.id == id }) else { return }
         setMail(id) { $0.draft = text }
-        AppleMail.reply(account: item.account ?? "", messageID: item.messageID, text: text, send: false) { [weak self] err in
+        replyMail(item, text, send: false) { [weak self] err in
             if err != nil { AppleMail.open(messageID: item.messageID) }
             else { self?.setMail(id) { $0.state = .done; $0.handled = Date() } }
         }
