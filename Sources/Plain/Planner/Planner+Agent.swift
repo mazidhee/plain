@@ -90,8 +90,24 @@ extension Planner {
             var todo: String?
             var minutes: Int?
             var draft: String?
+            enum K: String, CodingKey { case id, kind, urgent, why, todo, minutes, draft }
+            /// The id may come back as a number, minutes as text: take either.
+            init(from d: Decoder) throws {
+                let c = try d.container(keyedBy: K.self)
+                id = (try? c.decode(String.self, forKey: .id)) ?? (try? c.decode(Int64.self, forKey: .id)).map { "\($0)" } ?? ""
+                kind = (try? c.decode(String.self, forKey: .kind)) ?? "fyi"
+                urgent = (try? c.decode(Bool.self, forKey: .urgent)) ?? ((try? c.decode(String.self, forKey: .urgent)) == "true")
+                why = try? c.decode(String.self, forKey: .why)
+                todo = try? c.decode(String.self, forKey: .todo)
+                minutes = (try? c.decode(Int.self, forKey: .minutes)) ?? (try? c.decode(String.self, forKey: .minutes)).flatMap { Int($0.filter(\.isNumber)) }
+                draft = try? c.decode(String.self, forKey: .draft)
+            }
         }
         var items: [Item]
+        enum K: String, CodingKey { case items }
+        init(from d: Decoder) throws {
+            items = ((try? d.container(keyedBy: K.self).decode([Planner.Lenient<Item>].self, forKey: .items)) ?? []).compactMap(\.value)
+        }
     }
 
     static let triageSystem = """

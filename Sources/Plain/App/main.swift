@@ -141,6 +141,16 @@ if let bot = argument(after: "--mcp") {
         }
     }
     exit(0)
+} else if let text = argument(after: "--chat-check") {
+    // One message through Wren's chat, start to finish, in whatever data folder is set. Prints the answer.
+    _ = NSApplication.shared
+    let p = Planner.shared
+    p.send(text)
+    let t0 = Date()
+    while (p.working != nil || p.messages.last?.role != .wren) && Date().timeIntervalSince(t0) < 240 { RunLoop.main.run(until: Date().addingTimeInterval(0.5)) }
+    if let m = p.messages.last { print("steps: \(m.steps)\nanswer: \(m.text)") }
+    print("pending change: \(p.pending.map { "\($0.blocks.count) blocks" } ?? "none")")
+    exit(0)
 } else if args.contains("--hands-check") {
     // The hands bot on a real, read-only job: the biggest things in Downloads.
     _ = NSApplication.shared

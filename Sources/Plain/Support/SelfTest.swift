@@ -660,6 +660,8 @@ enum SelfTest {
         check(tf.disallowed.contains("Write") && tf.allowed.contains("Read") && tf.allowed.contains("Task"), "read-only files keep reading; helpers allowed")
         let nmon = Day.at(Day.date("2031-11-17")!, "09:00")!
         check(BotRoutine.Schedule(time: "08:00", weekdays: Array(2...6)).next(after: nmon, last: nil) == Day.at(Day.date("2031-11-18")!, "08:00"), "routine next run")
+                let loose = try? JSONDecoder().decode(Planner.ChatAnswer.self, from: Data(#"{"reply":"Planned.","remember":"Runs 3 days a week","skip":"x","blocks":[{"kind":"workout","title":"Run","start":"21:00","end":"21:40"},{"title":"broken"}],"email":{"to":"kenny@x.com","subject":"s","body":"b"}}"#.utf8))
+        check(loose?.reply == "Planned." && loose?.remember == ["Runs 3 days a week"] && loose?.skip == ["x"] && loose?.blocks?.count == 1 && loose?.email?.to == ["kenny@x.com"], "chat answers forgive odd shapes")
                 check(args.contains("--permission-prompt-tool") && args.contains("mcp__plain__approve") && args.suffix(2) == ["--resume", "abc"], "bot run arguments")
     }
 

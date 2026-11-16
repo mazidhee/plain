@@ -625,6 +625,25 @@ final class Planner: ObservableObject {
         var skip: [String]?
         var reasoning: String?
         var learned: [String]?
+
+        init(blocks: [Block], skip: [String]? = nil, reasoning: String? = nil, learned: [String]? = nil) {
+            self.blocks = blocks; self.skip = skip; self.reasoning = reasoning; self.learned = learned
+        }
+
+        enum K: String, CodingKey { case blocks, skip, reasoning, learned }
+
+        /// Forgiving like the chat answer: a bad block is dropped, a single string is a list of one.
+        init(from d: Decoder) throws {
+            let c = try d.container(keyedBy: K.self)
+            func strings(_ k: K) -> [String]? {
+                if let a = try? c.decode([String].self, forKey: k) { return a }
+                return (try? c.decode(String.self, forKey: k)).map { [$0] }
+            }
+            blocks = ((try? c.decode([Lenient<Block>].self, forKey: .blocks)) ?? []).compactMap(\.value)
+            skip = strings(.skip)
+            reasoning = (try? c.decode(String.self, forKey: .reasoning)) ?? strings(.reasoning)?.joined(separator: " ")
+            learned = strings(.learned)
+        }
     }
 
     static let system = """
@@ -899,7 +918,13 @@ final class Planner: ObservableObject {
         let url = folder.appendingPathComponent("\(key).md")
         do { try note.write(to: url, atomically: true, encoding: .utf8) } catch { return nil }
         if var p = store.load(key) { p.summaryPath = url.path; store.save(p) }
-        await MainActor.run { self.say("Today's note is in \(folder.lastPathComponent).", steps: ["Wrote \(key).md"]) }
+        // Rewritten whenever the check-in opens, but said in the chat once a day.
+        await MainActor.run {
+            let flag = "noteSaid-\(key)"
+            guard !UserDefaults.standard.bool(forKey: flag) else { return }
+            UserDefaults.standard.set(true, forKey: flag)
+            self.say("Today's note is in \(folder.lastPathComponent).", steps: ["Wrote \(key).md"])
+        }
         return url
     }
 
@@ -1410,6 +1435,45 @@ final class Planner: ObservableObject {
         var handoff: String?
         struct Email: Decodable { var to: [String]; var subject: String; var body: String; var from: String? }
         struct MailReply: Decodable { var id: String; var text: String }
+
+        enum K: String, CodingKey { case reply, timetable, until, routine, blocks, skip, remember, profile, email, mailReply, tidy, handoff }
+
+        /// Forgiving: a field Claude shaped differently ("remember" as one sentence, a bad block) is taken as
+        /// it can be or left out, instead of losing the whole answer.
+        init(from d: Decoder) throws {
+            let c = try d.container(keyedBy: K.self)
+            func strings(_ k: K) -> [String]? {
+                if let a = try? c.decode([String].self, forKey: k) { return a }
+                if let one = try? c.decode(String.self, forKey: k), !one.isEmpty { return [one] }
+                return nil
+            }
+            func list<T: Decodable>(_ k: K, _ t: T.Type) -> [T]? {
+                guard let items = try? c.decode([Lenient<T>].self, forKey: k) else { return (try? c.decode(T.self, forKey: k)).map { [$0] } }
+                let ok = items.compactMap(\.value)
+                return ok.isEmpty ? nil : ok
+            }
+            reply = (try? c.decode(String.self, forKey: .reply)) ?? ""
+            timetable = list(.timetable, Class.self)
+            until = try? c.decode(String.self, forKey: .until)
+            routine = try? c.decode(NewRoutine.self, forKey: .routine)
+            blocks = list(.blocks, DraftAnswer.Block.self)
+            skip = strings(.skip)
+            remember = strings(.remember)
+            profile = try? c.decode(WrenProfile.Update.self, forKey: .profile)
+            if var e = try? c.decode(Email.self, forKey: .email) { e.to = e.to.filter { !$0.isEmpty }; email = e }
+            else if let e = try? c.decode(EmailOne.self, forKey: .email) { email = Email(to: [e.to], subject: e.subject, body: e.body, from: e.from) }
+            mailReply = try? c.decode(MailReply.self, forKey: .mailReply)
+            tidy = try? c.decode(String.self, forKey: .tidy)
+            handoff = try? c.decode(String.self, forKey: .handoff)
+            if reply.isEmpty && blocks == nil && handoff == nil && email == nil { reply = "Done." }
+        }
+        private struct EmailOne: Decodable { var to: String; var subject: String; var body: String; var from: String? }
+    }
+
+    /// One element of a list that may fail to decode on its own, without failing the list.
+    struct Lenient<T: Decodable>: Decodable {
+        let value: T?
+        init(from d: Decoder) throws { value = try? T(from: d) }
     }
 
     static let chatSystem = """
