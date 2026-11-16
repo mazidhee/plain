@@ -141,6 +141,25 @@ if let bot = argument(after: "--mcp") {
         }
     }
     exit(0)
+} else if args.contains("--hands-check") {
+    // The hands bot on a real, read-only job: the biggest things in Downloads.
+    _ = NSApplication.shared
+    let h = Harness.shared
+    h.start(planner: Planner.shared)
+    let b = h.hands()
+    var answer = ""
+    h.whenDone(b.id) { ok, t in answer = (ok ? "" : "FAILED: ") + t }
+    h.send("Find the 5 biggest files or folders in ~/Downloads and tell me their sizes.", to: b.id)
+    let t0 = Date()
+    while answer.isEmpty && Date().timeIntervalSince(t0) < 300 {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+        if let card = (h.threads[b.id] ?? []).first(where: { $0.kind == .approval && $0.decision == nil }), let rid = card.request {
+            print("asked: \(card.text) — \(card.detail ?? "")"); h.decide(rid, allow: false)
+        }
+    }
+    for e in h.threads[b.id] ?? [] where e.kind == .tool { print("step: \(e.text) \(e.detail.map { "· " + $0.prefix(90) } ?? "")") }
+    print("answer: \(answer.prefix(600))")
+    exit(0)
 } else if args.contains("--group-check") {
     // A scratch group: one message to everyone, then one that @mentions a single bot.
     _ = NSApplication.shared

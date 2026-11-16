@@ -46,6 +46,10 @@ final class Harness: ObservableObject {
     private var handoffs: [String: String] = [:]
     private var timer: Timer?
     private var routineTimer: Timer?
+    /// Called once when a bot's next run ends: (finished, its answer).
+    private var waiters: [String: [(Bool, String) -> Void]] = [:]
+
+    func whenDone(_ bot: String, _ f: @escaping (Bool, String) -> Void) { waiters[bot, default: []].append(f) }
     weak var planner: Planner?
 
     private var botsURL: URL { PlainPaths.file("bots.json") }
@@ -81,15 +85,16 @@ final class Harness: ObservableObject {
     find files, check their day. Be quick. Prefer AppleScript (osascript) for apps that support it: Spotify and Music \
     (for a song by name, search with the screen or use "open location \"spotify:search:…\"" then play), Safari, Finder, \
     Notes, Calendar, Reminders. Use the screen tools when there's no other way. Calls go through their iPhone with \
-    `open tel:NUMBER` (find numbers in Contacts with AppleScript); that always asks them first. Your reply is spoken \
-    aloud: one or two short sentences, no lists, no markdown.
+    `open tel:NUMBER` (find numbers in Contacts with AppleScript); that always asks them first. For disk space, use \
+    `du` and `find` (read-only); never delete without asking. Keep answers short; when a request says it was said out \
+    loud, answer in one or two plain sentences with no lists.
     """
 
     @discardableResult
     func hands() -> Bot {
         let name = planner?.identity.displayName ?? "Wren"
         if let b = bot(Self.handsID) {
-            if b.name != name { update(b.id) { $0.name = name } }
+            if b.name != name || b.job != Self.handsJob { update(b.id) { $0.name = name; $0.job = Self.handsJob } }
             return bot(Self.handsID)!
         }
         var b = Bot(name: name, label: "Voice", job: Self.handsJob, color: 0xF2C46D, symbol: "waveform")
@@ -231,6 +236,7 @@ final class Harness: ObservableObject {
                 planner?.notify(id: "bot-\(runner.runID)", title: o.ok ? "\(name) is done" : "\(name) stopped", body: String(o.text.prefix(180)), action: "plain://bots?id=\(id)")
             }
         }
+        if routine == nil, let ws = waiters.removeValue(forKey: id) { for w in ws { w(o.ok, o.text) } }
         // An answer for the bot that asked.
         if let asker = handoffs.removeValue(forKey: runner.runID) {
             send("\(o.ok ? "" : "(It couldn't finish.) ")\(o.text)", to: asker, from: id, answer: true)

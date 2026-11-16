@@ -104,7 +104,7 @@ final class VoiceController: ObservableObject {
         }
         let b = harness.hands()
         since = harness.threads[b.id]?.count ?? 0
-        harness.send(t, to: b.id)
+        harness.send(t + "\n(Said out loud; answer in one or two sentences.)", to: b.id)
         phase = .working
         follow()
     }

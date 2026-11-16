@@ -1407,6 +1407,7 @@ final class Planner: ObservableObject {
         var email: Email?
         var mailReply: MailReply?
         var tidy: String?
+        var handoff: String?
         struct Email: Decodable { var to: [String]; var subject: String; var body: String; var from: String? }
         struct MailReply: Decodable { var id: String; var text: String }
     }
@@ -1436,9 +1437,13 @@ final class Planner: ObservableObject {
       "from": "work" or "personal"}. Work matters go from work; friends, family and their own life from personal.
     - Nothing is sent until they press Send or text "send", so say it's drafted, never that it's sent.
     - To tidy or clean up a folder on their Mac (Downloads, Desktop, Documents), return "tidy": the folder. \
-      You'll look through it next; nothing moves until they approve. Other actions on their Mac you can't do \
-      yet: say so plainly.
-    Answer with JSON only: {"reply","timetable","until","routine","blocks","skip","remember","profile","email","mailReply","tidy"} (omit what you don't use).
+      You'll look through it next; nothing moves until they approve.
+    - For anything else to do on their Mac or the web (find what's taking up space, look for a file, play music, \
+      open things, research something, check settings), return "handoff": a clear, complete instruction. Your hands \
+      (a bot with the terminal, the web and the screen) do it in the background and the answer comes back here. \
+      Reading and looking run straight away; deleting, moving, installing or sending always ask them first. \
+      In "reply" say you're on it, in a few words.
+    Answer with JSON only: {"reply","timetable","until","routine","blocks","skip","remember","profile","email","mailReply","tidy","handoff"} (omit what you don't use).
     """
 
     private var remoteVia: String?
@@ -1529,6 +1534,24 @@ final class Planner: ObservableObject {
         }
         onRemoteReply = nil
         if let folder = a.tidy { proposeTidy(folder) }
+        if let job = a.handoff?.trimmingCharacters(in: .whitespacesAndNewlines), !job.isEmpty { handOff(job) }
+    }
+
+    /// Gives a job to the hands bot, and brings its answer back into this chat (and to the phone if it came from there).
+    func handOff(_ job: String) {
+        let h = Harness.shared
+        let hands = h.hands()
+        let remote = remoteVia
+        working = "Working on your Mac"
+        h.whenDone(hands.id) { [weak self] ok, text in
+            guard let self else { return }
+            self.working = nil
+            var m = WrenMessage(role: .wren, text: ok ? text : "That didn't finish: \(text)", steps: ["Worked on your Mac · steps in Bots → \(hands.name)"])
+            m.via = remote
+            self.post(m)
+            if remote != nil { self.remoteNotify(m.text) }
+        }
+        h.send(job + "\n\nAnswer for the user in a few short sentences or a short list; they'll read it in their chat.", to: hands.id)
     }
 
     /// An error as a person would say it; the details go to claude.log.
