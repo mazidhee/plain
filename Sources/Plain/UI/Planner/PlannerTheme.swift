@@ -61,7 +61,7 @@ final class ThemeStore: ObservableObject {
     static let shared = ThemeStore()
     @Published var theme: PTheme { didSet { UserDefaults.standard.set(theme.rawValue, forKey: "plannerTheme"); P.current = theme.palette } }
     init() {
-        theme = PTheme(rawValue: UserDefaults.standard.string(forKey: "plannerTheme") ?? "") ?? .ember
+        theme = PTheme(rawValue: ProcessInfo.processInfo.environment["PLAIN_THEME"] ?? UserDefaults.standard.string(forKey: "plannerTheme") ?? "") ?? .ember
         P.current = theme.palette
     }
     /// For "Match macOS": picks again when the system switches.

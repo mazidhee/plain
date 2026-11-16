@@ -550,7 +550,7 @@ struct CalendarHeat: View {
                                     .overlay {
                                         if cell > 20 {
                                             Text("\(cal.component(.day, from: d.0))").font(Theme.rounded(9, .semibold))
-                                                .foregroundStyle(d.1 == 0 ? Theme.faint : Double(d.1) / Double(max(1, peak)) > 0.5 ? Theme.bg : Theme.text)
+                                                .foregroundStyle(d.1 == 0 ? Theme.faint : Double(d.1) / Double(max(1, peak)) > 0.5 ? Theme.onAccent : Theme.text)
                                         }
                                     }
                                     .help("\(d.0.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())): \(Duration.short(d.1))")

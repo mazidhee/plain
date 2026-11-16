@@ -24,6 +24,7 @@ enum PlannerSnapshot {
         let events = [
             CalendarEvent(id: "ds", title: "Distributed Systems", start: at("09:00"), end: at("11:00"), location: "LT2", busy: true, source: .outlook, tags: ["Class"]),
             CalendarEvent(id: "kenny", title: "Sync with Kenny", start: at("11:15"), end: at("11:45"), location: "Teams", busy: true, source: .outlook),
+            CalendarEvent(id: "recon", title: "Bank reconciliation dashboard", start: at("11:00"), end: at("11:30"), location: "Teams", busy: true, source: .outlook),
             CalendarEvent(id: "dm", title: "Data Mining", start: at("14:00"), end: at("16:00"), location: "Lab 3", busy: true, source: .outlook, tags: ["Class"]),
             CalendarEvent(id: "riskac", title: "Risk AC", start: at("16:15"), end: at("17:00"), location: "Teams", busy: true, source: .outlook),
         ]

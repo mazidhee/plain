@@ -9,7 +9,8 @@ struct DayTimeline: View {
     var now: Date
     var onStart: (PlanBlock) -> Void
 
-    static let hour: CGFloat = 60
+    /// Points per hour: enough that a ten-minute block still reads on one line.
+    static let hour: CGFloat = 100
     var range: (Int, Int) {
         let hs = blocks.map { Calendar.current.component(.hour, from: $0.start) }
         let he = blocks.map { Calendar.current.component(.hour, from: $0.end) + 1 }
@@ -43,14 +44,16 @@ struct DayTimeline: View {
                     ZStack(alignment: .topLeading) {
                         ForEach(lo..<hi, id: \.self) { h in
                             Rectangle().fill(P.rule).frame(height: 1).offset(y: CGFloat(h - lo) * Self.hour)
-                            Rectangle().fill(Color(hex: 0x261F1A)).frame(height: 1).offset(y: CGFloat(h - lo) * Self.hour + Self.hour / 2)
+                            Rectangle().fill(P.rule.opacity(0.45)).frame(height: 1).offset(y: CGFloat(h - lo) * Self.hour + Self.hour / 2)
                         }
                         GeometryReader { geo in
                             let w = geo.size.width - 16
+                            let lanes = Self.lanes(blocks)
                             ForEach(blocks) { b in
-                                let (x, bw) = column(b, width: w)
-                                BlockView(block: b, draft: b.state == .draft && !b.isFixed, onStart: onStart)
-                                    .frame(width: bw, height: max(16, CGFloat(b.minutes) / 60 * Self.hour - 3))
+                                let (x, bw) = column(b, width: w, lanes: lanes)
+                                let h = max(14, CGFloat(b.minutes) / 60 * Self.hour - 2)
+                                BlockView(block: b, draft: b.state == .draft && !b.isFixed, height: h, onStart: onStart)
+                                    .frame(width: bw, height: h)
                                     .offset(x: x, y: y(b.start))
                             }
                             // Teams status lane
@@ -86,12 +89,36 @@ struct DayTimeline: View {
         DispatchQueue.main.async { proxy.scrollTo(target, anchor: .top) }
     }
 
-    /// A removed class and the block replacing it sit side by side.
-    private func column(_ b: PlanBlock, width: CGFloat) -> (CGFloat, CGFloat) {
-        let half = width / 2 - 4
-        if b.state == .removed && blocks.contains(where: { $0.replaces == b.id }) { return (0, half) }
-        if b.replaces != nil { return (width / 2 + 4, half) }
-        return (0, width)
+    /// Blocks that overlap in time share the width side by side: each gets a lane, and every block in an
+    /// overlapping group knows how many lanes the group needs. Returns id → (lane, lanes).
+    static func lanes(_ blocks: [PlanBlock]) -> [String: (Int, Int)] {
+        let sorted = blocks.sorted { ($0.start, $1.end) < ($1.start, $0.end) }
+        var out: [String: (Int, Int)] = [:]
+        var group: [PlanBlock] = []
+        var laneEnds: [Date] = []
+        var groupEnd = Date.distantPast
+        func close() {
+            for b in group { out[b.id] = (out[b.id]?.0 ?? 0, max(1, laneEnds.count)) }
+            group = []; laneEnds = []
+        }
+        for b in sorted {
+            if b.start >= groupEnd { close() }
+            let lane = laneEnds.firstIndex { $0 <= b.start } ?? laneEnds.count
+            if lane == laneEnds.count { laneEnds.append(b.end) } else { laneEnds[lane] = b.end }
+            out[b.id] = (lane, 0)
+            group.append(b)
+            groupEnd = max(groupEnd, b.end)
+        }
+        close()
+        return out
+    }
+
+    private func column(_ b: PlanBlock, width: CGFloat, lanes: [String: (Int, Int)]) -> (CGFloat, CGFloat) {
+        let (lane, count) = lanes[b.id] ?? (0, 1)
+        guard count > 1 else { return (0, width) }
+        let gap: CGFloat = 4
+        let w = (width - gap * CGFloat(count - 1)) / CGFloat(count)
+        return (CGFloat(lane) * (w + gap), w)
     }
 
     private func hourLabel(_ h: Int) -> String {
@@ -187,29 +214,30 @@ struct PixelDisc: View {
 struct BlockView: View {
     var block: PlanBlock
     var draft: Bool
+    /// Its height on the timeline, in points.
+    var height: CGFloat = 60
     var onStart: (PlanBlock) -> Void
     @StateObject private var hover = Box(false)
 
     var body: some View {
         let c = P.color(block.kind)
-        let height = CGFloat(block.minutes)
-        let short = height < 46
+        let short = height < 48
         let removed = block.state == .removed
         let rest = block.kind == .rest
         ZStack(alignment: .topLeading) {
             background(c, rest: rest, removed: removed)
             if short {
                 HStack(spacing: 8) {
-                    title(c, removed: removed, rest: rest, hideTiny: height < 20 && rest)
-                    if !rest { meta(c, removed: removed).layoutPriority(-1) }
+                    title(c, removed: removed, rest: rest, hideTiny: false, small: height < 26)
+                    if !rest || height >= 22 { meta(c, removed: removed, small: height < 26).layoutPriority(-1) }
                     Spacer(minLength: 0)
                 }
-                .padding(.horizontal, 10)
+                .padding(.horizontal, height < 26 ? 8 : 10)
                 .frame(maxHeight: .infinity)
             } else {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 8) {
-                        title(c, removed: removed, rest: rest, hideTiny: false)
+                        title(c, removed: removed, rest: rest, hideTiny: false, small: false)
                         Spacer(minLength: 0)
                         if hover.value && (block.kind == .focus || block.kind == .study || block.kind == .work) && !block.isFixed {
                             Button { onStart(block) } label: {
@@ -217,7 +245,7 @@ struct BlockView: View {
                             }.buttonStyle(.plain)
                         }
                     }
-                    if !rest { meta(c, removed: removed) }
+                    if !rest { meta(c, removed: removed, small: false) }
                     if let items = block.items, height >= 70 {
                         VStack(alignment: .leading, spacing: 3) {
                             ForEach(items.prefix(Int((height - 50) / 18))) { i in
@@ -244,7 +272,7 @@ struct BlockView: View {
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
         if rest {
             shape.fill(Color.clear)
-                .overlay(Hatch().stroke(Color(hex: 0x2a221d), lineWidth: 1).clipShape(shape))
+                .overlay(Hatch().stroke(P.rule, lineWidth: 1).clipShape(shape))
                 .overlay(shape.strokeBorder(P.rule2, style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
         } else if removed {
             shape.strokeBorder(P.rule2, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
@@ -256,14 +284,14 @@ struct BlockView: View {
         }
     }
 
-    private func title(_ c: Color, removed: Bool, rest: Bool, hideTiny: Bool) -> some View {
+    private func title(_ c: Color, removed: Bool, rest: Bool, hideTiny: Bool, small: Bool) -> some View {
         HStack(spacing: 7) {
             if !rest {
-                BlockBadge(block: block, size: 14)
+                BlockBadge(block: block, size: small ? 11 : 14)
             }
             if !hideTiny {
                 Text(block.title)
-                    .font(.system(size: rest ? 12 : 13, weight: rest ? .medium : .semibold))
+                    .font(.system(size: small ? 11.5 : rest ? 12 : 13, weight: rest ? .medium : .semibold))
                     .foregroundStyle(removed ? P.dim : rest ? P.dust : P.cream)
                     .strikethrough(removed, color: P.dim)
                     .lineLimit(1)
@@ -271,9 +299,10 @@ struct BlockView: View {
         }
     }
 
-    private func meta(_ c: Color, removed: Bool) -> some View {
-        Text(Day.range(block.start, block.end) + (block.note.map { ", \($0)" } ?? ""))
-            .font(.system(size: 11.5))
+    private func meta(_ c: Color, removed: Bool, small: Bool) -> some View {
+        let note = block.note?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return Text(Day.range(block.start, block.end) + (note.isEmpty ? "" : " · \(note)"))
+            .font(.system(size: small ? 11 : 11.5))
             .foregroundStyle(removed ? P.dim : c.opacity(0.55).blended(with: P.cream))
             .lineLimit(1)
     }

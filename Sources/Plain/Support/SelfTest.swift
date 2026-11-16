@@ -649,6 +649,10 @@ enum SelfTest {
         check(wl.after("Hey Wren play some music") == "play some music" && wl.after("hey ren, what's next") == "what's next" && wl.after("hey Rin") == "" && wl.after("hello there") == nil && wl.after("hey friend") == nil, "wake phrase")
         check(Shortcut.voiceDefault.label == "⌃⌥W", "voice shortcut default")
         check(PTheme.allCases.count == 7 && !PTheme.paper.palette.dark && PTheme.midnight.palette.dark, "themes")
+                let lday = Day.date("2031-11-17")!
+        func lb(_ id: String, _ a: String, _ e: String) -> PlanBlock { var x = PlanBlock(kind: .work, title: id, start: Day.at(lday, a)!, end: Day.at(lday, e)!, busy: true); x.id = id; return x }
+        let ln = DayTimeline.lanes([lb("a", "11:00", "11:30"), lb("b", "11:15", "11:45"), lb("c", "11:50", "12:00"), lb("d", "11:30", "11:40")])
+        check(ln["a"]! == (0, 2) && ln["b"]! == (1, 2) && ln["d"]! == (0, 2) && ln["c"]! == (0, 1), "overlapping blocks share lanes", "\(ln)")
                 check(args.contains("--permission-prompt-tool") && args.contains("mcp__plain__approve") && args.suffix(2) == ["--resume", "abc"], "bot run arguments")
     }
 

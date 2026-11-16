@@ -218,7 +218,7 @@ struct HomePane: View {
                 Spacer(minLength: 0)
                 Text("↩").font(TypeScale.meta).opacity(0.55)
             }
-            .foregroundStyle(Theme.bg)
+            .foregroundStyle(Theme.onAccent)
             .padding(.horizontal, Space.l)
             .frame(height: 44)
             .background(RoundedRectangle(cornerRadius: Radius.button, style: .continuous).fill(accent))
@@ -503,7 +503,7 @@ struct ModeMenu: View {
         }
         .padding(Space.xs)
         .frame(width: 280)
-        .background(RoundedRectangle(cornerRadius: Radius.button, style: .continuous).fill(Color(hex: 0x2E241F)))
+        .background(RoundedRectangle(cornerRadius: Radius.button, style: .continuous).fill(Theme.cardHi))
         .overlay(RoundedRectangle(cornerRadius: Radius.button, style: .continuous).strokeBorder(.white.opacity(0.07)))
         .shadow(color: .black.opacity(0.45), radius: 18, x: 0, y: 10)
     }
@@ -626,7 +626,7 @@ struct Segment: View {
     var body: some View {
         Button(action: action) {
             Text(label).font(Theme.rounded(12, selected ? .bold : .medium)).monospacedDigit()
-                .foregroundStyle(selected ? Theme.bg : (hover ? Theme.text : Theme.muted))
+                .foregroundStyle(selected ? Theme.onAccent : (hover ? Theme.text : Theme.muted))
                 .frame(width: 36, height: 26)
                 .background(Capsule().fill(selected ? accent : (hover ? Theme.cardHi : .clear)))
         }
@@ -650,7 +650,7 @@ struct PrimaryButton: View {
                 Image(systemName: symbol).font(.system(size: 13, weight: .bold))
                 Text(label).font(Theme.rounded(15, .bold))
             }
-            .foregroundStyle(Theme.bg)
+            .foregroundStyle(Theme.onAccent)
             .frame(width: width, height: 44)
             .frame(maxWidth: width == nil ? .infinity : nil)
             .padding(.horizontal, width == nil ? 0 : Space.l)

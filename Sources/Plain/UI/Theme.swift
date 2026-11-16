@@ -18,6 +18,8 @@ enum Theme {
     static var accentDeep: Color { ember ? Color(hex: 0xD9774A) : P.busy }
     static var good: Color { ember ? Color(hex: 0x9BC485) : P.free }
     static let study = Color(hex: 0x7DB7DA)
+    /// Text on an accent or category colour: always dark, since those colours are light enough in every theme.
+    static let onAccent = Color(hex: 0x1C1613)
 
     static func color(_ c: Category) -> Color {
         switch c {
@@ -57,7 +59,7 @@ struct Chip: View {
                 .font(Theme.rounded(12, selected ? .semibold : .medium))
                 .lineLimit(1)
                 .fixedSize()
-                .foregroundStyle(selected ? Theme.bg : Theme.text.opacity(0.9))
+                .foregroundStyle(selected ? Theme.onAccent : Theme.text.opacity(0.9))
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
                 .background(
@@ -87,7 +89,7 @@ struct RoundButton: View {
                 Image(systemName: symbol).font(.system(size: size * 0.38, weight: .bold))
                 if let label { Text(label).font(Theme.rounded(12, .semibold)) }
             }
-            .foregroundStyle(prominent ? Theme.bg : Theme.text)
+            .foregroundStyle(prominent ? Theme.onAccent : Theme.text)
             .frame(minWidth: size, minHeight: size)
             .padding(.horizontal, label == nil ? 0 : 10)
             .background(Capsule().fill(prominent ? Theme.accent : (hover ? Theme.cardHi : Theme.card)))

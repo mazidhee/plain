@@ -4,6 +4,7 @@ import SwiftUI
 /// `Plain --snapshot <dir>`: renders the popover, the island and the art to PNGs.
 enum Snapshot {
     static func run(to dir: URL) {
+        _ = ThemeStore.shared
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let model = AppModel.shared
         let cal = Calendar.current

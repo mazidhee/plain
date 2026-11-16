@@ -82,7 +82,7 @@ struct QuickStartView: View {
     }
 
     private func tag(_ s: String, color: Color) -> some View {
-        Text(s).font(Theme.rounded(11, .semibold)).foregroundStyle(Theme.bg)
+        Text(s).font(Theme.rounded(11, .semibold)).foregroundStyle(Theme.onAccent)
             .padding(.horizontal, 8).padding(.vertical, 3)
             .background(Capsule().fill(color))
     }
