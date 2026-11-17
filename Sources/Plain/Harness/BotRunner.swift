@@ -24,7 +24,7 @@ final class BotRunner {
         if bot.tools.web { allowed += ["WebSearch", "WebFetch"] } else { disallowed += ["WebSearch", "WebFetch"] }
         if !bot.tools.files { disallowed += ["Write", "Edit", "MultiEdit"] }
         if !bot.tools.shell { disallowed += ["Bash"] }
-        let plain = ["remember", "message_user", "send_to_bot", "create_routine", "save_skill"] + (bot.tools.plain ? ["today", "mail_waiting", "draft_email", "add_todo"] : [])
+        let plain = ["remember", "message_user", "send_to_bot", "create_routine", "save_skill"] + (bot.tools.plain ? ["today", "mail_waiting", "draft_email", "add_todo", "add_event"] : [])
         allowed += plain.map { "mcp__plain__\($0)" }
         if !bot.tools.plain { disallowed += ["mcp__plain__today", "mcp__plain__mail_waiting", "mcp__plain__draft_email", "mcp__plain__add_todo"] }
         // Screen tools aren't pre-allowed: the first use in a task asks the user (see Harness.approve).
@@ -189,6 +189,7 @@ final class BotRunner {
         case "mcp__plain__mail_waiting": return ("Looked at your mail", nil)
         case "mcp__plain__draft_email": return ("Drafted an email", s("subject"))
         case "mcp__plain__add_todo": return ("Added to Things: \(s("title"))", nil)
+        case "mcp__plain__add_event": return ("Put on your calendar: \(s("title"))", nil)
         case "mcp__plain__screen_look": return ("Looked at the screen", nil)
         case "mcp__plain__screen_controls": return ("Read the controls in \(s("app").isEmpty ? "the app" : s("app"))", nil)
         case "mcp__plain__screen_click":

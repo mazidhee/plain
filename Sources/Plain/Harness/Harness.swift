@@ -375,6 +375,10 @@ final class Harness: ObservableObject {
             let d = p.draftEmail(to: to, subject: s("subject"), body: s("body"), from: s("from").isEmpty ? nil : s("from"))
             add(b.id, BotEvent(kind: .text, text: "Drafted an email for you to send.", email: d))
             MCPBridge.answer(r.id, "It's in front of the user with Send and Discard. It isn't sent until they press Send." + (d.problem.map { " Note: \($0)" } ?? ""))
+        case "add_event":
+            guard let p = planner else { MCPBridge.answer(r.id, "", error: true); return }
+            p.addEvent(.init(title: s("title"), day: s("day"), start: s("start"), end: s("end").isEmpty ? nil : s("end"), notes: s("notes").isEmpty ? nil : s("notes"), busy: true))
+            MCPBridge.answer(r.id, "Adding it to the calendar now; the user sees it confirmed in their chat.")
         case let t where t.hasPrefix("screen_"):
             screen(r, bot: b, args: args)
         case "add_todo":

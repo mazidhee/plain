@@ -56,6 +56,8 @@ enum MCPBridge {
              schema: obj(["x": ["type": "number"], "y": ["type": "number"], "amount": ["type": "integer"]], ["x", "y", "amount"])),
         Tool(name: "screen_open_app", description: "Open or bring forward a Mac app by name (\"Safari\", \"Notes\").",
              schema: obj(["app": str], ["app"])),
+        Tool(name: "add_event", description: "Put an event on the user's calendar. day: \"today\", \"tomorrow\", \"YYYY-MM-DD\" or a weekday; start/end \"HH:MM\". Use this, never scripts, for anything calendar.",
+             schema: obj(["title": str, "day": str, "start": str, "end": str, "notes": str], ["title", "day", "start"])),
         Tool(name: "add_todo", description: "Add a to-do to the user's Things. when: \"today\", \"tomorrow\" or empty for the inbox.",
              schema: obj(["title": str, "notes": str, "when": str], ["title"])),
     ]

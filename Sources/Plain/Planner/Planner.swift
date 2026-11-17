@@ -1437,10 +1437,12 @@ final class Planner: ObservableObject {
         var tidy: String?
         var handoff: String?
         var planDay: String?
+        var event: NewEvent?
+        struct NewEvent: Decodable { var title: String; var day: String; var start: String; var end: String?; var notes: String?; var busy: Bool? }
         struct Email: Decodable { var to: [String]; var subject: String; var body: String; var from: String? }
         struct MailReply: Decodable { var id: String; var text: String }
 
-        enum K: String, CodingKey { case reply, timetable, until, routine, blocks, skip, remember, profile, email, mailReply, tidy, handoff, planDay }
+        enum K: String, CodingKey { case reply, timetable, until, routine, blocks, skip, remember, profile, email, mailReply, tidy, handoff, planDay, event }
 
         /// Forgiving: a field Claude shaped differently ("remember" as one sentence, a bad block) is taken as
         /// it can be or left out, instead of losing the whole answer.
@@ -1470,7 +1472,8 @@ final class Planner: ObservableObject {
             tidy = try? c.decode(String.self, forKey: .tidy)
             handoff = try? c.decode(String.self, forKey: .handoff)
             planDay = try? c.decode(String.self, forKey: .planDay)
-            if reply.isEmpty && blocks == nil && handoff == nil && email == nil { reply = "Done." }
+            event = try? c.decode(NewEvent.self, forKey: .event)
+            if reply.isEmpty && blocks == nil && handoff == nil && email == nil && event == nil { reply = "Done." }
         }
         private struct EmailOne: Decodable { var to: String; var subject: String; var body: String; var from: String? }
     }
@@ -1488,6 +1491,11 @@ final class Planner: ObservableObject {
       and "until" (YYYY-MM-DD, the end of term if they say it, else 14 weeks from today). Don't change the plan.
     - If they want something regular in their days (reading a novel, the gym), return "routine" \
       {title, minutes, when: morning|afternoon|evening|any, days: [weekday numbers] or []}.
+    - To put one event on their calendar on any day (a meeting, an appointment, "add this to my calendar"), return \
+      "event": {"title", "day": "today" | "tomorrow" | "YYYY-MM-DD" | a weekday, "start": "HH:MM", "end": "HH:MM" \
+      (an hour after start if they didn't say), "notes": links, meeting IDs and passcodes, "busy": true}. It goes \
+      straight onto their calendar; never hand calendar work off. In "reply" say you're adding it (a confirmation \
+      follows once the calendar has it), never that it's already done.
     - If they ask you to plan a day ("plan tomorrow", "plan my Friday"), return "planDay": "today", "tomorrow" or \
       "YYYY-MM-DD". You plan that whole day straight away from their calendar, to-dos, routines and what they said; \
       never tell them to switch views first. Still save routines and profile facts they gave. In "reply" say you're on it.
@@ -1513,10 +1521,10 @@ final class Planner: ObservableObject {
       You'll look through it next; nothing moves until they approve.
     - For anything else to do on their Mac or the web (find what's taking up space, look for a file, play music, \
       open things, research something, check settings), return "handoff": a clear, complete instruction. Your hands \
-      (a bot with the terminal, the web and the screen) do it in the background and the answer comes back here. \
+      (a bot with the terminal, the web and the screen; not for calendar, mail or to-dos, which you do yourself) do it in the background and the answer comes back here. \
       Reading and looking run straight away; deleting, moving, installing or sending always ask them first. \
       In "reply" say you're on it, in a few words.
-    Answer with JSON only: {"reply","timetable","until","routine","blocks","skip","remember","profile","email","mailReply","tidy","handoff","planDay"} (omit what you don't use).
+    Answer with JSON only: {"reply","timetable","until","routine","blocks","skip","remember","profile","email","mailReply","tidy","handoff","planDay","event"} (omit what you don't use).
     """
 
     private var remoteVia: String?
@@ -1609,6 +1617,31 @@ final class Planner: ObservableObject {
         if let folder = a.tidy { proposeTidy(folder) }
         if let job = a.handoff?.trimmingCharacters(in: .whitespacesAndNewlines), !job.isEmpty { handOff(job) }
         if let d = a.planDay, let date = Self.dayFrom(d) { planFromChat(date) }
+        if let e = a.event { addEvent(e) }
+    }
+
+    /// Puts one event straight onto the calendar Wren writes to, and says so.
+    func addEvent(_ e: ChatAnswer.NewEvent) {
+        guard let date = Self.dayFrom(e.day), let start = Day.at(date, e.start) else {
+            say("I couldn't tell when \(e.title) is. Tell me the day and time and I'll add it."); return
+        }
+        let end = e.end.flatMap { Day.at(date, $0) }.flatMap { $0 > start ? $0 : nil } ?? start.addingTimeInterval(3600)
+        guard let account = writeAccount else {
+            say("I can't write to a calendar yet. Pick one in Settings → Calendars and apps (\"Wren adds blocks to\"), then ask me again."); return
+        }
+        var b = PlanBlock(kind: .personal, title: e.title, start: start, end: end, note: e.notes, source: .wren, busy: e.busy ?? true, state: .kept)
+        b.kind = .personal
+        Task {
+            do {
+                _ = try await account.create(b)
+                await MainActor.run {
+                    self.say("Added \(e.title) on \(Day.dayLabel(start) == "today" ? "today" : Day.dayLabel(start)), \(Day.range(start, end)).", steps: ["Added to \(account.name)"])
+                }
+                await self.refresh()
+            } catch {
+                await MainActor.run { self.say("The calendar wouldn't take it: \(error.localizedDescription)") }
+            }
+        }
     }
 
     /// "today", "tomorrow", a weekday or "2026-11-18" → that day.
@@ -1668,6 +1701,8 @@ final class Planner: ObservableObject {
         case .badAnswer?: return "My answer came back in a shape I couldn't read. Say that again and I'll have another go."
         case .limit?: return "Your Claude plan has hit its limit for now, so I can't answer until it resets."
         case .notSignedIn?, .notInstalled?: return (error as? ClaudeCLI.Failure)?.description ?? "Claude Code isn't ready."
+        case .failed(let s)? where s.localizedCaseInsensitiveContains("authenticat") || s.localizedCaseInsensitiveContains("oauth") || s.localizedCaseInsensitiveContains("expired"):
+            return "My sign-in to your Claude plan expired. Open Terminal, type claude, sign in (or /login), then ask me again."
         case .failed(let s)?: return "Claude stopped before answering\(s.isEmpty ? "" : " (\(s.prefix(120)))"). Try again in a moment."
         case nil: return "Something went wrong reaching Claude. Try again in a moment."
         }
