@@ -67,6 +67,10 @@ enum MCPBridge {
     /// Runs the stdio server until Claude Code closes it.
     static func serve(bot: String) -> Never {
         setvbuf(stdout, nil, _IOLBF, 0)
+        // If the Claude session that started this is gone, so is this: never linger as a stray "Plain".
+        Thread.detachNewThread {
+            while true { Thread.sleep(forTimeInterval: 2); if getppid() == 1 { exit(0) } }
+        }
         while let line = readLine(strippingNewline: true) {
             guard let data = line.data(using: .utf8), let msg = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
             let id = msg["id"]

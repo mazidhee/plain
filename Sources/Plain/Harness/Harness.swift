@@ -202,6 +202,12 @@ final class Harness: ObservableObject {
     struct Queued { var prompt: String; var asking: String? }
     var botTraffic: [Date] = []
 
+    /// Ends every run, for when Plain quits.
+    func stopAll() {
+        for r in runners.values { r.stop() }
+        for rs in groupRunners.values { for r in rs { r.stop() } }
+    }
+
     func stop(_ id: String) {
         queue[id] = []
         runners[id]?.stop()
