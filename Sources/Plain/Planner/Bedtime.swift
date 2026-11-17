@@ -21,7 +21,23 @@ final class Bedtime: ObservableObject {
     private var grey = false
     private var night: String?
 
-    init(planner: Planner) { self.planner = planner }
+    init(planner: Planner) {
+        self.planner = planner
+        // "Not tonight" survives a restart.
+        if let until = UserDefaults.standard.object(forKey: "bedtimeSkipUntil") as? Date, until > Date() {
+            snoozedUntil = until
+            snoozesTonight = Self.maxSnoozes
+        }
+    }
+
+    /// Bedtime mode is off for tonight (until the morning).
+    var skippedTonight: Bool { (UserDefaults.standard.object(forKey: "bedtimeSkipUntil") as? Date).map { $0 > Date() } ?? false }
+
+    /// Tonight's bedtime, for the menu bar: nil when bedtime mode is off in Settings.
+    var tonight: Date? {
+        guard planner.profile.enforceBedtime, !planner.profile.isEmpty else { return nil }
+        return Self.window(planner.profile, now: Date())?.bed
+    }
 
     func start() {
         timer?.invalidate()
@@ -50,6 +66,8 @@ final class Bedtime: ObservableObject {
     /// The stage and dimming for a moment: 0 to 0.35 over the wind-down, 0.5 at bed, 0.6 after.
     static func stage(_ p: WrenProfile, now: Date, snoozedUntil: Date?) -> (Stage, Double) {
         guard p.enforceBedtime, !p.isEmpty, let w = window(p, now: now), now >= w.windStart, now < w.wake else { return (.off, 0) }
+        // "Not tonight": fully off, no dimming and no bar, until the morning.
+        if let skip = UserDefaults.standard.object(forKey: "bedtimeSkipUntil") as? Date, now < skip { return (.off, 0) }
         if let s = snoozedUntil, now < s { return (.windDown, 0.1) }
         if now < w.bed {
             let f = now.timeIntervalSince(w.windStart) / max(60, w.bed.timeIntervalSince(w.windStart))
@@ -95,11 +113,22 @@ final class Bedtime: ObservableObject {
         tick()
     }
 
-    /// Off until the morning (from the pill's menu, for a night that genuinely needs it).
+    /// Off until the morning, for a night with work to do. Works before wind-down starts too.
     func skipTonight() {
         guard let w = Self.window(planner.profile, now: Date()) else { return }
         snoozedUntil = w.wake
         snoozesTonight = Self.maxSnoozes
+        UserDefaults.standard.set(w.wake, forKey: "bedtimeSkipUntil")
+        objectWillChange.send()
+        tick()
+    }
+
+    /// Back on for tonight.
+    func resumeTonight() {
+        UserDefaults.standard.removeObject(forKey: "bedtimeSkipUntil")
+        snoozedUntil = nil
+        snoozesTonight = 0
+        objectWillChange.send()
         tick()
     }
 
@@ -184,6 +213,8 @@ struct BedtimePill: View {
             if bedtime.snoozesTonight < Bedtime.maxSnoozes {
                 PButton("15 more minutes") { bedtime.snooze() }
             }
+            PButton("Not tonight", .quiet) { bedtime.skipTonight() }
+                .help("Bedtime mode stays off until the morning")
         }
         .padding(.leading, 10).padding(.trailing, 12).padding(.vertical, 10)
         .frame(width: 460)

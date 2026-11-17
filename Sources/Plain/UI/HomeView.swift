@@ -166,6 +166,7 @@ struct HomePane: View {
             header
             NeedsYouCard()
             AgendaCard(model: model)
+            BedtimeRow(bedtime: Planner.shared.bedtime)
             if let prompt = model.prompt { PromptCard(model: model, prompt: prompt) }
             if let mood = model.tideMood { tideBanner(mood) }
             VStack(alignment: .leading, spacing: Space.s) {

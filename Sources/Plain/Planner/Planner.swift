@@ -1438,11 +1438,12 @@ final class Planner: ObservableObject {
         var handoff: String?
         var planDay: String?
         var event: NewEvent?
+        var bedtime: String?
         struct NewEvent: Decodable { var title: String; var day: String; var start: String; var end: String?; var notes: String?; var busy: Bool? }
         struct Email: Decodable { var to: [String]; var subject: String; var body: String; var from: String? }
         struct MailReply: Decodable { var id: String; var text: String }
 
-        enum K: String, CodingKey { case reply, timetable, until, routine, blocks, skip, remember, profile, email, mailReply, tidy, handoff, planDay, event }
+        enum K: String, CodingKey { case reply, timetable, until, routine, blocks, skip, remember, profile, email, mailReply, tidy, handoff, planDay, event, bedtime }
 
         /// Forgiving: a field Claude shaped differently ("remember" as one sentence, a bad block) is taken as
         /// it can be or left out, instead of losing the whole answer.
@@ -1473,6 +1474,7 @@ final class Planner: ObservableObject {
             handoff = try? c.decode(String.self, forKey: .handoff)
             planDay = try? c.decode(String.self, forKey: .planDay)
             event = try? c.decode(NewEvent.self, forKey: .event)
+            bedtime = try? c.decode(String.self, forKey: .bedtime)
             if reply.isEmpty && blocks == nil && handoff == nil && email == nil && event == nil { reply = "Done." }
         }
         private struct EmailOne: Decodable { var to: String; var subject: String; var body: String; var from: String? }
@@ -1496,6 +1498,8 @@ final class Planner: ObservableObject {
       (an hour after start if they didn't say), "notes": links, meeting IDs and passcodes, "busy": true}. It goes \
       straight onto their calendar; never hand calendar work off. In "reply" say you're adding it (a confirmation \
       follows once the calendar has it), never that it's already done.
+    - If they want bedtime mode off tonight (work to do, a late night), return "bedtime": "skip"; to turn it back on \
+      tonight, "bedtime": "on". It's back on by itself tomorrow.
     - If they ask you to plan a day ("plan tomorrow", "plan my Friday"), return "planDay": "today", "tomorrow" or \
       "YYYY-MM-DD". You plan that whole day straight away from their calendar, to-dos, routines and what they said; \
       never tell them to switch views first. Still save routines and profile facts they gave. In "reply" say you're on it.
@@ -1524,7 +1528,7 @@ final class Planner: ObservableObject {
       (a bot with the terminal, the web and the screen; not for calendar, mail or to-dos, which you do yourself) do it in the background and the answer comes back here. \
       Reading and looking run straight away; deleting, moving, installing or sending always ask them first. \
       In "reply" say you're on it, in a few words.
-    Answer with JSON only: {"reply","timetable","until","routine","blocks","skip","remember","profile","email","mailReply","tidy","handoff","planDay","event"} (omit what you don't use).
+    Answer with JSON only: {"reply","timetable","until","routine","blocks","skip","remember","profile","email","mailReply","tidy","handoff","planDay","event","bedtime"} (omit what you don't use).
     """
 
     private var remoteVia: String?
@@ -1618,6 +1622,7 @@ final class Planner: ObservableObject {
         if let job = a.handoff?.trimmingCharacters(in: .whitespacesAndNewlines), !job.isEmpty { handOff(job) }
         if let d = a.planDay, let date = Self.dayFrom(d) { planFromChat(date) }
         if let e = a.event { addEvent(e) }
+        if a.bedtime == "skip" { bedtime.skipTonight() } else if a.bedtime == "on" { bedtime.resumeTonight() }
     }
 
     /// Puts one event straight onto the calendar Wren writes to, and says so.

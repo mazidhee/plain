@@ -71,3 +71,27 @@ struct NeedsYouCard: View {
 
     private func open(_ s: String) { if let u = URL(string: s) { NSWorkspace.shared.open(u) } }
 }
+
+/// In the evening: tonight's bedtime, and "Not tonight" for a night with work to do.
+struct BedtimeRow: View {
+    @ObservedObject var bedtime: Bedtime
+
+    var body: some View {
+        let now = Date()
+        if let bed = bedtime.tonight, Calendar.current.component(.hour, from: now) >= 17 || bedtime.stage != .off || bedtime.skippedTonight {
+            HStack(spacing: Space.s) {
+                Image(systemName: bedtime.skippedTonight ? "moon.zzz" : "moon.fill").font(.system(size: 11)).foregroundStyle(Theme.muted)
+                Text(bedtime.skippedTonight ? "Bedtime mode is off tonight" : "Bedtime at \(Day.time.string(from: bed))")
+                    .font(Theme.rounded(12, .semibold)).foregroundStyle(Theme.text)
+                Spacer()
+                Button(bedtime.skippedTonight ? "Turn back on" : "Not tonight") {
+                    bedtime.skippedTonight ? bedtime.resumeTonight() : bedtime.skipTonight()
+                }
+                .buttonStyle(.plain).font(Theme.rounded(11.5, .semibold)).foregroundStyle(Theme.accent)
+                .help(bedtime.skippedTonight ? "Dim and grey the screens at bedtime again" : "No dimming or grey screens until the morning")
+            }
+            .padding(.horizontal, Space.m).padding(.vertical, 10)
+            .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(Theme.card))
+        }
+    }
+}
