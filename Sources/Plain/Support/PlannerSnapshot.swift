@@ -309,6 +309,46 @@ enum PlannerSnapshot {
         planner.previewPending(draft)
         shot("today-draft")
         planner.previewPending(nil)
+        // The briefs.
+        typealias L = Briefs.Line
+        planner.brief = Briefs.Brief(kind: .morning, day: Day.key(today), made: t("06:52"),
+            lead: "Morning, Divine. First up: Assessment centre prep at 7:10. 2 emails waiting on you. 2 classes today.",
+            sections: [
+                Briefs.Section(title: "Where you left off", symbol: "arrow.uturn.backward", lines: [
+                    L(text: "You stopped at 1:21 am in Ghostty, Claude Code, Safari", source: "Mac"),
+                    L(text: "Interview teleprompter overlay (hirevue)", detail: "last: make the overlay follow the active screen", source: "Claude Code"),
+                    L(text: "Carried from yesterday: Message the team on Teams, Register course for school", source: "Plan")]),
+                Briefs.Section(title: "Today", symbol: "sun.max", lines: [
+                    L(text: "13 blocks, starting with Assessment centre prep at 7:10", source: "Plan"),
+                    L(text: "5h 40m of focused work planned", source: "Plan"),
+                    L(text: "10:30 Demo meeting", detail: "Teams", source: "Calendar")]),
+                Briefs.Section(title: "Classes", symbol: "graduationcap", lines: [
+                    L(text: "09:00 Distributed Systems", detail: "LT2", source: "WhatsApp"),
+                    L(text: "14:00 Data Mining", detail: "moved to Lab 3", source: "WhatsApp", warn: true)]),
+                Briefs.Section(title: "Mail and Teams", symbol: "tray", lines: [
+                    L(text: "Kenny Ade: Staging build for bank reconciliation", detail: "Kenny needs the staging build by Thursday", source: "Mail", warn: true),
+                    L(text: "Feyikemi Bello: Internal reporting numbers", detail: "Asks which date range to cover", source: "Mail"),
+                    L(text: "Tolu: can we push the sync to 3?", source: "Teams")]),
+                Briefs.Section(title: "Habits", symbol: "flame", lines: [
+                    L(text: "Push-ups", detail: "10m, morning · 4-day streak", source: "Routine"),
+                    L(text: "Run", detail: "30m, evening", source: "Routine")]),
+                Briefs.Section(title: "News", symbol: "newspaper", lines: [
+                    L(text: "Central banks hold rates as inflation cools", detail: "Markets steady ahead of the next round of data.", source: "BBC"),
+                    L(text: "New Mac chips land in laptops next spring", source: "BBC Tech")]),
+            ])
+        Snapshot.render(PlannerView(planner: planner, model: model, dashboard: dashboard, startPage: .brief).frame(width: 1380, height: 880), to: dir.appendingPathComponent("brief-morning.png"))
+        planner.brief = Briefs.Brief(kind: .evening, day: Day.key(today), made: t("21:15"),
+            lead: "6 things done today, 3h 27m focused. 2 left over.",
+            sections: [
+                Briefs.Section(title: "Done", symbol: "checkmark.circle", lines: [L(text: "Draft STAR answers", source: "Plan"), L(text: "Record the demo video", source: "Plan"), L(text: "3h 27m of focused time", detail: "Assessment centre prep, Demo prep", source: "Timer")]),
+                Briefs.Section(title: "Didn't get done", symbol: "arrow.turn.down.right", lines: [L(text: "Message the team on Teams", source: "Plan", warn: true), L(text: "Register course for school", source: "Plan", warn: true)]),
+                Briefs.Section(title: "Where the time went", symbol: "clock", lines: [L(text: "On the Mac 6:40 am – 9:10 pm, 10h 5m", source: "Mac"), L(text: "Xcode", detail: "3h 10m", source: "Mac"), L(text: "Microsoft Teams", detail: "58m", source: "Mac")]),
+                Briefs.Section(title: "Tomorrow", symbol: "moon.stars", lines: [L(text: "Tomorrow isn't planned yet", detail: "plan it now, or I'll draft it at the check-in", source: "Plan"), L(text: "Wind down at 9:15 pm, bed by 22:00, up at 05:30", source: "Sleep")]),
+            ], carry: [Briefs.CarryItem(title: "Message the team on Teams", thingsID: "msg"), Briefs.CarryItem(title: "Register course for school", thingsID: "reg")])
+        Snapshot.render(PlannerView(planner: planner, model: model, dashboard: dashboard, startPage: .brief).frame(width: 1380, height: 880), to: dir.appendingPathComponent("brief-evening.png"))
+        ConnectionsPage.startTab = .rhythm
+        Snapshot.render(PlannerView(planner: planner, model: model, dashboard: dashboard, startPage: .connections).frame(width: 1380, height: 1100), to: dir.appendingPathComponent("settings-rhythm.png"))
+        ConnectionsPage.startTab = .calendars
         ThemeStore.shared.theme = .paper
         shot("today-paper")
         ThemeStore.shared.theme = .ember

@@ -192,6 +192,7 @@ final class IMessageBridge: ObservableObject {
     }
 
     func reply(_ text: String) {
+        guard Outbound.allow("iMessage", to: handle, text) else { return }
         if asAgent { RelayLink.post(text, to: RelayLink.outbox); return }
         let body = Self.prefix + text
         let escaped = body.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")

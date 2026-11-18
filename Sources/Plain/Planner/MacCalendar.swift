@@ -126,6 +126,23 @@ final class MacCalendar: CalendarAccount {
         try store.save(e, span: .thisEvent, commit: true)
     }
 
+    /// Moves an event to new times and nothing else: its notes, links, invitees and calendar stay.
+    func move(_ id: String, start: Date, end: Date) throws -> String {
+        let e = try find(id)
+        guard e.calendar.allowsContentModifications else { throw CalendarFailure.denied("\(e.title ?? "That event") is on a calendar this Mac can't change.") }
+        e.startDate = start
+        e.endDate = end
+        try store.save(e, span: .thisEvent, commit: true)
+        return Self.id(e)
+    }
+
+    /// Removes one occurrence; a repeating event keeps its other days.
+    func remove(_ id: String) throws {
+        let e = try find(id)
+        guard e.calendar.allowsContentModifications else { throw CalendarFailure.denied("\(e.title ?? "That event") is on a calendar this Mac can't change.") }
+        try store.remove(e, span: .thisEvent, commit: true)
+    }
+
     func delete(_ id: String) async throws {
         guard let e = try? find(id) else { return }
         try store.remove(e, span: .thisEvent, commit: true)

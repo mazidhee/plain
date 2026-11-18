@@ -397,7 +397,11 @@ final class Harness: ObservableObject {
                 catch { MCPBridge.answer(r.id, "Things didn't take it: \(error). Is Things open?", error: true) }
             }
         default:
-            MCPBridge.answer(r.id, "No tool \(r.tool).", error: true)
+            guard let p = planner, WrenTools.named(r.tool) != nil else { MCPBridge.answer(r.id, "No tool \(r.tool).", error: true); return }
+            Task {
+                let result = await WrenTools.run(r.tool, args, planner: p)
+                MCPBridge.answer(r.id, result.text, error: !result.ok)
+            }
         }
     }
 

@@ -2,7 +2,7 @@ import EventKit
 import SwiftUI
 
 enum SettingsTab: String, CaseIterable {
-    case agent, calendars, you, planning, appearance
+    case agent, rhythm, calendars, you, planning, appearance
     var title: String {
         switch self {
         case .appearance: return "Appearance"
@@ -10,6 +10,7 @@ enum SettingsTab: String, CaseIterable {
         case .calendars: return "Calendars and apps"
         case .you: return "You"
         case .planning: return "Planning"
+        case .rhythm: return "Daily rhythm"
         }
     }
 }
@@ -51,6 +52,7 @@ struct ConnectionsPage: View {
                     case .calendars: calendarsTab
                     case .you: YouSection(planner: planner)
                     case .planning: planningTab
+                    case .rhythm: RhythmSettings(planner: planner)
                     }
                 }
                 .frame(maxWidth: 720, alignment: .leading)

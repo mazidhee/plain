@@ -201,6 +201,8 @@ final class Planner: ObservableObject {
     @Published private(set) var lastSync: Date?
     /// A block that wants attention now, for the pop-out reminder.
     @Published private(set) var nudge: PlanBlock?
+    /// The latest morning or evening brief.
+    @Published var brief: Briefs.Brief? = Briefs.latest()
 
     var onOpen: ((Bool) -> Void)?      // open the planner window; true starts the check-in
     /// Set while a message from the phone waits for Wren's answer.
@@ -256,6 +258,7 @@ final class Planner: ObservableObject {
         telegram.start()
         Harness.shared.start(planner: self)
         bedtime.start()
+        Task { await journalBackfill(days: 14) }
     }
 
     func tick(now: Date = Date()) {
@@ -265,8 +268,9 @@ final class Planner: ObservableObject {
         checkHeadsUp(now)
         checkNudge(now)
         checkMailIfDue(now)
-        morningBrief(now)
+        Briefs.tick(self, now: now)
         dailyReviewIfDue(now)
+        agentDuties(now)
         if now.timeIntervalSince(lastTickSync) >= 55 { lastTickSync = now; Task { await syncTicks(now: now) } }
         // Keep the calendar fresh without being asked.
         if now.timeIntervalSince(lastSync ?? .distantPast) > 5 * 60 { Task { await refresh() } }
@@ -709,6 +713,16 @@ final class Planner: ObservableObject {
             lines += rs.map { "- \($0.title), \($0.minutes) min, \($0.when.rawValue)" }
         }
         lines += profileContext(for: target)
+        let carried = Briefs.carried(for: target)
+        if !carried.isEmpty {
+            lines.append("\nCarried over from the day before (unfinished; plan these first, in the best hours):")
+            lines += carried.map { "- \($0.title)\($0.thingsID.map { " (thingsId=\($0))" } ?? "")" }
+        }
+        let goals = Goals.load()
+        if !goals.isEmpty {
+            lines.append("\nThe user's goals (their habits are routines; keep them in the day):")
+            lines += goals.map { "- \($0.title)\($0.target.isEmpty ? "" : ", target \($0.target)")" }
+        }
         let mem = memory.lines
         if !mem.isEmpty { lines.append("\nWhat \(identity.displayName) has learned about the user:"); lines += mem.map { "- \($0)" } }
         return lines.joined(separator: "\n")
@@ -813,7 +827,7 @@ final class Planner: ObservableObject {
     // MARK: Approving
 
     /// Writes the plan: calendar events for new blocks, skipped classes freed, times on Things to-dos.
-    func approve(_ draft: DayPlan) async {
+    func approve(_ draft: DayPlan, quiet: Bool = false) async {
         await MainActor.run { self.working = "Putting it on your calendar" }
         var p = draft
         let old = store.load(p.day)
@@ -864,6 +878,7 @@ final class Planner: ObservableObject {
             self.pending = nil
             self.checkIn = nil
             let weekday = Day.date(saved.day).map { DateFormatter().weekdaySymbols[Calendar.current.component(.weekday, from: $0) - 1] } ?? "The day"
+            if quiet { return }
             self.say(failures.isEmpty ? "\(weekday) is set. I'll remind you as each block starts." : "\(weekday) is mostly set, but \(failures.count) change\(failures.count == 1 ? "" : "s") didn't reach the calendar: \(failures.first!)", steps: steps)
         }
         await refresh()
@@ -1185,6 +1200,9 @@ final class Planner: ObservableObject {
         onNudge?(nil)
     }
 
+    /// Shows a saved plan when it's the day on screen (tools edit plans on disk).
+    func showSaved(_ p: DayPlan) { if p.day == Day.key(day) { plan = p } }
+
     private func markBlock(_ id: String, on date: Date = Date(), _ change: (inout PlanBlock) -> Void) {
         let key = Day.key(date)
         guard var p = store.load(key), let i = p.blocks.firstIndex(where: { $0.id == id }) else { return }
@@ -1306,7 +1324,7 @@ final class Planner: ObservableObject {
         return lines.isEmpty ? "" : "How recent \(name)s went:\n" + lines.joined(separator: "\n")
     }
 
-    func autoPlanDay(_ target: Date, note: String? = nil) async {
+    func autoPlanDay(_ target: Date, note: String? = nil, quiet: Bool = false) async {
         await MainActor.run { self.autoPlanning = true }
         let evs = await events(on: target)
         let tasks = await loadTodos() ?? todos
@@ -1332,7 +1350,11 @@ final class Planner: ObservableObject {
         let work = mine.filter(\.isFocusable)
         let todosPlaced = Set(mine.flatMap { ($0.items ?? []).map(\.thingsID) + [$0.thingsID].compactMap { $0 } }).count
         let first = work.first.map { "First: \($0.nextItem?.title ?? $0.title) at \(Day.time.string(from: $0.start))." } ?? ""
-        if settings.autoPlan == "auto" {
+        if quiet {
+            // Asked for through a tool: put it in place and let the tool report it.
+            await approve(result, quiet: true)
+            await MainActor.run { self.autoPlanning = false }
+        } else if settings.autoPlan == "auto" {
             await approve(result)
             await MainActor.run {
                 self.autoPlanning = false
@@ -1588,16 +1610,12 @@ final class Planner: ObservableObject {
       and "until" (YYYY-MM-DD, the end of term if they say it, else 14 weeks from today). Don't change the plan.
     - If they want something regular in their days (reading a novel, the gym), return "routine" \
       {title, minutes, when: morning|afternoon|evening|any, days: [weekday numbers] or []}.
-    - To put one event on their calendar on any day (a meeting, an appointment, "add this to my calendar"), return \
-      "event": {"title", "day": "today" | "tomorrow" | "YYYY-MM-DD" | a weekday, "start": "HH:MM", "end": "HH:MM" \
-      (an hour after start if they didn't say), "notes": links, meeting IDs and passcodes, "busy": true}. It goes \
-      straight onto their calendar; never hand calendar work off. In "reply" say you're adding it (a confirmation \
-      follows once the calendar has it), never that it's already done.
+    - To put an event on their calendar, move one or remove one, use the add_event, move_event and delete_event \
+      tools; never hand calendar work off.
     - If they want bedtime mode off tonight (work to do, a late night), return "bedtime": "skip"; to turn it back on \
       tonight, "bedtime": "on". It's back on by itself tomorrow.
-    - If they ask you to plan a day ("plan tomorrow", "plan my Friday"), return "planDay": "today", "tomorrow" or \
-      "YYYY-MM-DD". You plan that whole day straight away from their calendar, to-dos, routines and what they said; \
-      never tell them to switch views first. Still save routines and profile facts they gave. In "reply" say you're on it.
+    - If they ask you to plan a day ("plan tomorrow", "plan my Friday"), use the plan_day tool with what they said as \
+      the note, then tell them how the day looks. Still save routines and profile facts they gave.
     - If something came up (a friend is over, they're going out, a meeting appeared) or they ask to move things \
       on the viewed day, \
       return "blocks": the full new set of Wren's blocks for the rest of the viewed day from now on (same shape as \
@@ -1623,7 +1641,7 @@ final class Planner: ObservableObject {
       (a bot with the terminal, the web and the screen; not for calendar, mail or to-dos, which you do yourself) do it in the background and the answer comes back here. \
       Reading and looking run straight away; deleting, moving, installing or sending always ask them first. \
       In "reply" say you're on it, in a few words.
-    Answer with JSON only: {"reply","timetable","until","routine","blocks","skip","remember","profile","email","mailReply","tidy","handoff","planDay","event","bedtime"} (omit what you don't use).
+    Answer with JSON only: {"reply","actions","timetable","until","routine","blocks","skip","remember","profile","email","mailReply","tidy","handoff","bedtime"} (omit what you don't use).
     """
 
     private var remoteVia: String?
@@ -1645,27 +1663,89 @@ final class Planner: ObservableObject {
         var prompt = "Now: \(Day.key(now)) \(Day.hhmm(now)). Viewing: \(Day.key(viewed)).\n"
         prompt += context(target: viewed, events: events, studyAvg: nil)
         let mine = (pending ?? plan).blocks.filter { !$0.isFixed }
-        prompt += "\n\nWren's blocks on the viewed day:\n" + (mine.isEmpty ? "(none)" : mine.map { "- \(Day.hhmm($0.start))–\(Day.hhmm($0.end)) [\($0.kind.rawValue)] \($0.title)" }.joined(separator: "\n"))
+        prompt += "\n\nWren's blocks on the viewed day:\n" + (mine.isEmpty ? "(none)" : mine.map { "- \(Day.hhmm($0.start))–\(Day.hhmm($0.end)) [\($0.kind.rawValue)] \($0.title)\($0.isDone ? " ✓done" : "")" }.joined(separator: "\n"))
         prompt += mailContext()
+        let days = MacJournal.context(days: 3)
+        if !days.isEmpty { prompt += "\n\n" + days }
         if settingUp { prompt += "\n\nSetting up the profile. Still to learn: " + (profile.missing.isEmpty ? "nothing; wrap up and say what you'll do with it." : profile.missing.joined(separator: "; ")) }
         prompt += "\n\nConversation so far:\n" + messages.suffix(8).map { "\($0.role == .me ? "User" : "\(identity.displayName)"): \($0.text)" }.joined(separator: "\n")
         do {
-            let a = try await ClaudeCLI.askJSON(prompt, system: identity.system(Self.chatSystem), as: ChatAnswer.self, model: settings.model)
-            await MainActor.run { self.apply(a, viewed: viewed, now: now) }
-        } catch {
-            ClaudeCLI.log("chat reply failed: \(error)")
+            let (answer, steps) = try await agentTurn(prompt)
+            await MainActor.run { self.apply(answer, viewed: viewed, now: now, toolSteps: steps) }
+        } catch let e as TurnFailure {
+            ClaudeCLI.log("chat reply failed: \(e.error)")
             await MainActor.run {
                 self.working = nil
-                self.say(Self.plainError(error))
+                self.say(Self.plainError(e.error) + (e.steps.isEmpty ? "" : " What did happen: " + e.steps.joined(separator: "; ") + "."), steps: e.steps)
                 if let m = self.messages.last { self.onRemoteReply?(m) }
                 self.onRemoteReply = nil
             }
+        } catch {}
+    }
+
+    struct TurnFailure: Error { var error: Error; var steps: [String] }
+
+    /// One turn of the tool loop: Claude asks for tools, Plain runs them and hands back what happened,
+    /// until Claude answers without asking for more. Returns the answer and the steps that really happened.
+    func agentTurn(_ prompt: String, rounds: Int = 5) async throws -> (ChatAnswer, [String]) {
+        let system = identity.system(Self.chatSystem + "\n" + Self.toolRules + WrenTools.catalog(self))
+        var transcript = prompt
+        var steps: [String] = []
+        do {
+            for round in 0..<rounds {
+                let raw = try await ClaudeCLI.ask(transcript, system: system, model: settings.model)
+                guard let data = ClaudeCLI.extractJSON(raw) else { throw ClaudeCLI.Failure.badAnswer(String(raw.prefix(200))) }
+                let answer: ChatAnswer
+                do { answer = try JSONDecoder().decode(ChatAnswer.self, from: data) } catch { throw ClaudeCLI.Failure.badAnswer("\(error)") }
+                let actions = Self.actions(in: data)
+                if actions.isEmpty || round == rounds - 1 { return (answer, steps) }
+                var results: [String] = []
+                for act in actions.prefix(8) {
+                    await MainActor.run { self.working = WrenTools.verb(act.tool) }
+                    let r = await WrenTools.run(act.tool, act.args, planner: self)
+                    if r.ok, let st = r.step { steps.append(st) }
+                    results.append("\(act.tool)(\(Self.argText(act.args))) → \(r.ok ? "OK" : "FAILED"): \(r.text)")
+                }
+                transcript += "\n\nYou asked for tools. Results:\n" + results.joined(separator: "\n\n")
+                    + "\n\nContinue. Ask for more tools only if you still need them; otherwise give your final answer with \"reply\" and no \"actions\". Say something happened only if a result above says OK; if one FAILED, say plainly what didn't work."
+            }
+        } catch { throw TurnFailure(error: error, steps: steps) }
+        throw TurnFailure(error: ClaudeCLI.Failure.failed("No answer after the tools."), steps: steps)
+    }
+
+    struct Action { var tool: String; var args: [String: Any] }
+
+    /// The tool calls in an answer: "actions": [{"tool": name, "args": {…}}].
+    static func actions(in data: Data) -> [Action] {
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let list = obj["actions"] as? [[String: Any]] else { return [] }
+        return list.compactMap { a in
+            guard let name = (a["tool"] ?? a["name"]) as? String, !name.isEmpty else { return nil }
+            return Action(tool: name, args: (a["args"] ?? a["input"] ?? a["arguments"]) as? [String: Any] ?? [:])
         }
     }
 
-    private func apply(_ a: ChatAnswer, viewed: Date, now: Date) {
+    static func argText(_ a: [String: Any]) -> String {
+        a.keys.sorted().map { "\($0): \(a[$0].map { "\($0)" } ?? "")" }.joined(separator: ", ")
+    }
+
+    static let toolRules = """
+    Tools. You can look things up and act through tools. To call tools, put "actions": [{"tool": "name", "args": {…}}] \
+    in your JSON (several at once is fine) and leave "reply" empty. You get the results back and can call more; then give \
+    your final answer with "reply" and no "actions". Rules:
+    - Use tools for the calendar, plan blocks, to-dos, alarms, keeping the Mac awake, Claude Code sessions, what happened \
+      on the Mac on recent days, searching or reading mail, Teams, classes, goals, routines and meal plans.
+    - Look before you change: get_day before moving or removing anything; list_todos before ticking when unsure.
+    - Moving or removing an event: only one the user clearly means; if several match, ask which.
+    - Say you did something only when a tool result said OK. Never claim an action you didn't take through a tool.
+    - Sending email or messages is never yours to do: draft with "email" or "mailReply"; the user presses Send.
+    - To plan a whole day, use plan_day (not "planDay" or "blocks").
+    Your tools:
+
+    """
+
+    private func apply(_ a: ChatAnswer, viewed: Date, now: Date, toolSteps: [String] = []) {
         working = nil
-        var steps: [String] = []
+        var steps: [String] = toolSteps
         var classes: [TimetableClass]?
         if let t = a.timetable, !t.isEmpty {
             classes = t.map { TimetableClass(weekday: $0.weekday, start: $0.start, end: $0.end, title: $0.title, room: $0.room) }

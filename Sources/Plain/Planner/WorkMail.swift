@@ -155,6 +155,7 @@ enum AppleMail {
 
     /// Replies in the thread. `send` false leaves the reply open in Mail for the user to finish.
     static func reply(account: String, messageID: String, text: String, send: Bool, done: @escaping (String?) -> Void) {
+        if send, !Outbound.allow("Mail reply", to: messageID, text) { done(nil); return }
         let script = """
         tell application "Mail"
             set ms to (messages of inbox whose message id is "\(esc(messageID))")
@@ -169,6 +170,7 @@ enum AppleMail {
 
     /// A new email. `send` false opens it in Mail instead.
     static func compose(account: String, from: String, to: [String], subject: String, text: String, send: Bool, done: @escaping (String?) -> Void) {
+        if send, !Outbound.allow("Mail", to: to.joined(separator: ", "), "\(subject): \(text)") { done(nil); return }
         let recipients = to.map { "make new to recipient at end of to recipients with properties {address:\"\(esc($0))\"}" }.joined(separator: "\n            ")
         let script = """
         tell application "Mail"

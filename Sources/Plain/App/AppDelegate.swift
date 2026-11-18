@@ -354,6 +354,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             openDashboard()
             if let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "id" })?.value { Harness.shared.selected = id }
             planner.pageRequest?(.bots)
+        } else if url.host == "brief" {
+            openDashboard()
+            planner.pageRequest?(.brief)
+        } else if url.host == "diagnose" {
+            Diagnose.run(planner: planner, model: model)
         } else if url.host == "review" {
             openDashboard()
             planner.pageRequest?(.review)

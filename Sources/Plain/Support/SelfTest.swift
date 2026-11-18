@@ -25,6 +25,7 @@ enum SelfTest {
         tideAPI()
         planner()
         dayLedger()
+        agentParts()
         agent()
         misc()
         print("selftest: \(passes) passed, \(failures) failed")

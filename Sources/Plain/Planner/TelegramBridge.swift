@@ -107,7 +107,7 @@ final class TelegramBridge: ObservableObject {
     // MARK: Sending
 
     func send(_ text: String) {
-        guard let token, let chat = chatID else { return }
+        guard let token, let chat = chatID, Outbound.allow("Telegram", to: "\(chat)", text) else { return }
         Task { _ = try? await call("sendMessage", token: token, params: ["chat_id": chat, "text": text, "disable_web_page_preview": true]) }
     }
 

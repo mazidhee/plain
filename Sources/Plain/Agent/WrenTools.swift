@@ -1,0 +1,409 @@
+import Foundation
+
+/// Wren's tools: one registry used by the chat's tool loop and by the bots (over MCP). Each tool says
+/// what it needs, whether it only reads or changes something, whether it can run right now, and does
+/// the work, returning what really happened. Wren only reports what a tool returned.
+struct WrenTool {
+    enum Effect: String { case read, write }
+    var name: String
+    var summary: String
+    /// Argument name → description; a trailing "?" on the name marks it optional.
+    var args: [(String, String)] = []
+    var effect: Effect = .read
+    /// Nil when it can run; otherwise why not, in plain words.
+    var unavailable: (Planner) -> String? = { _ in nil }
+    var run: (Planner, Args) async -> ToolResult
+
+    /// One line for the model: name(args): what it does.
+    var signature: String {
+        let a = args.map { "\($0.0): \($0.1)" }.joined(separator: "; ")
+        return "- \(name)(\(a))\(effect == .write ? " [changes things]" : ""): \(summary)"
+    }
+
+    /// The JSON schema MCP clients want.
+    var schema: [String: Any] {
+        var props: [String: Any] = [:], required: [String] = []
+        for (k, d) in args {
+            let key = k.hasSuffix("?") ? String(k.dropLast()) : k
+            props[key] = ["type": "string", "description": d]
+            if !k.hasSuffix("?") { required.append(key) }
+        }
+        return ["type": "object", "properties": props, "required": required]
+    }
+}
+
+struct ToolResult {
+    var ok: Bool
+    /// What the model reads back.
+    var text: String
+    /// What the user sees as a step ("Moved Team sync to Monday 10:30"); nil for reads that aren't worth a line.
+    var step: String?
+
+    static func done(_ step: String, _ text: String? = nil) -> ToolResult { ToolResult(ok: true, text: text ?? step, step: step) }
+    static func read(_ text: String, step: String? = nil) -> ToolResult { ToolResult(ok: true, text: text, step: step) }
+    static func fail(_ text: String) -> ToolResult { ToolResult(ok: false, text: text, step: nil) }
+}
+
+/// Arguments as the model sent them, read forgivingly (numbers as text, text as numbers).
+struct Args {
+    var raw: [String: Any]
+    func s(_ k: String) -> String {
+        if let v = raw[k] as? String { return v.trimmingCharacters(in: .whitespacesAndNewlines) }
+        if let v = raw[k] as? NSNumber { return v.stringValue }
+        if let v = raw[k] as? [String] { return v.joined(separator: ", ") }
+        return ""
+    }
+    func int(_ k: String) -> Int? { Int(s(k).filter { $0.isNumber || $0 == "-" }) }
+    func bool(_ k: String, default d: Bool) -> Bool {
+        if let b = raw[k] as? Bool { return b }
+        let v = s(k).lowercased()
+        return v.isEmpty ? d : ["true", "yes", "1", "done", "on"].contains(v)
+    }
+    func list(_ k: String) -> [String] {
+        if let a = raw[k] as? [String] { return a }
+        return s(k).split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+}
+
+enum WrenTools {
+    static func named(_ name: String) -> WrenTool? { all.first { $0.name == name } }
+
+    /// What the chat's system prompt lists.
+    static func catalog(_ planner: Planner) -> String {
+        all.map { t in t.signature + (t.unavailable(planner).map { " (not available now: \($0))" } ?? "") }.joined(separator: "\n")
+    }
+
+    static func run(_ name: String, _ raw: [String: Any], planner: Planner) async -> ToolResult {
+        guard let t = named(name) else { return .fail("There's no tool called \(name).") }
+        if let why = t.unavailable(planner) { return .fail(why) }
+        let r = await t.run(planner, Args(raw: raw))
+        ClaudeCLI.log("tool \(name) \(r.ok ? "ok" : "failed"): \(r.text.prefix(160).replacingOccurrences(of: "\n", with: " "))")
+        return r
+    }
+
+    // MARK: Parsing
+
+    static func day(_ s: String) -> Date? { s.isEmpty ? Calendar.current.startOfDay(for: Date()) : Planner.dayFrom(s) }
+
+    /// "15:30", "3:30pm", "3pm", "9" → that time on `date`.
+    static func time(_ s: String, on date: Date) -> Date? {
+        let t = s.lowercased().replacingOccurrences(of: " ", with: "").replacingOccurrences(of: ".", with: ":")
+        guard !t.isEmpty else { return nil }
+        let pm = t.hasSuffix("pm"), am = t.hasSuffix("am")
+        let core = (pm || am) ? String(t.dropLast(2)) : t
+        let parts = core.split(separator: ":").compactMap { Int($0) }
+        guard var h = parts.first, (0...24).contains(h) else { return nil }
+        let m = parts.count > 1 ? parts[1] : 0
+        if pm && h < 12 { h += 12 }
+        if am && h == 12 { h = 0 }
+        return Day.at(date, h, m)
+    }
+
+    static func todo(_ q: String, in list: [PlannerTodo]) -> PlannerTodo? {
+        if let t = list.first(where: { $0.id == q }) { return t }
+        if let t = list.first(where: { $0.title.caseInsensitiveCompare(q) == .orderedSame }) { return t }
+        let ranked = TaskSearch.rank(q, in: list.map { ThingsTask(id: $0.id, title: $0.title, context: $0.context) })
+        return ranked.first.flatMap { r in list.first { $0.id == r.id } }
+    }
+
+    /// The calendar event meant by `q` (an id or words of its title) on `day`, or the next week when no day.
+    enum Match { case success(CalendarEvent), failure(String) }
+
+    static func event(_ q: String, day: Date?, planner: Planner) async -> Match {
+        let days = day.map { [$0] } ?? (0..<8).compactMap { Calendar.current.date(byAdding: .day, value: $0, to: Calendar.current.startOfDay(for: Date())) }
+        var evs: [CalendarEvent] = []
+        for d in days { evs += await planner.events(on: d) }
+        if let e = evs.first(where: { $0.id == q }) { return .success(e) }
+        let words = TaskSearch.words(q).filter { !TaskSearch.stopwords.contains($0) }
+        let scored = evs.map { e -> (CalendarEvent, Double) in
+            let tw = TaskSearch.words(e.title)
+            return (e, words.reduce(0.0) { sum, w in sum + (tw.map { TaskSearch.score(w, $0) }.max() ?? 0) })
+        }.filter { $0.1 > 0 }.sorted { $0.1 > $1.1 }
+        guard let best = scored.first else {
+            return .failure("No event matching \"\(q)\"\(day.map { " on \(Day.dayLabel($0))" } ?? " in the next week"). Events: " + evs.prefix(12).map { "\($0.title) (\(Day.dayLabel($0.start)) \(Day.hhmm($0.start)))" }.joined(separator: "; "))
+        }
+        let ties = scored.filter { $0.1 == best.1 }
+        if ties.count > 1, Set(ties.map { $0.0.title }).count > 1 {
+            return .failure("More than one event matches \"\(q)\": " + ties.map { "\($0.0.title), \(Day.dayLabel($0.0.start)) \(Day.hhmm($0.0.start)) (id \($0.0.id))" }.joined(separator: "; ") + ". Ask which one, or use its id.")
+        }
+        return .success(best.0)
+    }
+
+    // MARK: The tools
+
+    static let all: [WrenTool] = [
+        WrenTool(name: "get_day", summary: "The plan and calendar for a day: each block and event with its id, time, to-dos and whether they're done.",
+                 args: [("day?", "today, tomorrow, a weekday or YYYY-MM-DD")]) { p, a in
+            guard let d = day(a.s("day")) else { return .fail("I couldn't read the day \"\(a.s("day"))\".") }
+            let evs = await p.events(on: d)
+            let plan = await MainActor.run { Calendar.current.isDate(d, inSameDayAs: p.day) ? (p.pending ?? p.plan) : (p.store.load(Day.key(d)) ?? DayPlan(day: Day.key(d))) }
+            let blocks = await MainActor.run { p.merged(plan, evs) }.filter { $0.state != .removed }
+            guard !blocks.isEmpty else { return .read("\(Day.dayLabel(d)): nothing planned and nothing on the calendar.") }
+            let lines = blocks.map { b -> String in
+                var l = "- \(Day.hhmm(b.start))–\(Day.hhmm(b.end)) \(b.isFixed ? "event id=\(b.eventID ?? b.id)" : "block id=\(b.id) [\(b.kind.rawValue)]") \(b.title)"
+                if b.isDone { l += " ✓done" } else if b.skipped { l += " (skipped)" }
+                if let items = b.items, !items.isEmpty { l += " — to-dos: " + items.map { "\($0.title)\($0.done == true ? " ✓" : "") (thingsId \($0.thingsID))" }.joined(separator: "; ") }
+                return l
+            }
+            return .read("\(Day.dayLabel(d)) (\(Day.key(d))), \(plan.isApproved ? "plan approved" : "no approved plan"):\n" + lines.joined(separator: "\n"))
+        },
+        WrenTool(name: "list_todos", summary: "Open to-dos in Things 4, most pressing first, with ids. query narrows it.",
+                 args: [("query?", "words to look for")], unavailable: { p in p.thingsOK ? nil : "Things 4 isn't open." }) { p, a in
+            let all = await p.loadTodos() ?? p.todos
+            var list = await MainActor.run { p.rankTodos(all, on: Date()) }
+            if !a.s("query").isEmpty {
+                let ranked = TaskSearch.rank(a.s("query"), in: list.map { ThingsTask(id: $0.id, title: $0.title, context: $0.context) }, limit: 15)
+                list = ranked.compactMap { r in list.first { $0.id == r.id } }
+            }
+            guard !list.isEmpty else { return .read("No open to-dos\(a.s("query").isEmpty ? "" : " matching \"\(a.s("query"))\"").") }
+            let lines: [String] = list.prefix(25).map { t in
+                var l = "- id=\(t.id) \"\(t.title)\""
+                if let c = t.context { l += " in \(c)" }
+                if let d = t.deadline { l += " due \(Day.key(d))" }
+                if t.isUrgent { l += " URGENT" } else if t.isImportant { l += " IMPORTANT" }
+                return l
+            }
+            return .read(lines.joined(separator: "\n"))
+        },
+        WrenTool(name: "tick_todo", summary: "Mark a to-do done (or not done) in Things 4 and on the plan.",
+                 args: [("todo", "its id or title"), ("done?", "true (default) or false to reopen")], effect: .write,
+                 unavailable: { p in p.thingsOK ? nil : "Things 4 isn't open." }) { p, a in
+            let all = await p.loadTodos() ?? p.todos
+            let doneNow = a.bool("done", default: true)
+            var target = todo(a.s("todo"), in: all)
+            if target == nil, !doneNow, let done = try? await p.things.request("GET", "tasks", query: ["status": "completed", "q": a.s("todo"), "limit": "5"]) as? [[String: Any]],
+               let first = done.first, let id = first["id"] as? String { target = PlannerTodo(id: id, title: first["title"] as? String ?? a.s("todo")) }
+            guard let t = target else { return .fail("No to-do matching \"\(a.s("todo"))\" in Things.") }
+            do {
+                if doneNow { try await p.things.complete(t.id) } else { try await p.things.request("POST", "tasks/\(t.id)/reopen") }
+                await MainActor.run { p.applyDone(t.id, done: doneNow); if doneNow { p.removeTodo(t.id) } }
+                return .done(doneNow ? "Ticked off \(t.title)" : "Reopened \(t.title)")
+            } catch { return .fail("Things wouldn't \(doneNow ? "complete" : "reopen") \(t.title): \(error)") }
+        },
+        WrenTool(name: "add_todo", summary: "Add a to-do to Things 4.",
+                 args: [("title", "starts with a verb"), ("when?", "today, tomorrow, evening, or empty for the inbox"), ("notes?", "details")], effect: .write,
+                 unavailable: { p in p.thingsOK ? nil : "Things 4 isn't open." }) { p, a in
+            var body: [String: Any] = ["title": a.s("title")]
+            if !a.s("notes").isEmpty { body["notes"] = a.s("notes") }
+            if ["today", "tomorrow", "evening", "anytime", "someday"].contains(a.s("when").lowercased()) { body["when"] = a.s("when").lowercased() }
+            do { _ = try await p.things.create(body); _ = await p.refreshTodos(); return .done("Added \(a.s("title")) to Things") }
+            catch { return .fail("Things didn't take it: \(error)") }
+        },
+        WrenTool(name: "add_event", summary: "Put an event on the user's calendar. Put links, meeting IDs and passcodes in notes.",
+                 args: [("title", "the event"), ("day", "today, tomorrow, a weekday or YYYY-MM-DD"), ("start", "HH:MM"), ("end?", "HH:MM, an hour after start if not said"),
+                        ("notes?", "links and details"), ("busy?", "true (default) or false")], effect: .write,
+                 unavailable: { p in p.writeAccount == nil ? "No calendar to write to: pick one in Settings → Calendars (\"Wren adds blocks to\")." : nil }) { p, a in
+            guard let d = day(a.s("day")), let s = time(a.s("start"), on: d) else { return .fail("I couldn't tell when: day \"\(a.s("day"))\", start \"\(a.s("start"))\".") }
+            let e = time(a.s("end"), on: d).flatMap { $0 > s ? $0 : nil } ?? s.addingTimeInterval(3600)
+            guard let acct = p.writeAccount else { return .fail("No calendar to write to.") }
+            let b = PlanBlock(kind: .personal, title: a.s("title"), start: s, end: e, note: a.s("notes").isEmpty ? nil : a.s("notes"), source: .wren, busy: a.bool("busy", default: true), state: .kept)
+            do { let id = try await acct.create(b); await p.refresh()
+                return .done("Added \(a.s("title")) on \(Day.dayLabel(s)), \(Day.range(s, e))", "Added. Event id \(id).") }
+            catch { return .fail("The calendar wouldn't take it: \(error.localizedDescription)") }
+        },
+        WrenTool(name: "move_event", summary: "Move a calendar event to another day or time. Keeps its notes, links and invitees.",
+                 args: [("event", "its id (from get_day) or words of its title"), ("from_day?", "the day it's on now, if known"), ("day", "the new day"),
+                        ("start", "new start HH:MM"), ("end?", "new end HH:MM; keeps its length if not given")], effect: .write,
+                 unavailable: { p in p.mac.isConnected ? nil : "Wren can only move events through the Mac's Calendar; connect it in Settings → Calendars." }) { p, a in
+            let from = a.s("from_day").isEmpty ? nil : day(a.s("from_day"))
+            switch await event(a.s("event"), day: from, planner: p) {
+            case .failure(let why): return .fail(why)
+            case .success(let ev):
+                guard let d = day(a.s("day")), let s = time(a.s("start"), on: d) else { return .fail("I couldn't read the new time.") }
+                let e = time(a.s("end"), on: d).flatMap { $0 > s ? $0 : nil } ?? s.addingTimeInterval(ev.end.timeIntervalSince(ev.start))
+                do { _ = try p.mac.move(ev.id, start: s, end: e); await p.refresh()
+                    return .done("Moved \(ev.title) to \(Day.dayLabel(s)), \(Day.range(s, e))") }
+                catch { return .fail("Couldn't move \(ev.title): \(error)") }
+            }
+        },
+        WrenTool(name: "delete_event", summary: "Remove an event from the calendar (one occurrence of a repeating event). Only when the user asked for it.",
+                 args: [("event", "its id (from get_day) or words of its title"), ("day?", "the day it's on")], effect: .write,
+                 unavailable: { p in p.mac.isConnected ? nil : "Wren can only remove events through the Mac's Calendar; connect it in Settings → Calendars." }) { p, a in
+            switch await event(a.s("event"), day: a.s("day").isEmpty ? nil : day(a.s("day")), planner: p) {
+            case .failure(let why): return .fail(why)
+            case .success(let ev):
+                do { try p.mac.remove(ev.id); await p.refresh(); return .done("Removed \(ev.title) (\(Day.dayLabel(ev.start)) \(Day.time.string(from: ev.start)))") }
+                catch { return .fail("Couldn't remove \(ev.title): \(error)") }
+            }
+        },
+        WrenTool(name: "move_block", summary: "Move or resize one of Wren's plan blocks.",
+                 args: [("block", "its id (from get_day) or title"), ("day?", "the day it's on, default today"), ("start", "HH:MM"), ("end?", "HH:MM; keeps its length if not given")], effect: .write) { p, a in
+            guard let d = day(a.s("day")) else { return .fail("I couldn't read the day.") }
+            return await p.editBlock(a.s("block"), on: d) { b in
+                guard let s = time(a.s("start"), on: d) else { return "I couldn't read the start time." }
+                let e = time(a.s("end"), on: d).flatMap { $0 > s ? $0 : nil } ?? s.addingTimeInterval(b.end.timeIntervalSince(b.start))
+                b.start = s; b.end = e
+                return nil
+            }
+        },
+        WrenTool(name: "remove_block", summary: "Take one of Wren's blocks off the plan.",
+                 args: [("block", "its id or title"), ("day?", "default today")], effect: .write) { p, a in
+            guard let d = day(a.s("day")) else { return .fail("I couldn't read the day.") }
+            return await p.removeBlock(a.s("block"), on: d)
+        },
+        WrenTool(name: "plan_day", summary: "Plan a whole day into time blocks from the calendar, to-dos, routines and the note, and put it on the calendar. Done and started blocks stay.",
+                 args: [("day", "today, tomorrow, a weekday or YYYY-MM-DD"), ("note?", "what the user said about that day")], effect: .write) { p, a in
+            guard let d = day(a.s("day")) else { return .fail("I couldn't read the day.") }
+            await p.autoPlanDay(d, note: a.s("note").isEmpty ? "Planned because the user asked." : a.s("note"), quiet: true)
+            let plan = p.store.load(Day.key(d))
+            let mine = (plan?.blocks ?? []).filter { !$0.isFixed && $0.kind != .rest && $0.state != .removed }
+            let missed = plan?.didntFit.map { " No room for: \($0.joined(separator: ", "))." } ?? ""
+            return .done("Planned \(Day.dayLabel(d)): \(mine.count) blocks", "Planned \(Day.dayLabel(d)):\n" + mine.map { "- \(Day.hhmm($0.start))–\(Day.hhmm($0.end)) \($0.title)" }.joined(separator: "\n") + missed)
+        },
+        WrenTool(name: "carry_over", summary: "Carry unfinished to-dos to tomorrow: they move to Tomorrow in Things and come first in tomorrow's plan.",
+                 args: [("todos?", "comma-separated ids or titles; empty means everything that slipped today")], effect: .write) { p, a in
+            let moved = await Briefs.carry(a.list("todos"), planner: p)
+            return moved.isEmpty ? .fail("Nothing to carry over.") : .done("Carried \(moved.count) to tomorrow: \(moved.joined(separator: ", "))")
+        },
+        WrenTool(name: "set_alarm", summary: "Set an alarm that rings on the user's iPhone (a reminder with an alarm in Reminders, list \"Wren\").",
+                 args: [("time", "HH:MM or 6:30am"), ("day?", "default today, or tomorrow if the time has passed"), ("label?", "what it's for")], effect: .write) { _, a in
+            var d = day(a.s("day")) ?? Calendar.current.startOfDay(for: Date())
+            guard var at = time(a.s("time"), on: d) else { return .fail("I couldn't read the time \"\(a.s("time"))\".") }
+            if a.s("day").isEmpty, at <= Date() { d = Day.tomorrow(); at = time(a.s("time"), on: d) ?? at }
+            let label = a.s("label").isEmpty ? "Alarm" : a.s("label")
+            do { _ = try await Alarms.shared.set(label, at: at); return .done("Set \(label) for \(Day.dayLabel(at)) at \(Day.time.string(from: at)), on your phone too") }
+            catch { return .fail("\(error)") }
+        },
+        WrenTool(name: "cancel_alarm", summary: "Cancel Wren's alarms whose label matches.", args: [("label", "words of the label")], effect: .write) { _, a in
+            let n = await Alarms.shared.remove(matching: a.s("label"))
+            return n == 0 ? .fail("No alarm matching \"\(a.s("label"))\".") : .done("Cancelled \(n) alarm\(n == 1 ? "" : "s")")
+        },
+        WrenTool(name: "list_alarms", summary: "Alarms Wren has set that haven't rung yet.") { _, _ in
+            let list = await Alarms.shared.upcoming()
+            return .read(list.isEmpty ? "No alarms set." : list.map { "- \($0.title ?? "Alarm") at \($0.dueDateComponents?.date.map { "\(Day.dayLabel($0)) \(Day.hhmm($0))" } ?? "?")" }.joined(separator: "\n"))
+        },
+        WrenTool(name: "keep_awake", summary: "Keep the Mac awake (idle sleep) for a while, or stop. Closing the lid still sleeps it unless plugged in with an external display.",
+                 args: [("minutes?", "how long; empty for until turned off"), ("off?", "true to stop")], effect: .write) { _, a in
+            if a.bool("off", default: false) { await MainActor.run { KeepAwake.shared.release() }; return .done("The Mac can sleep again") }
+            let m = a.int("minutes")
+            let ok = await MainActor.run { KeepAwake.shared.hold(minutes: m, reason: "Asked to stay awake") }
+            return ok ? .done(m.map { "Keeping the Mac awake for \(Day.duration($0))" } ?? "Keeping the Mac awake until you say stop", KeepAwake.lidNote) : .fail("macOS refused the keep-awake request.")
+        },
+        WrenTool(name: "claude_sessions", summary: "The user's Claude Code sessions: project, title, last ask, last answer, and which are working now.",
+                 args: [("hours?", "how far back, default 24")]) { _, a in
+            .read(ClaudeSessions.summary(ClaudeSessions.recent(since: Date().addingTimeInterval(-Double(a.int("hours") ?? 24) * 3600))))
+        },
+        WrenTool(name: "mac_context", summary: "What happened on the Mac on recent days: hours on it, main apps, focus, done and slipped, Claude Code work, where they left off.",
+                 args: [("days?", "how many days back, default 3")]) { p, a in
+            await p.journalBackfill(days: a.int("days") ?? 3)
+            let today = await p.journalToday()
+            return .read("Today so far: \(today.line)\n" + MacJournal.context(days: a.int("days") ?? 3))
+        },
+        WrenTool(name: "mail_waiting", summary: "Email waiting on the user (work and personal): who, what, why, any drafted reply, with ids.") { p, _ in
+            let t = await MainActor.run { p.mailContext() }
+            return .read(t.isEmpty ? "Nothing in their mail is waiting on them." : t)
+        },
+        WrenTool(name: "search_mail", summary: "Search the user's mail in Apple Mail by sender or subject words, newest first, with ids for read_email.",
+                 args: [("query", "a name, address or subject words"), ("days?", "how far back, default 30")]) { p, a in
+            let accounts = await MainActor.run { p.mailAccounts }
+            guard let hits = MailSearch.find(a.s("query"), days: a.int("days") ?? 30, accounts: accounts) else { return .fail("Mail can't be read: Plain needs Full Disk Access.") }
+            return .read(hits.isEmpty ? "No mail matching \"\(a.s("query"))\"." : hits.map { "- id=\($0.id) \(Day.key($0.received)) \(Day.hhmm($0.received)) from \($0.from): \($0.subject)" }.joined(separator: "\n"))
+        },
+        WrenTool(name: "read_email", summary: "The text of one email (id from search_mail or mail_waiting).", args: [("id", "the email id")]) { p, a in
+            let accounts = await MainActor.run { p.mailAccounts }
+            guard let text = MailSearch.read(a.s("id"), accounts: accounts) else { return .fail("I couldn't open that email.") }
+            return .read(String(text.prefix(3000)))
+        },
+        WrenTool(name: "teams_messages", summary: "Recent Microsoft Teams messages to the user (from Teams notifications and Teams emails).",
+                 args: [("hours?", "how far back, default 24")]) { p, a in
+            let accounts = await MainActor.run { p.mailAccounts }
+            let r = Channels.teams(since: Date().addingTimeInterval(-Double(a.int("hours") ?? 24) * 3600), accounts: accounts)
+            if r.notes.isEmpty { return .read("No Teams messages in that time." + (r.problem.map { " (\($0))" } ?? "")) }
+            return .read(r.notes.prefix(25).map { "- \(Day.dayLabel($0.at)) \(Day.hhmm($0.at)) \($0.from): \($0.text)" }.joined(separator: "\n"))
+        },
+        WrenTool(name: "class_schedule", summary: "The user's classes on a day, from the school class channel on WhatsApp and the calendar.",
+                 args: [("day?", "default today")]) { p, a in
+            guard let d = day(a.s("day")) else { return .fail("I couldn't read the day.") }
+            return .read(await Briefs.classesText(on: d, planner: p))
+        },
+        WrenTool(name: "whatsapp_chats", summary: "WhatsApp chat names, most recent first (to find the class channel).") { _, _ in
+            guard let chats = Channels.whatsappChats(limit: 30) else { return .fail("WhatsApp can't be read: Plain needs Full Disk Access.") }
+            return .read(chats.map { "- \($0.name) (last message \(Day.dayLabel($0.last)))" }.joined(separator: "\n"))
+        },
+        WrenTool(name: "set_class_channel", summary: "Remember which WhatsApp chat is the school class channel.", args: [("name", "the chat's name")], effect: .write) { p, a in
+            await MainActor.run { p.classChannel = a.s("name") }
+            return .done("The class channel is \(a.s("name"))")
+        },
+        WrenTool(name: "brief", summary: "Build the morning or evening brief now and show it.", args: [("kind", "morning or evening")]) { p, a in
+            let b = await Briefs.build(a.s("kind").lowercased().hasPrefix("e") ? .evening : .morning, planner: p, post: false)
+            return .read(b.text)
+        },
+        WrenTool(name: "add_routine", summary: "Add something regular to the user's days (push-ups, meditation, a run).",
+                 args: [("title", "what"), ("minutes", "how long"), ("when?", "morning, afternoon, evening or any"), ("days?", "weekday numbers 1=Sun…7=Sat, comma-separated; empty for every day")], effect: .write) { p, a in
+            let r = Routine(title: a.s("title"), minutes: max(5, a.int("minutes") ?? 20), when: Routine.When(rawValue: a.s("when").lowercased()) ?? .any,
+                            days: a.list("days").compactMap { Int($0) }.filter { (1...7).contains($0) })
+            await MainActor.run { p.routines.removeAll { $0.title.lowercased() == r.title.lowercased() }; p.routines.append(r) }
+            return .done("Added \(r.title): \(Day.duration(r.minutes)), \(r.when.rawValue), \(r.days.isEmpty ? "every day" : r.days.map { TimetableClass.dayNames[$0] }.joined(separator: " "))")
+        },
+        WrenTool(name: "set_goal", summary: "Set a goal (bulk up, run a 10k, sleep by 23:00) with the habits that get there; habits become routines Wren plans in.",
+                 args: [("goal", "the goal in the user's words"), ("target?", "a number to hit, if any"), ("habits?", "habits as 'title|minutes|when|days' separated by ';'")], effect: .write) { p, a in
+            let g = await Goals.set(a.s("goal"), target: a.s("target"), habits: a.s("habits"), planner: p)
+            return .done("Goal: \(g.title)\(g.habits.isEmpty ? "" : " with \(g.habits.count) habit\(g.habits.count == 1 ? "" : "s")")")
+        },
+        WrenTool(name: "meal_plan", summary: "Make a meal plan for the coming days from the user's goal, food at home and what they can cook.",
+                 args: [("days?", "how many days, default 7"), ("note?", "anything to take into account")], effect: .write) { p, a in
+            do { let plan = try await Goals.mealPlan(days: a.int("days") ?? 7, note: a.s("note"), planner: p)
+                return .done("Made a \(plan.days.count)-day meal plan", plan.text) }
+            catch { return .fail("Couldn't make the meal plan: \(error)") }
+        },
+        WrenTool(name: "remember", summary: "Save one lasting fact about the user or how they work.", args: [("line", "one short line")], effect: .write) { p, a in
+            await MainActor.run { p.memory.learn([a.s("line")]) }
+            return .done("Remembered: \(a.s("line"))")
+        },
+    ]
+}
+
+/// Searching Mail's index for the tools (read-only).
+enum MailSearch {
+    struct Hit { var id: String; var from: String; var subject: String; var received: Date }
+
+    static func find(_ q: String, days: Int, accounts: [AppleMail.Account]) -> [Hit]? {
+        guard let index = AppleMail.index else { return nil }
+        let like = "%\(q)%"
+        guard let rows = AppleMail.rows(index, """
+            SELECT m.ROWID, IFNULL(a.comment,''), IFNULL(a.address,''), IFNULL(s.subject,''), m.date_received, mb.url FROM messages m
+            LEFT JOIN addresses a ON a.ROWID = m.sender LEFT JOIN subjects s ON s.ROWID = m.subject JOIN mailboxes mb ON mb.ROWID = m.mailbox
+            WHERE m.deleted = 0 AND m.date_received > ? AND (a.comment LIKE ? OR a.address LIKE ? OR s.subject LIKE ?)
+            ORDER BY m.date_received DESC LIMIT 15
+            """, [String(Int(Date().addingTimeInterval(-Double(days) * 86_400).timeIntervalSince1970)), like, like, like]) else { return nil }
+        return rows.filter { $0.count == 6 }.map { r in
+            let acct = accounts.first { r[5].contains($0.id) }?.id ?? ""
+            return Hit(id: "\(acct):\(r[0])", from: r[1].isEmpty ? r[2] : "\(r[1]) <\(r[2])>", subject: r[3], received: Date(timeIntervalSince1970: Double(r[4]) ?? 0))
+        }
+    }
+
+    /// "account:rowid" from search, or a triaged mail item's id.
+    static func read(_ id: String, accounts: [AppleMail.Account]) -> String? {
+        let parts = id.split(separator: ":", maxSplits: 1).map(String.init)
+        if parts.count == 2, let row = Int64(parts[1]) {
+            return AppleMail.body(account: parts[0].isEmpty ? (accounts.first?.id ?? "") : parts[0], rowID: row)
+        }
+        let items = JSONFiles.load([MailItem].self, from: PlainPaths.file("mail.json")) ?? []
+        guard let m = items.first(where: { $0.id == id || $0.id.hasPrefix(id) }) else { return nil }
+        return AppleMail.body(account: m.account ?? accounts.first?.id ?? "", rowID: m.rowID) ?? m.snippet
+    }
+}
+
+extension WrenTools {
+    /// What the chat shows while a tool runs.
+    static func verb(_ tool: String) -> String {
+        switch tool {
+        case "get_day": return "Looking at your day"
+        case "list_todos", "tick_todo", "add_todo": return "Checking Things"
+        case "add_event", "move_event", "delete_event": return "Updating your calendar"
+        case "move_block", "remove_block": return "Moving blocks"
+        case "plan_day": return "Planning the day"
+        case "carry_over": return "Carrying things over"
+        case "set_alarm", "cancel_alarm", "list_alarms": return "Setting alarms"
+        case "keep_awake": return "Keeping the Mac awake"
+        case "claude_sessions": return "Reading your Claude Code sessions"
+        case "mac_context": return "Looking back at your days"
+        case "mail_waiting", "search_mail", "read_email": return "Reading your mail"
+        case "teams_messages": return "Checking Teams"
+        case "class_schedule", "whatsapp_chats", "set_class_channel": return "Checking your class channel"
+        case "brief": return "Putting the brief together"
+        case "meal_plan": return "Planning meals"
+        default: return "Working on it"
+        }
+    }
+}

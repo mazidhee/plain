@@ -23,6 +23,66 @@ if let bot = argument(after: "--mcp") {
     NSApp.setActivationPolicy(.accessory)
     PlannerSnapshot.run(to: URL(fileURLWithPath: dir))
     exit(0)
+} else if args.contains("--agent-check") {
+    // The agent's local senses on real data, read-only: Claude Code sessions, news, keep-awake, the day's
+    // journal from app time, the drift rules and the tool list. Saves nothing.
+    _ = NSApplication.shared
+    let done = DispatchSemaphore(value: 0)
+    var ok = true
+    func line(_ s: String) { print(s) }
+    Task {
+        let sessions = ClaudeSessions.recent(since: Date().addingTimeInterval(-24 * 3600))
+        line("Claude Code, last 24h: \(sessions.count) session(s)")
+        for s in sessions.prefix(5) { line("  · \(s.line) — \(s.isWorking() ? "working now" : "updated " + Day.hhmm(s.updated)) — asked: \(ClaudeSessions.clean(s.lastPrompt, 70))") }
+        let news = await News.top(4)
+        line("News: \(news.count) headline(s)"); for n in news { line("  · [\(n.source ?? "")] \(n.text)") }
+        if news.isEmpty { ok = false }
+        let held = KeepAwake.shared.hold(minutes: 1, reason: "agent-check")
+        let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/pmset"); p.arguments = ["-g", "assertions"]
+        let pipe = Pipe(); p.standardOutput = pipe; try? p.run(); p.waitUntilExit()
+        let out = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        let seen = out.contains("Plain: agent-check")
+        KeepAwake.shared.release()
+        line("Keep-awake: assertion \(held ? "created" : "FAILED"), visible in pmset: \(seen)")
+        if !held || !seen { ok = false }
+        let usage = AppUsage()
+        let rec = MacJournal.build(day: Date(), segments: usage.allSegments(now: Date()), sessions: SessionStore().sessions,
+                                   plan: PlanStore().load(Day.key(Date())), claude: sessions)
+        line("Journal today: \(rec.line)")
+        line("  left off in: \(rec.leftOff.joined(separator: ", "))")
+        let y = Calendar.current.date(byAdding: .day, value: -1, to: Date())!
+        let ry = MacJournal.build(day: y, segments: usage.allSegments(now: Date()), sessions: SessionStore().sessions, plan: PlanStore().load(Day.key(y)), claude: ClaudeSessions.recent(since: Calendar.current.startOfDay(for: y)))
+        line("Journal yesterday: \(ry.line)")
+        let drift = [("https://www.youtube.com/watch?v=x", "Funny cats compilation"), ("https://www.youtube.com/watch?v=y", "MIT 6.824 Lecture 3: GFS"), ("https://github.com", "")]
+        line("Drift rules: " + drift.map { "\($0.0.prefix(28))… → \(DriftGuard.distraction(url: $0.0, title: $0.1) ?? "fine")" }.joined(separator: "; "))
+        line("Tools: \(WrenTools.all.count) (\(WrenTools.all.filter { $0.effect == .write }.count) change things); MCP lists \(MCPBridge.tools.count)")
+        done.signal()
+    }
+    done.wait()
+    exit(ok ? 0 : 1)
+} else if let question = argument(after: "--wren-ask") {
+    // One turn of Wren's tool loop from the terminal: prints each tool call's result and the reply.
+    // Use with PLAIN_DATA_DIR pointing at a copy, and PLAIN_NO_SEND=1.
+    _ = NSApplication.shared
+    let planner = Planner.shared
+    planner.app = AppModel.shared
+    var finished = false
+    var ok = false
+    Task {
+        await planner.refresh()
+        let prompt = "Now: \(Day.key(Date())) \(Day.hhmm(Date())).\n" + planner.context(target: Date(), events: planner.events, studyAvg: nil)
+            + "\n\n" + MacJournal.context(days: 3) + "\n\nThe user asks: \(question)"
+        do {
+            let (a, steps) = try await planner.agentTurn(prompt)
+            for st in steps { print("step: \(st)") }
+            print("reply: \(a.reply)")
+            ok = !a.reply.isEmpty
+        } catch let e as Planner.TurnFailure { print("failed: \(e.error); steps: \(e.steps)") } catch { print("failed: \(error)") }
+        finished = true
+    }
+    // The tool loop needs the main thread, so keep it turning instead of blocking it.
+    while !finished { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+    exit(ok ? 0 : 1)
 } else if args.contains("--tick-check") {
     // Reads a day's saved plan and Things 4, and prints what tick sync and a clean replan would change.
     // Writes nothing. `--tick-check 2026-11-18` for another day.

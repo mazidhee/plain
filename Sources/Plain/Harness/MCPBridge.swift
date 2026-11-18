@@ -23,7 +23,12 @@ enum MCPBridge {
     }
     static let str: [String: Any] = ["type": "string"]
 
-    static let tools: [Tool] = [
+    /// Plain's own tools, then Wren's (calendar, plan, to-dos, alarms, mail, Teams, classes, the Mac…).
+    static let tools: [Tool] = base + WrenTools.all.filter { w in !base.contains { $0.name == w.name } }.map {
+        Tool(name: $0.name, description: $0.summary, schema: $0.schema)
+    }
+
+    static let base: [Tool] = [
         Tool(name: "approve", description: "Permission check for an action. Called by Claude Code, not by you.",
              schema: obj(["tool_name": str, "input": ["type": "object"], "tool_use_id": str], ["tool_name", "input"])),
         Tool(name: "remember", description: "Save something lasting about the user or your job to your memory: a preference, a rule, a fact. One short line.",

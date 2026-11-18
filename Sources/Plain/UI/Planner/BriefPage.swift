@@ -1,0 +1,159 @@
+import SwiftUI
+
+/// The morning and evening briefs as one readable column: a lead line, then a fixed set of sections,
+/// each line marked with where it came from. The evening one ends with carrying what's left to tomorrow.
+struct BriefPage: View {
+    @ObservedObject var planner: Planner
+    var openToday: () -> Void
+    @StateObject private var kind = Box(Briefs.Kind.morning)
+    @StateObject private var making = Box(false)
+    @StateObject private var unticked = Box(Set<String>())
+    @StateObject private var carriedNow = Box<[String]?>(nil)
+
+    var body: some View {
+        let brief = shown
+        VStack(alignment: .leading, spacing: 0) {
+            Color.clear.frame(height: 46)
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text("Brief").font(.system(size: 26, weight: .bold)).tracking(-0.4).foregroundStyle(P.cream)
+                if let b = brief { Text("\(b.kind.title), made \(Day.time.string(from: b.made))").font(.system(size: 15)).foregroundStyle(P.dust) }
+                Spacer()
+                HStack(spacing: 0) {
+                    tab("Morning", .morning)
+                    tab("Evening", .evening)
+                }
+                .padding(2).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(P.ink2))
+                PButton(making.value ? "Putting it together…" : "Run now", .normal) { run() }
+                    .disabled(making.value)
+            }
+            .padding(.horizontal, 32).padding(.bottom, 16)
+            Rectangle().fill(P.rule).frame(height: 1)
+            if let b = brief {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 26) {
+                        Text(b.lead).font(.system(size: 19, weight: .medium)).foregroundStyle(P.cream).lineSpacing(3)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if b.kind == .morning {
+                            HStack(spacing: 8) {
+                                PButton("Get started", .primary) { openToday() }
+                                if !(planner.store.load(Day.key(Date()))?.isApproved ?? false) { PButton("Plan today", .normal) { planner.planForMe(Date()); openToday() } }
+                            }
+                        }
+                        ForEach(b.sections) { s in section(s) }
+                        if b.kind == .evening, !b.carry.isEmpty { carryCard(b) }
+                    }
+                    .padding(.horizontal, 32).padding(.vertical, 26)
+                    .frame(maxWidth: 720, alignment: .leading)
+                    .frame(maxWidth: .infinity)
+                }
+                .scrollIndicators(.never)
+            } else {
+                VStack(spacing: 12) {
+                    WrenAvatar(size: 40)
+                    Text("No \(kind.value.rawValue) brief yet").font(.system(size: 17, weight: .semibold)).foregroundStyle(P.cream)
+                    Text(kind.value == .morning ? "It comes when you sit down after waking: where you left off, today, classes, mail, Teams, Claude Code and the news."
+                                               : "It comes half an hour before you wind down: what got done, what's left to carry over, and tomorrow.")
+                        .font(.system(size: 13)).foregroundStyle(P.dust).multilineTextAlignment(.center).frame(maxWidth: 380)
+                    PButton("Make it now", .primary) { run() }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .onAppear { kind.value = planner.brief?.kind ?? (Calendar.current.component(.hour, from: Date()) >= 17 ? .evening : .morning) }
+    }
+
+    private var shown: Briefs.Brief? {
+        if let b = planner.brief, b.kind == kind.value, b.day == Day.key(Date()) || kind.value == .evening { return b }
+        let today = Day.key(Date())
+        let yesterday = Day.key(Calendar.current.date(byAdding: .day, value: -1, to: Date())!)
+        return Briefs.load(kind.value, today) ?? (kind.value == .evening ? Briefs.load(.evening, yesterday) : nil)
+    }
+
+    private func run() {
+        making.value = true
+        let k = kind.value
+        Task {
+            _ = await Briefs.build(k, planner: planner, post: false)
+            await MainActor.run { making.value = false }
+        }
+    }
+
+    private func tab(_ title: String, _ k: Briefs.Kind) -> some View {
+        Button { withAnimation(.snappy(duration: 0.2)) { kind.value = k } } label: {
+            Text(title).font(.system(size: 12.5, weight: kind.value == k ? .semibold : .regular))
+                .foregroundStyle(kind.value == k ? P.cream : P.dim)
+                .padding(.horizontal, 12).frame(height: 26)
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(kind.value == k ? P.ink3 : .clear))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func section(_ s: Briefs.Section) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label(s.title, systemImage: s.symbol).font(.system(size: 13, weight: .semibold)).foregroundStyle(P.dust)
+                .labelStyle(.titleAndIcon)
+            VStack(alignment: .leading, spacing: 9) {
+                ForEach(s.lines) { l in lineView(l) }
+            }
+        }
+    }
+
+    private func lineView(_ l: Briefs.Line) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Circle().fill(l.warn ? P.busy : P.rule2).frame(width: 5, height: 5).offset(y: -2)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(l.text).font(.system(size: 14)).foregroundStyle(P.cream).fixedSize(horizontal: false, vertical: true)
+                if let d = l.detail, !d.isEmpty { Text(d).font(.system(size: 12.5)).foregroundStyle(P.dust).fixedSize(horizontal: false, vertical: true).lineLimit(3) }
+            }
+            Spacer(minLength: 8)
+            if let src = l.source {
+                Text(src).font(.system(size: 11, weight: .medium)).foregroundStyle(P.dim)
+                    .padding(.horizontal, 7).frame(height: 18).background(Capsule().fill(P.ink2))
+                    .fixedSize()
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { if let u = l.url.flatMap(URL.init(string:)) { NSWorkspace.shared.open(u) } }
+        .help(l.url == nil ? "" : "Open the story")
+    }
+
+    private func carryCard(_ b: Briefs.Brief) -> some View {
+        let done = b.carried || carriedNow.value != nil
+        return VStack(alignment: .leading, spacing: 12) {
+            Text(done ? "Carried to tomorrow" : "Carry to tomorrow").font(.system(size: 14, weight: .semibold)).foregroundStyle(P.cream)
+            Text(done ? "They're on tomorrow in Things and come first when tomorrow is planned." : "Untick anything that can wait longer. The rest moves to tomorrow in Things and goes first in tomorrow's plan.")
+                .font(.system(size: 12.5)).foregroundStyle(P.dust).fixedSize(horizontal: false, vertical: true)
+            ForEach(b.carry, id: \.self) { c in
+                let key = c.thingsID ?? c.title
+                HStack(spacing: 10) {
+                    TickBox(done: done || !unticked.value.contains(key), color: P.lamp, size: 15) {
+                        guard !done else { return }
+                        if unticked.value.contains(key) { unticked.value.remove(key) } else { unticked.value.insert(key) }
+                    }
+                    Text(c.title).font(.system(size: 13.5)).foregroundStyle(unticked.value.contains(key) && !done ? P.dim : P.cream)
+                    Spacer()
+                }
+            }
+            if !done {
+                HStack(spacing: 8) {
+                    let picked = b.carry.filter { !unticked.value.contains($0.thingsID ?? $0.title) }
+                    PButton("Carry \(picked.count) to tomorrow", .primary) {
+                        let which = picked.map { $0.thingsID ?? $0.title }
+                        Task {
+                            let moved = await Briefs.carry(which, planner: planner)
+                            await MainActor.run { withAnimation(.smooth(duration: 0.3)) { carriedNow.value = moved } }
+                        }
+                    }
+                    .disabled(picked.isEmpty)
+                    PButton("Plan tomorrow", .quiet) { planner.beginCheckIn() }
+                }
+            } else if let moved = carriedNow.value {
+                StepList(steps: ["Moved \(moved.count) to tomorrow"])
+            }
+        }
+        .padding(16)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(P.ink2))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(P.lamp.opacity(0.3)))
+    }
+}

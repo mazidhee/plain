@@ -125,7 +125,7 @@ extension Planner {
     {"items": [{"id", "kind", "urgent", "why", "todo", "minutes", "draft"}]}.
     """
 
-    private func triage(_ batch: [AppleMail.Message], account: AppleMail.Account) async -> [MailItem] {
+    func triage(_ batch: [AppleMail.Message], account: AppleMail.Account) async -> [MailItem] {
         var bodies: [Int64: String] = [:]
         for m in batch { bodies[m.rowID] = AppleMail.body(account: account.id, rowID: m.rowID).map { String($0.prefix(1800)) } ?? "" }
         let (who, mem): (String, [String]) = await MainActor.run { (identity.userName, memory.lines) }

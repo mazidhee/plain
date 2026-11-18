@@ -1,0 +1,105 @@
+import Foundation
+
+/// What Wren's tools need from the planner: editing blocks by name, the class channel, and today's
+/// record of the Mac.
+extension Planner {
+    func removeTodo(_ id: String) { setTodos(todos.filter { $0.id != id }) }
+
+    /// The WhatsApp chat that is the school class channel ("" means find it by name).
+    var classChannel: String {
+        get { UserDefaults.standard.string(forKey: "classChannel") ?? "" }
+        set { UserDefaults.standard.set(newValue, forKey: "classChannel"); objectWillChange.send() }
+    }
+
+    /// One of Wren's blocks on a day, by id or title words.
+    func findBlock(_ q: String, in plan: DayPlan) -> PlanBlock? {
+        let mine = plan.blocks.filter { !$0.isFixed && $0.state != .removed }
+        if let b = mine.first(where: { $0.id == q }) { return b }
+        if let b = mine.first(where: { $0.title.caseInsensitiveCompare(q) == .orderedSame }) { return b }
+        let ranked = TaskSearch.rank(q, in: mine.map { ThingsTask(id: $0.id, title: $0.title, context: $0.note) })
+        return ranked.first.flatMap { r in mine.first { $0.id == r.id } }
+    }
+
+    /// Changes one block on a day's plan (and its calendar event, if it has one). `change` returns a
+    /// problem in words, or nil.
+    func editBlock(_ q: String, on date: Date, _ change: (inout PlanBlock) -> String?) async -> ToolResult {
+        let key = Day.key(date)
+        guard var p = store.load(key) ?? (Day.key(day) == key ? plan : nil), let found = findBlock(q, in: p),
+              let i = p.blocks.firstIndex(where: { $0.id == found.id }) else {
+            return .fail("No block matching \"\(q)\" on \(Day.dayLabel(date)).")
+        }
+        if let why = change(&p.blocks[i]) { return .fail(why) }
+        let b = p.blocks[i]
+        // Whatever it now overlaps (other than events) moves out of the way.
+        let others = p.blocks.enumerated().filter { $0.offset != i && !$0.element.isFixed && $0.element.state != .removed && $0.element.start < b.end && b.start < $0.element.end }
+        if !others.isEmpty {
+            var repair = repairer(for: date, now: Date())
+            repair.walls = p.blocks.enumerated().filter { $0.offset == i || $0.element.isFixed && $0.element.busy && $0.element.state != .removed || $0.element.happened }.map(\.element)
+            let moved = repair.place(others.map(\.element).filter { !$0.happened })
+            let ids = Set(others.map(\.element.id))
+            p.blocks = p.blocks.filter { !ids.contains($0.id) || $0.happened } + moved.placed
+            p.blocks.sort { $0.start < $1.start }
+        }
+        if let id = b.eventID, let acct = writeAccount { try? await acct.update(id, b) }
+        store.save(p)
+        await MainActor.run { self.showSaved(p); self.rebuildAgenda() }
+        return .done("Moved \(b.title) to \(Day.range(b.start, b.end))")
+    }
+
+    func removeBlock(_ q: String, on date: Date) async -> ToolResult {
+        let key = Day.key(date)
+        guard var p = store.load(key), let b = findBlock(q, in: p) else { return .fail("No block matching \"\(q)\" on \(Day.dayLabel(date)).") }
+        p.blocks.removeAll { $0.id == b.id }
+        if let id = b.eventID, let acct = writeAccount { try? await acct.delete(id) }
+        store.save(p)
+        await MainActor.run { self.showSaved(p); self.rebuildAgenda() }
+        return .done("Took \(b.title) off \(Day.dayLabel(date))")
+    }
+
+    /// Keep-awake while agents work, and tomorrow's wake alarm on the phone once the evening comes.
+    func agentDuties(_ now: Date) {
+        let working = ClaudeSessions.recent(since: now.addingTimeInterval(-5 * 60), limit: 6).filter { $0.isWorking(now: now) }.map { "Claude Code (\($0.project))" }
+            + Harness.shared.bots.filter { Harness.shared.isWorking($0.id) }.map(\.name)
+        KeepAwake.shared.tick(now: now, agentsWorking: working)
+        let d = UserDefaults.standard
+        if d.object(forKey: "wakeAlarm") as? Bool ?? true, !profile.morning.isEmpty || d.string(forKey: "wakeAlarmTime") != nil,
+           let at = Briefs.eveningTime(self, on: now), now >= at, d.string(forKey: "wakeAlarmSet") != Day.key(now) {
+            d.set(Day.key(now), forKey: "wakeAlarmSet")
+            let wake = d.string(forKey: "wakeAlarmTime") ?? profile.wake
+            Task { _ = await Alarms.shared.setWakeAlarm(wake: wake, for: Day.tomorrow(after: now)) }
+        }
+    }
+
+    /// What drift looks like right now: the block or timer you're meant to be on, if any.
+    var workingOn: String? {
+        if let p = app?.plan, app?.isRunning == true, app?.phase == .focus { return p.displayTitle }
+        if let b = current(), b.isFocusable, !b.isDone { return b.nextItem?.title ?? b.title }
+        return nil
+    }
+
+    /// Fills in records for recent days that don't have one yet, from the app time, focus sessions,
+    /// plans and Claude Code transcripts Plain already has.
+    func journalBackfill(days: Int = 7, now: Date = Date()) async {
+        let segs = await MainActor.run { app?.appUsage.allSegments(now: now) ?? [] }
+        let sessions = await MainActor.run { app?.store.sessions ?? [] }
+        for n in 1...max(1, days) {
+            guard let d = Calendar.current.date(byAdding: .day, value: -n, to: now) else { continue }
+            let key = Day.key(d)
+            if let old = MacJournal.load(key), old.activeMinutes > 0 { continue }
+            let since = Calendar.current.startOfDay(for: d)
+            let claude = ClaudeSessions.recent(since: since, limit: 40).filter { $0.updated < since.addingTimeInterval(28 * 3600) }
+            let r = MacJournal.build(day: d, segments: segs, sessions: sessions, plan: store.load(key), claude: claude, now: now)
+            if r.activeMinutes > 0 || !r.focus.isEmpty { MacJournal.save(r) }
+        }
+    }
+
+    /// Today's record of the Mac, built now and saved.
+    func journalToday(now: Date = Date()) async -> DayRecord {
+        let segs = await MainActor.run { app?.appUsage.allSegments(now: now) ?? [] }
+        let sessions = await MainActor.run { app?.store.sessions ?? [] }
+        let claude = ClaudeSessions.recent(since: Calendar.current.startOfDay(for: now))
+        let r = MacJournal.build(day: now, segments: segs, sessions: sessions, plan: store.load(Day.key(now)), claude: claude, now: now)
+        MacJournal.save(r)
+        return r
+    }
+}

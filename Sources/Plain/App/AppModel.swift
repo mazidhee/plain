@@ -426,8 +426,18 @@ final class AppModel: ObservableObject {
         }
     }
 
+    private var driftTick = 0
+
     private func tick() {
         now = Date()
+        driftTick += 1
+        if driftTick % 10 == 0, !isPreview, let working = Planner.shared.workingOn {
+            let front = frontBundleID
+            DispatchQueue.global(qos: .utility).async {
+                guard let nudge = DriftGuard.shared.check(frontBundleID: front, working: working) else { return }
+                DispatchQueue.main.async { Planner.shared.notify(id: "drift", title: "Drifting?", body: nudge, action: "plain://plan") }
+            }
+        }
         checkTideAway()
         if now.timeIntervalSince(lastTideRead) > 60 { refreshTide() }
         if let block = scheduled {

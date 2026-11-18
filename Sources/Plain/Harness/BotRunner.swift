@@ -27,6 +27,15 @@ final class BotRunner {
         let plain = ["remember", "message_user", "send_to_bot", "create_routine", "save_skill"] + (bot.tools.plain ? ["today", "mail_waiting", "draft_email", "add_todo", "add_event"] : [])
         allowed += plain.map { "mcp__plain__\($0)" }
         if !bot.tools.plain { disallowed += ["mcp__plain__today", "mcp__plain__mail_waiting", "mcp__plain__draft_email", "mcp__plain__add_todo"] }
+        // Wren's tools: looking always with Plain access; changing only at full Plain access.
+        let wrenRead = WrenTools.all.filter { $0.effect == .read }.map { "mcp__plain__\($0.name)" }
+        let wrenWrite = WrenTools.all.filter { $0.effect == .write && !["add_event", "add_todo", "remember"].contains($0.name) }.map { "mcp__plain__\($0.name)" }
+        if bot.tools.plain {
+            allowed += wrenRead
+            if bot.tools.level("plain") == .read { disallowed += wrenWrite } else { allowed += wrenWrite }
+        } else {
+            disallowed += wrenRead + wrenWrite
+        }
         // Screen tools aren't pre-allowed: the first use in a task asks the user (see Harness.approve).
         if !bot.tools.screen { disallowed += screenTools.map { "mcp__plain__\($0)" } }
         // Read only: it can look, not change.

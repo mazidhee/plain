@@ -152,6 +152,7 @@ final class RelayHost: NSObject, NSApplicationDelegate {
     }
 
     private func send(_ text: String, to handle: String) {
+        guard Outbound.allow("iMessage relay", to: handle, text) else { return }
         let script = """
         tell application "Messages"
             set svc to 1st account whose service type = iMessage
