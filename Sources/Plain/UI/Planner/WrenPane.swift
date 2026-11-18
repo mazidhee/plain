@@ -1,38 +1,5 @@
 import SwiftUI
 
-/// Wren's side of the window: the open chat, carried on from day to day, and a way to the others.
-struct WrenPane: View {
-    @ObservedObject var planner: Planner
-    var openChats: () -> Void = {}
-    @StateObject private var teaching = Box(false)
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Color.clear.frame(height: 52)
-            HStack(spacing: 12) {
-                WrenAvatar(size: 36)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(planner.identity.displayName).font(.system(size: 14, weight: .semibold)).foregroundStyle(P.cream)
-                    Text(planner.claudeProblem ?? (planner.messages.isEmpty ? "Runs on your Claude plan" : currentTitle))
-                        .font(.system(size: 12)).foregroundStyle(planner.claudeProblem == nil ? P.dim : P.busy).lineLimit(planner.claudeProblem == nil ? 1 : 2)
-                }
-                Spacer()
-                HeaderIcon(symbol: "record.circle", help: "Teach a task: do it once while \(planner.identity.displayName) watches") { teaching.value.toggle() }
-                HeaderIcon(symbol: "square.and.pencil", help: "New chat") { planner.newChat() }
-                    .disabled(planner.messages.isEmpty)
-                HeaderIcon(symbol: "clock.arrow.circlepath", help: "All chats", action: openChats)
-            }
-            .padding(.leading, 20).padding(.trailing, 14).padding(.bottom, 14)
-            Rectangle().fill(P.rule).frame(height: 1)
-            if teaching.value { TeachStart(planner: planner) { teaching.value = false } }
-            WrenThread(planner: planner)
-        }
-        .background(P.ink1)
-    }
-
-    private var currentTitle: String { planner.chats.first { $0.id == planner.chatID }?.displayTitle ?? WrenChat.fallbackTitle(planner.messages) }
-}
-
 struct HeaderIcon: View {
     var symbol: String
     var help: String
@@ -77,7 +44,7 @@ struct WrenThread: View {
                         if harness.isWorking(Harness.handsID) {
                             HandsCard(harness: harness)
                         } else if let w = planner.working {
-                            HStack(alignment: .top, spacing: 10) { WrenAvatar(size: 24); StepList(steps: [], pending: w).padding(.top, 5) }
+                            WorkingLine(name: planner.identity.displayName, text: w)
                         }
                         Color.clear.frame(height: 1).id("end")
                     }
@@ -103,68 +70,91 @@ struct WrenThread: View {
     }
 
     private var intro: some View {
-        HStack(alignment: .top, spacing: 10) {
-            WrenAvatar(size: 24)
-            VStack(alignment: .leading, spacing: 8) {
-                Text("I'm \(planner.identity.displayName). I plan your days around your classes, work and study, read your work mail, and draft what needs sending.")
-                Text("Tell me things as they happen: \"a friend's coming over at 6\", \"reply to Kenny saying Thursday works\", \"tidy my Downloads\", or paste your class timetable.")
-                    .foregroundStyle(P.dust)
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                WrenAvatar(size: 28)
+                Text("What should we sort out?").font(.system(size: 15, weight: .semibold)).foregroundStyle(P.cream)
             }
-            .font(.system(size: 13.5))
-            .foregroundStyle(P.cream)
-            .fixedSize(horizontal: false, vertical: true)
+            Text("I plan your days around classes, work and study, keep your to-dos honest, read your mail and draft what needs sending. Tell me things as they happen.")
+                .font(.system(size: 13)).foregroundStyle(P.dust).fixedSize(horizontal: false, vertical: true)
+            VStack(spacing: 6) {
+                starter("calendar.badge.clock", "Plan the rest of today") { planner.send("Plan the rest of today for me.") }
+                starter("exclamationmark.bubble", "Something came up") { draft.value = "Something came up: " }
+                starter("arrow.turn.down.right", "What should I do next?") { planner.send("What should I do next?") }
+                starter("envelope", "Reply to an email") { draft.value = "Reply to " }
+            }
         }
+        .padding(.top, 6)
+    }
+
+    private func starter(_ symbol: String, _ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: symbol).font(.system(size: 12)).foregroundStyle(P.lamp).frame(width: 18)
+                Text(title).font(.system(size: 13)).foregroundStyle(P.cream)
+                Spacer()
+                Image(systemName: "arrow.up.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(P.dim)
+            }
+            .padding(.horizontal, 12).frame(height: 36)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(P.ink2))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private var composer: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ScrollView(.horizontal) {
-                HStack(spacing: 6) {
-                    chip("Something came up") { draft.value = "Something came up: " }
-                    chip("Block time") { draft.value = "Block time for work from " }
-                    chip("Reply to an email") { draft.value = "Reply to " }
-                    chip("Routines") { planner.startProfileSetup() }
+        VStack(alignment: .leading, spacing: 0) {
+            ZStack(alignment: .topLeading) {
+                if draft.value.isEmpty {
+                    Text(listener.listening ? "Listening…" : "Message \(planner.identity.displayName)")
+                        .font(.system(size: 13.5)).foregroundStyle(P.dim).allowsHitTesting(false)
                 }
-                .padding(.horizontal, 2).padding(.vertical, 1)
+                ComposerField(text: draft, placeholder: "") { send() }
             }
-            .scrollIndicators(.never)
-            .mask(HStack(spacing: 0) {
-                Color.black
-                LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 24)
-            })
-            VStack(alignment: .leading, spacing: 6) {
-                ZStack(alignment: .topLeading) {
-                    if draft.value.isEmpty {
-                        Text(listener.listening ? "Listening…" : "Ask \(planner.identity.displayName) anything, or paste a timetable").font(.system(size: 13.5)).foregroundStyle(P.dim).allowsHitTesting(false)
-                    }
-                    ComposerField(text: draft, placeholder: "") { send() }
+            .frame(height: 40)
+            .padding(.horizontal, 14).padding(.top, 12)
+            HStack(spacing: 4) {
+                Menu {
+                    Button("Something came up") { draft.value = "Something came up: " }
+                    Button("Block time for work") { draft.value = "Block time for work from " }
+                    Button("Reply to an email") { draft.value = "Reply to " }
+                    Button("Plan tomorrow") { planner.send("Plan tomorrow for me.") }
+                    Divider()
+                    Button("My routines and goals") { planner.startProfileSetup() }
+                } label: {
+                    Image(systemName: "plus").font(.system(size: 12, weight: .semibold)).foregroundStyle(P.dust)
+                        .frame(width: 28, height: 28).contentShape(Rectangle())
                 }
-                .frame(height: 44)
-                HStack(spacing: 6) {
-                    Text(listener.problem ?? "Asks before it sends or moves").font(.system(size: 11.5)).foregroundStyle(listener.problem == nil ? P.dim : P.busy).lineLimit(1)
-                    Spacer()
-                    Button(action: toggleMic) {
-                        Image(systemName: listener.listening ? "waveform" : "mic").font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(listener.listening ? P.lampInk : P.dust)
-                            .frame(width: 28, height: 28)
-                            .background(RoundedRectangle(cornerRadius: 8).fill(listener.listening ? P.lamp : P.ink3))
-                    }
-                    .buttonStyle(.plain)
-                    .help(listener.listening ? "Stop listening" : "Talk instead of typing")
-                    Button(action: send) {
-                        Image(systemName: "arrow.up").font(.system(size: 12, weight: .bold)).foregroundStyle(P.lampInk)
-                            .frame(width: 28, height: 28).background(RoundedRectangle(cornerRadius: 8).fill(draft.value.isEmpty ? P.dim : P.lamp))
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(draft.value.trimmingCharacters(in: .whitespaces).isEmpty)
-                    .help("Send (Return)")
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .help("Quick starts")
+                Button(action: toggleMic) {
+                    Image(systemName: listener.listening ? "waveform" : "mic").font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(listener.listening ? P.lamp : P.dust)
+                        .symbolEffect(.variableColor.iterative, isActive: listener.listening)
+                        .frame(width: 28, height: 28).contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .help(listener.listening ? "Stop listening" : "Talk instead of typing")
+                Text(listener.problem ?? "Asks before it sends or moves anything")
+                    .font(.system(size: 11)).foregroundStyle(listener.problem == nil ? P.dim : P.busy).lineLimit(1)
+                    .padding(.leading, 4)
+                Spacer(minLength: 6)
+                let empty = draft.value.trimmingCharacters(in: .whitespaces).isEmpty
+                Button(action: send) {
+                    Image(systemName: "arrow.up").font(.system(size: 12, weight: .bold)).foregroundStyle(empty ? P.dim : P.lampInk)
+                        .frame(width: 28, height: 28).background(Circle().fill(empty ? P.ink3 : P.lamp))
+                }
+                .buttonStyle(.plain)
+                .disabled(empty)
+                .animation(.snappy(duration: 0.15), value: empty)
+                .help("Send (Return). Shift-Return for a new line")
             }
-            .padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 10)
-            .background(RoundedRectangle(cornerRadius: 12).fill(P.ink2))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(P.rule2))
+            .padding(.horizontal, 8).padding(.bottom, 8).padding(.top, 2)
         }
-        .padding(.horizontal, 14).padding(.bottom, 14)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(P.ink2))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(P.rule2))
+        .shadow(color: .black.opacity(P.current.dark ? 0.25 : 0.06), radius: 10, y: 3)
+        .padding(.horizontal, 14).padding(.bottom, 14).padding(.top, 6)
     }
 
     private func chip(_ t: String, action: @escaping () -> Void) -> some View {
@@ -277,35 +267,54 @@ struct MessageView: View {
     var body: some View {
         if message.role == .me {
             HStack {
-                Spacer(minLength: 40)
-                Text(message.text)
-                    .font(.system(size: 13.5)).foregroundStyle(P.cream)
-                    .lineLimit(message.text.count > 400 ? 8 : nil)
-                    .textSelection(.enabled)
-                    .padding(.horizontal, 12).padding(.vertical, 9)
-                    .background(UnevenRoundedRectangle(topLeadingRadius: 12, bottomLeadingRadius: 12, bottomTrailingRadius: 4, topTrailingRadius: 12).fill(P.ink3))
-                    .overlay(alignment: .bottomTrailing) {
-                        if let via = message.via {
-                            Text("from \(via)").font(.system(size: 10.5)).foregroundStyle(P.dim).offset(y: 16)
-                        }
+                Spacer(minLength: 48)
+                VStack(alignment: .trailing, spacing: 4) {
+                    Text(message.text)
+                        .font(.system(size: 13.5)).foregroundStyle(P.cream)
+                        .lineLimit(message.text.count > 400 ? 8 : nil)
+                        .textSelection(.enabled)
+                        .padding(.horizontal, 13).padding(.vertical, 9)
+                        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(P.ink3))
+                    if let via = message.via {
+                        Label("from \(via)", systemImage: "iphone").font(.system(size: 10.5)).foregroundStyle(P.dim)
                     }
-            }
-            .padding(.bottom, message.via == nil ? 0 : 12)
-        } else {
-            HStack(alignment: .top, spacing: 10) {
-                WrenAvatar(size: 24)
-                VStack(alignment: .leading, spacing: 10) {
-                    if !message.steps.isEmpty { StepList(steps: message.steps) }
-                    Text(shown).font(.system(size: 13.5)).foregroundStyle(P.cream).textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if let classes = message.timetable { TimetableCard(planner: planner, message: message, classes: classes) }
-                    if let e = message.email { EmailCard(planner: planner, message: message, draft: e) }
-                    if let id = message.mailID, let item = planner.mail.first(where: { $0.id == id }) { MailReplyCard(planner: planner, item: item, compact: true) }
-                    if let t = message.tidy { TidyCard(planner: planner, message: message, plan: t) }
-                    if let r = message.teach { TeachReview(planner: planner, record: r) }
                 }
             }
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 7) {
+                    WrenAvatar(size: 18)
+                    Text(planner.identity.displayName).font(.system(size: 12, weight: .semibold)).foregroundStyle(P.dust)
+                    Text(Day.time.string(from: message.at)).font(.system(size: 11)).foregroundStyle(P.dim)
+                    if let via = message.via { Label(via, systemImage: "iphone").font(.system(size: 10.5)).foregroundStyle(P.dim) }
+                }
+                if !message.steps.isEmpty { StepsDisclosure(steps: message.steps) }
+                Text(shown).font(.system(size: 13.5)).foregroundStyle(P.cream).textSelection(.enabled)
+                    .lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let classes = message.timetable { TimetableCard(planner: planner, message: message, classes: classes) }
+                if let e = message.email { EmailCard(planner: planner, message: message, draft: e) }
+                if let id = message.mailID, let item = planner.mail.first(where: { $0.id == id }) { MailReplyCard(planner: planner, item: item, compact: true) }
+                if let t = message.tidy { TidyCard(planner: planner, message: message, plan: t) }
+                if let r = message.teach { TeachReview(planner: planner, record: r) }
+            }
         }
+    }
+}
+
+/// Wren at work: its face, what it's doing, and a soft shimmer while it thinks.
+struct WorkingLine: View {
+    var name: String
+    var text: String
+    var body: some View {
+        HStack(spacing: 9) {
+            WrenAvatar(size: 18)
+            Spinner()
+            Text(text).font(.system(size: 12.5)).foregroundStyle(P.dust)
+        }
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(name) is working: \(text)")
     }
 }
 
@@ -357,7 +366,6 @@ struct PendingCard: View {
         .padding(14)
         .background(RoundedRectangle(cornerRadius: 12).fill(P.ink2))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(P.lamp.opacity(0.35)))
-        .padding(.leading, 34)
     }
 }
 

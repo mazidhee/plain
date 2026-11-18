@@ -114,19 +114,61 @@ scheduler's output is always valid: no overlaps, inside the day, nothing before 
 
 ## 5. UI redesign
 
-Principles: one question per surface ("what now?", "how's today?", "what happened?"); calm, warm, dark by
-default with the existing themes; the pixel friend stays; motion is short and meaningful (tick, progress,
-block change), and respects Reduce Motion.
+Decided with the person: **Wren is a Dock app built like professional software**, and the window is home.
+The menu bar stays, with the time and everything it does today. The pixel friend is **present, not
+loud**: it marks the agent and reacts to moments, while the layout stays work-first.
 
-- **Menu bar "Now" card.** The current block with its checklist (tick with a satisfying check and strike),
-  time left as a progress bar, Start timer, then Next. The existing sound row stays untouched.
-- **Today** (new home of the window). A vertical day ribbon instead of a calendar grid: past blocks fade,
-  the current block is expanded with its checklist and a live progress fill, upcoming blocks are compact
-  rows. A header shows done / left / focused today as rings. Carried-over items sit in a tray at the top.
-- **Brief.** Morning and evening briefs as a readable page of cards (Last night, Today, Classes, Mail &
-  Teams, Claude sessions, News; or Done, Slipped, Time, Tomorrow) with one-tap actions ("Carry to
-  tomorrow", "Plan it").
-- **Chat** shows tool steps as compact chips with results, so claims are visible and checkable.
+Principles: content leads and the frame stays quiet; one signature element (the day ribbon); native
+macOS controls and text styles (13 pt body, SF Pro, monospaced digits for times); motion explains a
+change of state and only the tick is an authored moment; every warning comes with a fix; empty and
+error states say what to do next in Wren's voice; Reduce Motion swaps movement for a fade.
+
+- **Today (built in phase 1).** One ribbon read top to bottom, with a time gutter and a spine. Done
+  blocks fade back with a filled check; the block on now opens up with its checklist, a live progress
+  bar, time left and Start timer; what's next stays compact; free stretches are named ("1h 15m free");
+  past blocks that never happened say so. The header shows the day as one segment per block, "4 of 13
+  done", time focused and time planned ahead. Wren's suggested changes wait in a bar with Apply and
+  Discard; blocks with no room are named in a tray with "Ask Wren what to move". The calendar grid is
+  one click away.
+- **Menu bar "Now" card.** The current block with its checklist, time left and Start timer, then Next.
+  The existing sound row stays untouched.
+- **Brief (phase 4).** A fixed, finite set of cards, each linked to its source. Morning: where you left
+  off, today's plan ending in "Get started", classes, mail and Teams that need you, Claude Code
+  sessions, three news items. Evening: done, slipped (each with Do now / Move / Tomorrow), "Carry to
+  tomorrow" with checkboxes, then "Done for the day". The brief is a visible routine with last run, next
+  run and Run now.
+- **Chat.** Agent work shows as one-line steps (verb and target, result chip, spinner turning into a
+  check), collapsed by default; writes ask with Allow once / Always / Deny; large outputs such as a
+  plan draft open beside the chat.
+
+### Motion spec
+
+Hover and toggles `.snappy(duration: 0.25)`; layout and reflow `.smooth(duration: 0.35)`; the tick
+`.bouncy(duration: 0.32)` with a 1.22 keyframe pop. Feedback 100–150 ms, state changes 150–300 ms,
+panels 300–500 ms. Numbers change with `.contentTransition(.numericText)`.
+
+### Inspiration
+
+What Wren borrows, product by product (sources in `docs/wren-research.md`):
+
+- **Linear**: content first, controls dimmed; warm layered surfaces from base, accent and contrast.
+- **Things 3**: Today with an evening section; ticked items linger a moment before they settle.
+- **Structured**: a vertical ribbon of coloured, icon-tagged blocks with free gaps named.
+- **Sunsama**: plan, review, "Get started" in the morning; shutdown to "Done for the day" at night;
+  a workload counter that warns when the day is over-full.
+- **Motion**: visible block states, and warnings that come with one-click fixes instead of silence.
+- **Notion Calendar and Raycast Focus**: a short menu-bar line for what's now, with the action on the row.
+- **ChatGPT Pulse**: a brief that ends (a fixed set of cards), each opening into chat.
+- **Claude and Claude Code desktop**: collapsed tool steps you can expand; Allow once / Always / Deny;
+  large outputs in a side panel; every brief line linked to its source.
+- **Codex**: each run keeps its plan, sources and summary; review each change, then apply.
+- **Hermes Agent**: scheduled jobs with last run, next run and "run now"; a small face that shows the
+  agent is working.
+- **Grok Bot**: come back for approval; routines learned from corrections.
+
+Design skills read for this (downloaded to a scratch folder, nothing run): Anthropic's frontend-design,
+Impeccable, ui-ux-pro-max, Apple design skills for Claude Code (typography, SF Symbols, menu bar),
+SwiftUI animation and micro-interaction skills.
 
 ## 6. Phases
 
@@ -134,8 +176,8 @@ block change), and respects Reduce Motion.
 |---|---|---|
 | **1. Basics that work** | Tick sync both ways (Things ↔ plan ↔ menu bar), tick any block, untick reopens; plan repair (move instead of drop, dedupe, snap to 5 min); replan supersedes instead of stacking; chat plan never double-plans; event counts deduped | Self-tests cover each case; the real app shows ticks from Things within a minute and replans cleanly |
 | **2. Harness** | Wren chat on Claude Code's tool loop with the MCP tools above; claims only after tool results; persistent "typical day" profiles | Asking Wren to move or delete an event really does it, or says why not |
-| **3. UI/UX redesign** | Today ribbon, Now card, motion, empty and error states | Snapshots of every state; it runs in the real app |
-| **4. Briefs and Mac memory** | Mac journal; evening brief with carry-over to tomorrow; morning brief with last night, Claude Code sessions, plan and news | Both briefs render from real local data |
+| **3. UI/UX redesign** | Today ribbon (done in phase 1), Dock app; then Now card, Brief, chat steps, motion, empty and error states | Snapshots of every state; it runs in the real app |
+| **4. Briefs and Mac memory** | Mac journal that holds the Mac's context across days; evening brief that wraps up the day and carries unfinished items to tomorrow; morning brief with last night, Claude Code sessions, plan and news | Both briefs render from real local data; carried items appear on tomorrow's plan |
 | **5. Life routines** | Goal-driven routines (bulk: meal plan and calories, push-ups each morning, meditation, breakfast, night runs 3× a week) with streaks | A goal produces a weekly routine plan Wren schedules |
 | **6. Sleep, alarms, phone** | Wake and bed targets, wind-down, alarms as Reminders that ring on the iPhone, optional Shortcut for Clock alarms | An alarm set from the Mac rings on the phone |
 | **7. Guardrails on the Mac** | Keep-awake while agents run (`caffeinate`; lid-closed needs power and an external display, or `pmset` with admin); drift guard on YouTube during work blocks | Long runs keep going; drift gets a gentle nudge |

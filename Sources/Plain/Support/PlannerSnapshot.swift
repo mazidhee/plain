@@ -240,6 +240,78 @@ enum PlannerSnapshot {
         Snapshot.render(TodoActions(planner: planner, todo: PlannerTodo(json: ["id": "mix", "title": "Integrating Mixpanel into Metabase", "deadline": "2026-11-09",
             "project": ["title": "Metabase"], "notes": "Leke asked for a way to bring Mixpanel into Metabase through the API."])!, day: day) {}, to: dir.appendingPathComponent("planner-todo-actions.png"))
         Snapshot.render(NudgeCard(planner: planner, block: plan.blocks[0]).padding(20).background(Color(hex: 0x3a5068)), to: dir.appendingPathComponent("planner-nudge.png"))
+        todaySnapshots(planner: planner, model: model, dashboard: dashboard, dir: dir, todos: todos)
         print("Planner snapshots written to \(dir.path)")
+    }
+
+    /// The window's home, today as a ribbon: mid-afternoon with the morning ticked off, then a draft
+    /// waiting for a yes, a light theme and a narrow window.
+    static func todaySnapshots(planner: Planner, model: AppModel, dashboard: DashboardData, dir: URL, todos: [PlannerTodo]) {
+        let today = Calendar.current.startOfDay(for: Date())
+        func t(_ s: String) -> Date { Day.at(today, s)! }
+        func b(_ k: BlockKind, _ title: String, _ a: String, _ e: String, note: String? = nil, things: String? = nil,
+               items: [BlockItem]? = nil, done: Bool? = nil, started: Bool = false) -> PlanBlock {
+            var x = PlanBlock(kind: k, title: title, start: t(a), end: t(e), note: note, thingsID: things, busy: k.busyByDefault, state: .kept)
+            x.items = items; x.done = done; x.started = started
+            return x
+        }
+        func i(_ id: String, _ title: String, _ m: Int, _ done: Bool? = nil) -> BlockItem { BlockItem(thingsID: id, title: title, minutes: m, done: done) }
+        var plan = DayPlan(day: Day.key(today))
+        plan.blocks = [
+            b(.routine, "Morning routine", "06:00", "06:45", note: "Push-ups, pray, meditate, shower", done: true),
+            b(.meal, "Breakfast: oats and bananas", "06:45", "07:05", done: true),
+            b(.study, "Assessment centre prep", "07:10", "08:40", items: [i("star", "Draft STAR answers", 45, true), i("case", "Practise a case study", 45, true)], started: true),
+            b(.rest, "Break", "08:40", "08:50"),
+            b(.work, "Demo prep", "09:00", "10:30", items: [i("vid", "Record the demo video", 50, true), i("tabs", "Check tabs and screens", 20, true), i("eliz", "Message Elizabeth on Teams", 10)], started: true),
+            b(.todo, "Register course for school", "11:00", "11:20", things: "reg"),
+            b(.meal, "Lunch: fried plantain and eggs", "12:00", "12:40", done: true),
+            b(.work, "Power BI and Metabase", "13:00", "14:50", note: "Bank reconciliation", items: [i("pbi", "Look into Power BI and Metabase integration", 60, true), i("mix", "Pull events from Mixpanel", 30), i("pkg", "Package application for staging", 20)], started: true),
+            b(.rest, "Break", "14:50", "15:00"),
+            b(.focus, "Prep the demo for Daniel", "15:00", "15:50", things: "dan"),
+            b(.meal, "Snack: bread and a banana", "16:00", "16:15"),
+            b(.workout, "Run", "17:30", "18:15", note: "Easy 5k"),
+            b(.meal, "Dinner: pasta in tomato sauce", "18:30", "19:15"),
+            b(.study, "Reading: risk and markets", "19:30", "20:20", items: [i("read", "Read up on Global Risk", 50)]),
+            b(.routine, "Wind-down", "21:15", "22:00", note: "Phone away, read, meditate"),
+        ]
+        plan.approvedAt = t("05:50")
+        let events = [CalendarEvent(id: "demo", title: "Demo meeting", start: t("10:30"), end: t("11:00"), location: "Teams", busy: true, source: .mac)]
+        planner.preview(plan: plan, events: events, todos: todos, messages: planner.messages, day: today)
+        let sessions = [
+            CompletedSession(title: "Assessment centre prep", category: .study, start: t("07:12"), end: t("08:38"), minutes: 86, plannedMinutes: 90),
+            CompletedSession(title: "Demo prep", category: .work, start: t("09:02"), end: t("10:25"), minutes: 83, plannedMinutes: 90),
+            CompletedSession(title: "Power BI and Metabase", category: .work, start: t("13:02"), end: t("13:40"), minutes: 38, plannedMinutes: 50),
+        ]
+        model.preview(machine: SessionMachine(), now: t("13:42"), tasks: [], sessions: sessions)
+        func shot(_ name: String, width: CGFloat = 1380, height: CGFloat = 880) {
+            Snapshot.render(PlannerView(planner: planner, model: model, dashboard: dashboard, startPage: .day).frame(width: width, height: height),
+                            to: dir.appendingPathComponent("\(name).png"))
+        }
+        UserDefaults.standard.set("ribbon", forKey: "todayLayout")
+        UserDefaults.standard.set(false, forKey: "sidebarCollapsed")
+        UserDefaults.standard.set(false, forKey: "wrenCollapsed")
+        UserDefaults.standard.set(planner.messages.count, forKey: "wrenSeenMessages")
+        shot("today-ribbon")
+        // Both sides folded to rails, with something new from Wren.
+        UserDefaults.standard.set(true, forKey: "sidebarCollapsed")
+        UserDefaults.standard.set(true, forKey: "wrenCollapsed")
+        UserDefaults.standard.set(max(0, planner.messages.count - 1), forKey: "wrenSeenMessages")
+        shot("today-rails")
+        UserDefaults.standard.set(false, forKey: "sidebarCollapsed")
+        UserDefaults.standard.set(false, forKey: "wrenCollapsed")
+        // A replan from the chat, waiting for a yes.
+        var draft = plan
+        draft.blocks.removeAll { $0.title == "Prep the demo for Daniel" }
+        draft.blocks.append(b(.focus, "Prep the demo for Daniel", "15:20", "16:10", things: "dan"))
+        draft.blocks.append(b(.todo, "Reply to Kenny about staging", "16:15", "16:30", things: "kenny"))
+        draft.approvedAt = nil
+        draft.didntFit = ["Tax paperwork"]
+        planner.previewPending(draft)
+        shot("today-draft")
+        planner.previewPending(nil)
+        ThemeStore.shared.theme = .paper
+        shot("today-paper")
+        ThemeStore.shared.theme = .ember
+        shot("today-narrow", width: 1080, height: 760)
     }
 }

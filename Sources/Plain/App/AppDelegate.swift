@@ -36,7 +36,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.setActivationPolicy(.accessory)
+        // A Dock app with a menu bar extra: Wren lives in its window, the menu bar keeps the time.
+        NSApp.setActivationPolicy(.regular)
         NSApp.mainMenu = Self.makeMainMenu()
         Animator.shared.start()
         model.startTicking()
@@ -370,10 +371,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         }
     }
 
-    func windowWillClose(_ notification: Notification) {
-        guard (notification.object as? NSWindow) === dashboardWindow else { return }
-        NSApp.setActivationPolicy(.accessory)
-    }
+    /// Closing the window keeps Wren in the Dock (and the menu bar); clicking the Dock icon brings it back.
+    func windowWillClose(_ notification: Notification) {}
 
     @objc func handleURL(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
         guard let string = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue, let url = URL(string: string) else { return }
