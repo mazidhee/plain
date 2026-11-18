@@ -5,7 +5,7 @@ enum SelfTest {
     private static var failures = 0
     private static var passes = 0
 
-    private static func check(_ ok: Bool, _ name: String, _ detail: @autoclosure () -> String = "") {
+    static func check(_ ok: Bool, _ name: String, _ detail: @autoclosure () -> String = "") {
         if ok { passes += 1 } else { failures += 1; print("FAIL \(name) \(detail())") }
     }
 
@@ -24,6 +24,7 @@ enum SelfTest {
         sky()
         tideAPI()
         planner()
+        dayLedger()
         agent()
         misc()
         print("selftest: \(passes) passed, \(failures) failed")
@@ -448,7 +449,7 @@ enum SelfTest {
         mem.learn(["Metabase tasks take you about 1.4x your estimate.", "You study best after dinner."])
         check(mem.lines.count == 2 && mem.lines[0].contains("1.4x"), "memory updates rather than duplicates", "\(mem.lines)")
 
-        // Claude's draft is checked: clashes with fixed events and each other are dropped, skips applied.
+        // Claude's draft is checked: clashes with fixed events and each other are moved, skips applied.
         let planner = Planner(store: PlanStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent("plans-test-\(UUID().uuidString)")), memory: mem)
         planner.preview(plan: DayPlan(day: "2031-11-17"), events: [], todos: [PlannerTodo(id: "mix", title: "Mixpanel", area: "Work")], messages: [], day: day)
         let events = [
@@ -467,10 +468,16 @@ enum SelfTest {
         answers.skippedClasses = ["dm"]
         let built = planner.build(answer, target: day, events: events, answers: answers)
         let mine = built.blocks.filter { !$0.isFixed }
-        check(mine.map(\.title) == ["Mixpanel", "In place of Data Mining"], "draft keeps only blocks that fit", "\(mine.map(\.title))")
-        check(mine.first?.thingsID == "mix" && mine.last?.thingsID == nil, "unknown Things ids dropped")
+        // Clashing blocks move to free time instead of vanishing; a block with no valid time is left out.
+        check(Set(mine.map(\.title)) == ["Mixpanel", "Clashes with class", "Overlaps the first", "In place of Data Mining"], "draft moves clashing blocks instead of dropping them", "\(mine.map(\.title))")
+        let ds = built.blocks.first { $0.eventID == "ds" }!
+        check(!mine.contains { $0.start < ds.end && ds.start < $0.end }, "draft never sits on a class")
+        let byStart = mine.sorted { $0.start < $1.start }
+        check(!zip(byStart, byStart.dropFirst()).contains { $1.start < $0.end }, "draft blocks don't overlap each other")
+        let dmReplacement = mine.first { $0.title == "In place of Data Mining" }
+        check(mine.first { $0.title == "Mixpanel" }?.thingsID == "mix" && dmReplacement?.thingsID == nil, "unknown Things ids dropped")
         check(built.blocks.first { $0.eventID == "dm" }?.state == .removed, "skipped class marked removed")
-        check(mine.last?.replaces == built.blocks.first { $0.eventID == "dm" }?.id, "replacement sits beside the skipped class")
+        check(dmReplacement?.replaces == built.blocks.first { $0.eventID == "dm" }?.id, "replacement sits beside the skipped class")
 
         // Blocks the user sets: as many as they like; broken or overlapping ones are flagged and left out.
         var ci = CheckIn(target: day, phase: .asking, questions: [])

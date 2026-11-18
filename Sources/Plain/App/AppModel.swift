@@ -419,7 +419,7 @@ final class AppModel: ObservableObject {
         Task {
             do {
                 try await client.complete(id)
-                await MainActor.run { self.markedDone = true; self.refreshTasks() }
+                await MainActor.run { self.markedDone = true; self.refreshTasks(); Planner.shared.applyDone(id, done: true) }
             } catch {
                 await MainActor.run { self.summaryNote = "Couldn't mark it done: \((error as? ThingsError)?.description ?? "\(error)")" }
             }

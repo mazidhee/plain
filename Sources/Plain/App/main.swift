@@ -23,6 +23,38 @@ if let bot = argument(after: "--mcp") {
     NSApp.setActivationPolicy(.accessory)
     PlannerSnapshot.run(to: URL(fileURLWithPath: dir))
     exit(0)
+} else if args.contains("--tick-check") {
+    // Reads a day's saved plan and Things 4, and prints what tick sync and a clean replan would change.
+    // Writes nothing. `--tick-check 2026-11-18` for another day.
+    let key = argument(after: "--tick-check").flatMap { Day.date($0) != nil ? $0 : nil } ?? Day.key(Date())
+    let store = PlanStore(), things = ThingsClient()
+    let done = DispatchSemaphore(value: 0)
+    var ok = false
+    Task {
+        defer { done.signal() }
+        guard let plan = store.load(key) else { print("no plan saved for \(key)"); return }
+        do {
+            let since = Day.key(Calendar.current.date(byAdding: .day, value: -1, to: Day.date(key)!)!)
+            let completed = Set((try await things.request("GET", "tasks", query: ["status": "completed", "completed-since": since, "limit": "500"]) as? [[String: Any]] ?? []).compactMap { $0["id"] as? String })
+            let open = Set((try await things.request("GET", "tasks", query: ["status": "open", "limit": "1000"]) as? [[String: Any]] ?? []).compactMap { $0["id"] as? String })
+            let r = TickSync.reconcile(plan, completed: completed, open: open)
+            let linked = plan.blocks.flatMap(\.thingsIDs)
+            print("\(key): \(plan.blocks.count) blocks, \(linked.count) linked to-dos; Things has \(completed.count) done since \(since), \(open.count) open")
+            print("before sync: \(plan.blocks.filter(\.isDone).count) blocks done; after: \(r.plan.blocks.filter(\.isDone).count)")
+            for t in r.ticked { print("  ✓ ticked from Things: \(t)") }
+            for t in r.reopened { print("  ↺ reopened in Things: \(t)") }
+            for b in r.plan.blocks where !b.isFixed {
+                let items = (b.items ?? []).map { "\($0.done == true ? "☑" : "☐") \($0.title.prefix(28))" }.joined(separator: ", ")
+                print("  \(Day.hhmm(b.start))–\(Day.hhmm(b.end)) \(b.isDone ? "☑" : b.thingsID != nil && b.items == nil ? "☐" : "·") \(b.title.prefix(44))\(items.isEmpty ? "" : "  [\(items)]")")
+            }
+            // What a clean replan from the plan's own blocks would keep (the stacked copies go).
+            let titles = Dictionary(grouping: plan.blocks.filter { !$0.isFixed }, by: \.title).filter { $0.value.count > 1 }
+            if !titles.isEmpty { print("repeated titles on the saved day: " + titles.map { "\($0.key) ×\($0.value.count)" }.sorted().joined(separator: ", ")) }
+            ok = true
+        } catch { print("Things 4: \(error)") }
+    }
+    done.wait()
+    exit(ok ? 0 : 1)
 } else if args.contains("--plan-check") {
     // Drafts tomorrow from the real Things list with Claude, and prints it. Writes nothing.
     let planner = Planner.shared

@@ -267,6 +267,7 @@ final class Planner: ObservableObject {
         checkMailIfDue(now)
         morningBrief(now)
         dailyReviewIfDue(now)
+        if now.timeIntervalSince(lastTickSync) >= 55 { lastTickSync = now; Task { await syncTicks(now: now) } }
         // Keep the calendar fresh without being asked.
         if now.timeIntervalSince(lastSync ?? .distantPast) > 5 * 60 { Task { await refresh() } }
     }
@@ -766,15 +767,12 @@ final class Planner: ObservableObject {
         var lo = Day.at(target, dayStart) ?? Day.at(target, 7)
         let hi = Day.at(target, dayEnd) ?? Day.at(target, 22)
         if Calendar.current.isDateInToday(target) { lo = max(lo, Date()) }
-        var placed: [PlanBlock] = []
+        var wanted: [PlanBlock] = []
         for b in ans.blocks {
-            guard let s = Day.at(target, b.start), let e = Day.at(target, b.end), e > s else { continue }
-            let earliest = Calendar.current.isDateInToday(target) ? lo : lo.addingTimeInterval(-3600 * 2)
-            let start = max(s, earliest), end = min(e, hi.addingTimeInterval(3600))
-            guard end > start, !hard.contains(where: { $0.start < end && start < $0.end }) else { continue }
-            guard !placed.contains(where: { $0.start < end && start < $0.end }) else { continue }
+            guard let s = Day.at(target, b.start), var e = Day.at(target, b.end) else { continue }
+            if e <= s { e = s.addingTimeInterval(30 * 60) }
             let kind = BlockKind(rawValue: b.kind) ?? .focus
-            var block = PlanBlock(kind: kind, title: b.title, start: start, end: end, note: b.note, source: .wren,
+            var block = PlanBlock(kind: kind, title: b.title, start: s, end: e, note: b.note, source: .wren,
                                   thingsID: b.thingsId.flatMap { id in todos.contains { $0.id == id } ? id : nil },
                                   busy: b.busy ?? kind.busyByDefault, state: .draft)
             // Items given only by title are matched to the to-do with that title.
@@ -783,16 +781,33 @@ final class Planner: ObservableObject {
                 return id.map { BlockItem(thingsID: $0, title: i.title, minutes: i.minutes ?? 30) }
             }
             if block.items?.isEmpty == true { block.items = nil }
-            placed.append(block)
+            wanted.append(block)
         }
+        // Blocks that collide move to the nearest free time instead of vanishing; the rest is reported.
+        let earliest = Calendar.current.isDateInToday(target) ? lo : lo.addingTimeInterval(-3600 * 2)
+        let fit = PlanRepair(lo: earliest, hi: hi.addingTimeInterval(3600), walls: hard).place(wanted)
+        var placed = fit.placed
+        if !fit.didntFit.isEmpty { plan.didntFit = fit.didntFit.map(\.title) }
         // A replacement sits beside the class it replaces.
         for i in placed.indices {
             if let r = fixed.first(where: { $0.state == .removed && $0.start < placed[i].end && placed[i].start < $0.end }) { placed[i].replaces = r.id }
         }
         plan.blocks = (fixed + placed).sorted { $0.start < $1.start }
         plan.reasoning = ans.reasoning ?? ""
+        if let missed = plan.didntFit {
+            plan.reasoning += (plan.reasoning.isEmpty ? "" : " ") + "No room for: \(missed.joined(separator: ", ")). Tell me what to drop or move."
+        }
         plan.learned = ans.learned ?? []
         return plan
+    }
+
+    /// The day's edges for placing blocks: from wake (or now, today) to bedtime. Calendar events come
+    /// in as the plan's own fixed blocks.
+    func repairer(for day: Date, now: Date) -> PlanRepair {
+        var lo = Day.at(day, dayStart) ?? Day.at(day, 7)
+        let hi = Day.at(day, dayEnd) ?? Day.at(day, 22)
+        if Calendar.current.isDate(day, inSameDayAs: now) { lo = max(lo, now) } else { lo = lo.addingTimeInterval(-3600 * 2) }
+        return PlanRepair(lo: lo, hi: hi.addingTimeInterval(3600))
     }
 
     // MARK: Approving
@@ -801,10 +816,12 @@ final class Planner: ObservableObject {
     func approve(_ draft: DayPlan) async {
         await MainActor.run { self.working = "Putting it on your calendar" }
         var p = draft
+        let old = store.load(p.day)
+        // A day that already has a plan is replanned: what happened stays, what didn't is replaced.
+        if let old, old.isApproved, let date = Day.date(p.day) { p = PlanRepair.replan(old: old, new: p, now: Date(), repair: repairer(for: date, now: Date())) }
         p.approvedAt = Date()
         let acct = writeAccount
         var written = 0, steps: [String] = [], failures: [String] = []
-        let old = store.load(p.day)
         // Remove what an earlier approval of this day wrote, so a replan moves instead of doubling.
         if let old, let acct {
             for b in old.blocks where b.source == .wren && b.eventID != nil && !p.blocks.contains(where: { $0.eventID == b.eventID }) {
@@ -870,7 +887,7 @@ final class Planner: ObservableObject {
             r.plannedFocus += b.minutes
             let did = sessions.reduce(0.0) { sum, s in sum + max(0, min(s.end, b.end).timeIntervalSince(max(s.start, b.start))) } / 60
             let ids = [b.thingsID].compactMap { $0 } + (b.items ?? []).map(\.thingsID)
-            let finished = !ids.isEmpty && ids.allSatisfy(doneIDs.contains)
+            let finished = b.isDone || (!ids.isEmpty && ids.allSatisfy(doneIDs.contains))
             if !finished && did < Double(b.minutes) * 0.5 && b.end < now { r.slipped.append(b) }
         }
         r.actualFocus = sessions.reduce(0) { $0 + $1.minutes } + r.studyMinutes
@@ -935,7 +952,7 @@ final class Planner: ObservableObject {
         guard var p = store.load(key), p.isApproved else { if nudge != nil { nudge = nil; onNudge?(nil) }; return }
         let active = p.blocks.firstIndex { b in
             b.source == .wren && ([.work, .focus, .study, .todo].contains(b.kind) || b.kind.isLife)
-                && b.start <= now && now < b.end.addingTimeInterval(b.kind.isLife ? -60 : -300) && !b.skipped && !(b.kind.isLife && b.started)
+                && b.start <= now && now < b.end.addingTimeInterval(b.kind.isLife ? -60 : -300) && !b.skipped && !b.isDone && !(b.kind.isLife && b.started)
         }
         guard let i = active else { if nudge != nil { nudge = nil; onNudge?(nil) }; return }
         if app?.isRunning == true && !p.blocks[i].kind.isLife {
@@ -1017,17 +1034,94 @@ final class Planner: ObservableObject {
         if nudge?.id == b.id { nudge = nil; onNudge?(nil) }
     }
 
-    /// Ticks a to-do off inside a block, here and in Things.
+    /// Ticks a to-do inside a block off (or back on), here and in Things.
     func tickItem(_ item: BlockItem, in b: PlanBlock) {
-        let done = item.done != true
-        markBlock(b.id) { blk in
-            if let i = blk.items?.firstIndex(where: { $0.thingsID == item.thingsID }) { blk.items?[i].done = done }
+        setDone(item.thingsID, done: item.done != true, title: item.title)
+    }
+
+    /// Ticks a whole block: its own to-do in Things, every to-do inside it, or a meal, workout or
+    /// routine marked done here.
+    func tickBlock(_ b: PlanBlock) {
+        let done = !b.isDone
+        if let items = b.items, !items.isEmpty {
+            for it in items where (it.done == true) != done { setDone(it.thingsID, done: done, title: it.title) }
+        } else if let id = b.thingsID {
+            setDone(id, done: done, title: b.title)
+        } else {
+            markBlock(b.id, on: b.start) { $0.done = done; if done { $0.started = true } }
+            rebuildAgenda()
         }
-        if nudge?.id == b.id, let i = nudge?.items?.firstIndex(where: { $0.thingsID == item.thingsID }) { nudge?.items?[i].done = done; onNudge?(nudge) }
+        if done, nudge?.id == b.id { nudge = nil; onNudge?(nil) }
+    }
+
+    /// Ticked here and not yet confirmed by Things: a read in the meantime mustn't undo it.
+    private var localTicks: [String: Date] = [:]
+    /// Snapshots and tests: nothing reaches Things.
+    var isPreview = false
+    private var lastTickSync = Date.distantPast
+
+    /// One to-do, done or not, on every plan that holds it (today and the day on screen) and in Things.
+    func setDone(_ id: String, done: Bool, title: String? = nil) {
+        localTicks[id] = Date()
+        applyDone(id, done: done)
+        if done { todos.removeAll { $0.id == id } }
+        Task {
+            do {
+                if done { try await things.complete(id) } else { try await things.request("POST", "tasks/\(id)/reopen") }
+                await MainActor.run { self.localTicks[id] = Date() }
+            } catch {
+                await MainActor.run {
+                    self.localTicks[id] = nil
+                    self.applyDone(id, done: !done)
+                    self.problem = "Couldn't \(done ? "tick off" : "reopen") \(title ?? "that to-do") in Things: \(error)"
+                }
+            }
+        }
+    }
+
+    /// Writes a to-do's done state into the plans that hold it, without touching Things.
+    func applyDone(_ id: String, done: Bool) {
+        for key in Set([Day.key(Date()), Day.key(day)]) {
+            guard let stored = store.load(key), let changed = TickSync.set(id, done: done, in: stored) else { continue }
+            store.save(changed)
+            if key == Day.key(day) { plan = changed }
+        }
+        if var pend = pending, let changed = TickSync.set(id, done: done, in: pend) { pend = changed; pending = pend }
+        if var n = nudge, let i = n.items?.firstIndex(where: { $0.thingsID == id }) { n.items?[i].done = done; nudge = n; onNudge?(n) }
         rebuildAgenda()
-        guard done else { return }
-        todos.removeAll { $0.id == item.thingsID }
-        Task { try? await things.complete(item.thingsID) }
+    }
+
+    /// Reads what's done and open in Things and mirrors it onto today's plan and the day on screen,
+    /// so a to-do ticked in Things or on the phone shows as done here within a minute.
+    func syncTicks(now: Date = Date()) async {
+        guard !isPreview else { return }
+        let since = Day.key(Calendar.current.date(byAdding: .day, value: -1, to: now) ?? now)
+        guard let done = try? await things.request("GET", "tasks", query: ["status": "completed", "completed-since": since, "limit": "500"]) as? [[String: Any]],
+              let open = try? await things.request("GET", "tasks", query: ["status": "open", "limit": "1000"]) as? [[String: Any]] else { return }
+        let completed = Set(done.compactMap { $0["id"] as? String })
+        let openIDs = Set(open.compactMap { $0["id"] as? String })
+        await MainActor.run {
+            self.lastTickSync = now
+            // Local ticks older than two minutes have reached Things by now, one way or the other.
+            self.localTicks = self.localTicks.filter { now.timeIntervalSince($0.value) < 120 }
+            let pendingIDs = Set(self.localTicks.keys)
+            var ticked: [String] = []
+            for key in Set([Day.key(now), Day.key(self.day)]) {
+                guard let stored = self.store.load(key) else { continue }
+                let r = TickSync.reconcile(stored, completed: completed, open: openIDs, pending: pendingIDs)
+                guard r.changed else { continue }
+                self.store.save(r.plan)
+                if key == Day.key(self.day) { self.plan = r.plan }
+                if key == Day.key(now) { ticked += r.ticked }
+            }
+            if let pend = self.pending {
+                let r = TickSync.reconcile(pend, completed: completed, open: openIDs, pending: pendingIDs)
+                if r.changed { self.pending = r.plan }
+            }
+            self.todos.removeAll { completed.contains($0.id) && !pendingIDs.contains($0.id) }
+            if !ticked.isEmpty { ClaudeCLI.log("ticks from Things: \(ticked.joined(separator: "; "))") }
+            self.rebuildAgenda()
+        }
     }
 
     // MARK: Acting on a to-do from the left panel
@@ -1038,12 +1132,7 @@ final class Planner: ObservableObject {
     }
 
     func complete(_ t: PlannerTodo) {
-        todos.removeAll { $0.id == t.id }
-        Task {
-            do { try await things.complete(t.id) } catch {
-                await MainActor.run { self.problem = "Couldn't tick off \(t.title) in Things: \(error)"; self.todos.append(t) }
-            }
-        }
+        setDone(t.id, done: true, title: t.title)
     }
 
     /// Puts the to-do in the first free stretch of the day shown (from now, if it's today), as a
@@ -1096,8 +1185,8 @@ final class Planner: ObservableObject {
         onNudge?(nil)
     }
 
-    private func markBlock(_ id: String, _ change: (inout PlanBlock) -> Void) {
-        let key = Day.key(Date())
+    private func markBlock(_ id: String, on date: Date = Date(), _ change: (inout PlanBlock) -> Void) {
+        let key = Day.key(date)
         guard var p = store.load(key), let i = p.blocks.firstIndex(where: { $0.id == id }) else { return }
         change(&p.blocks[i])
         store.save(p)
@@ -1122,7 +1211,8 @@ final class Planner: ObservableObject {
     /// What's on now: work you'd focus on first, then any event.
     func current(_ now: Date = Date()) -> PlanBlock? {
         let on = agenda.filter { $0.start <= now && now < $0.end }
-        return on.first(where: \.isFocusable) ?? on.first(where: { !$0.kind.isLife }) ?? on.first
+        let open = on.filter { !$0.isDone }
+        return open.first(where: \.isFocusable) ?? open.first(where: { !$0.kind.isLife }) ?? open.first ?? on.first
     }
 
     func upcoming(_ now: Date = Date()) -> PlanBlock? { agenda.first { $0.start > now } }
@@ -1158,7 +1248,7 @@ final class Planner: ObservableObject {
         let lead = Double(settings.headsUpMinutes * 60)
         guard lead > 0 else { return }
         if headsUpDay != Day.key(now) { headsUpDay = Day.key(now); headsUpSent = Set(UserDefaults.standard.stringArray(forKey: "headsUp-\(headsUpDay)") ?? []) }
-        for b in agenda where b.start > now && b.start.timeIntervalSince(now) <= lead && !headsUpSent.contains(b.id) && !b.started {
+        for b in agenda where b.start > now && b.start.timeIntervalSince(now) <= lead && !headsUpSent.contains(b.id) && !b.started && !b.isDone {
             headsUpSent.insert(b.id)
             UserDefaults.standard.set(Array(headsUpSent), forKey: "headsUp-\(headsUpDay)")
             let m = max(1, Int(ceil(b.start.timeIntervalSince(now) / 60)))
@@ -1246,7 +1336,12 @@ final class Planner: ObservableObject {
             await approve(result)
             await MainActor.run {
                 self.autoPlanning = false
-                self.say("I planned \(isToday ? "today" : weekday) on my own: \(work.count) work and study block\(work.count == 1 ? "" : "s"), \(todosPlaced) to-do\(todosPlaced == 1 ? "" : "s") placed, around \(evs.count) event\(evs.count == 1 ? "" : "s"). \(first) Tell me if anything should move.")
+                let blocksLine = "\(work.count) work and study block\(work.count == 1 ? "" : "s"), \(todosPlaced) to-do\(todosPlaced == 1 ? "" : "s") placed"
+                let missed = result.didntFit.map { " No room for \($0.joined(separator: ", "))." } ?? ""
+                // Asked for in the chat: it's their plan, not one made behind their back.
+                self.say(note != nil
+                    ? "Here's \(isToday ? "today" : weekday), planned from what you said: \(blocksLine). \(first)\(missed) Tell me if anything should move."
+                    : "I planned \(isToday ? "today" : weekday) on my own: \(blocksLine), around \(evs.count) event\(evs.count == 1 ? "" : "s"). \(first)\(missed) Tell me if anything should move.")
                 self.notify(id: "auto", title: "\(weekday) is planned", body: "\(work.count) work and study blocks, \(todosPlaced) to-dos. \(first) Tap to look or adjust.", action: isToday ? "plain://plan" : "plain://plan?day=tomorrow")
                 self.remoteNotify("\(weekday) is planned. " + self.summaryForText(of: target))
             }
@@ -1587,16 +1682,18 @@ final class Planner: ObservableObject {
             steps.append("Saved to your profile")
             if profile.missing.isEmpty { settingUp = false }
         }
-        if let blocks = a.blocks, !blocks.isEmpty {
+        // A whole day planned from the chat replaces any block-by-block change in the same answer,
+        // so one request never makes two plans.
+        if let blocks = a.blocks, !blocks.isEmpty, a.planDay == nil {
             // Keep what already happened; replace the rest of the day with Wren's new blocks.
             let base = pending ?? plan
-            let past = base.blocks.filter { !$0.isFixed && $0.end <= now }
             var next = build(DraftAnswer(blocks: blocks, skip: a.skip), target: viewed, events: events, answers: base.answers)
-            next.blocks = (past + next.blocks.filter { !$0.isFixed }).sorted { $0.start < $1.start }
+            next = PlanRepair.replan(old: base, new: next, now: now, repair: repairer(for: viewed, now: now))
             next.answers = base.answers
             next.approvedAt = nil
             pending = next
             steps.append("Drafted the change. Dashed blocks are new")
+            if let missed = next.didntFit { steps.append("No room for \(missed.joined(separator: ", "))") }
         }
         var m = WrenMessage(role: .wren, text: a.reply, steps: steps, timetable: classes, via: onRemoteReply != nil ? remoteVia : nil)
         var extra = ""
@@ -1865,6 +1962,7 @@ final class Planner: ObservableObject {
 
     /// Fills the planner with fixed data for snapshots, without touching disk or the network.
     func preview(plan p: DayPlan, events evs: [CalendarEvent], todos ts: [PlannerTodo], messages ms: [WrenMessage], day d: Date) {
+        isPreview = true
         day = d; plan = p; events = evs; todos = ts; messages = ms; thingsOK = true; tideOK = true; lastSync = Date()
         agenda = merged(p, evs).filter { $0.state != .removed && $0.kind != .rest }
         let cal = Calendar.current

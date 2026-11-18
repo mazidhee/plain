@@ -55,6 +55,8 @@ struct PlanBlock: Codable, Identifiable, Equatable, Hashable {
     var nudgedAt: Date?
     var started = false
     var skipped = false
+    /// Ticked off: the block's own to-do in Things, or a meal, workout or routine marked done.
+    var done: Bool?
 
     var minutes: Int { Int(end.timeIntervalSince(start) / 60) }
     /// Came from a calendar, rather than being suggested by Wren.
@@ -189,6 +191,10 @@ struct DayPlan: Codable, Equatable {
     var learned: [String] = []
     /// Where the daily summary note was written.
     var summaryPath: String?
+    /// Blocks a replan replaced before they happened: kept aside, never shown or counted.
+    var superseded: [PlanBlock]?
+    /// Blocks asked for that had no room on the day.
+    var didntFit: [String]?
 
     var isApproved: Bool { approvedAt != nil }
 }
