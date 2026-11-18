@@ -1074,6 +1074,9 @@ final class Planner: ObservableObject {
     /// Snapshots and tests: nothing reaches Things.
     var isPreview = false
     private var lastTickSync = Date.distantPast
+    private var lastTickRead: Date?
+    private var lastFullTickRead = Date.distantPast
+    private var tickSyncing = false
 
     /// One to-do, done or not, on every plan that holds it (today and the day on screen) and in Things.
     func setDone(_ id: String, done: Bool, title: String? = nil) {
@@ -1109,12 +1112,27 @@ final class Planner: ObservableObject {
     /// Reads what's done and open in Things and mirrors it onto today's plan and the day on screen,
     /// so a to-do ticked in Things or on the phone shows as done here within a minute.
     func syncTicks(now: Date = Date()) async {
-        guard !isPreview else { return }
-        let since = Day.key(Calendar.current.date(byAdding: .day, value: -1, to: now) ?? now)
-        guard let done = try? await things.request("GET", "tasks", query: ["status": "completed", "completed-since": since, "limit": "500"]) as? [[String: Any]],
-              let open = try? await things.request("GET", "tasks", query: ["status": "open", "limit": "1000"]) as? [[String: Any]] else { return }
-        let completed = Set(done.compactMap { $0["id"] as? String })
-        let openIDs = Set(open.compactMap { $0["id"] as? String })
+        guard !isPreview, !tickSyncing else { return }
+        tickSyncing = true
+        defer { tickSyncing = false }
+        // Light most of the time: only what changed since the last read. A full read every ten minutes.
+        var completed = Set<String>(), openIDs = Set<String>()
+        if let last = lastTickRead, now.timeIntervalSince(last) < 10 * 60, now.timeIntervalSince(lastFullTickRead) < 10 * 60 {
+            let stamp = ThingsPayload.iso.string(from: last.addingTimeInterval(-90))
+            // Two small reads (open and completed, changed lately); "all" is slow in Things.
+            guard let done = try? await things.request("GET", "tasks", query: ["status": "completed", "modified-since": stamp, "limit": "200"]) as? [[String: Any]],
+                  let open = try? await things.request("GET", "tasks", query: ["status": "open", "modified-since": stamp, "limit": "200"]) as? [[String: Any]] else { return }
+            completed = Set(done.compactMap { $0["id"] as? String })
+            openIDs = Set(open.compactMap { $0["id"] as? String })
+        } else {
+            let since = Day.key(Calendar.current.date(byAdding: .day, value: -1, to: now) ?? now)
+            guard let done = try? await things.request("GET", "tasks", query: ["status": "completed", "completed-since": since, "limit": "500"]) as? [[String: Any]],
+                  let open = try? await things.request("GET", "tasks", query: ["status": "open", "limit": "1000"]) as? [[String: Any]] else { return }
+            completed = Set(done.compactMap { $0["id"] as? String })
+            openIDs = Set(open.compactMap { $0["id"] as? String })
+            lastFullTickRead = now
+        }
+        lastTickRead = now
         await MainActor.run {
             self.lastTickSync = now
             // Local ticks older than two minutes have reached Things by now, one way or the other.

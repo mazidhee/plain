@@ -107,7 +107,8 @@ final class Alarms {
 
     /// Alarms still to ring in the Wren list.
     func upcoming() async -> [EKReminder] {
-        guard await requestAccess(), let cal = store.calendars(for: .reminder).first(where: { $0.title == Self.listName }) else { return [] }
+        // Listing never asks for permission; only setting an alarm does.
+        guard hasAccess, let cal = store.calendars(for: .reminder).first(where: { $0.title == Self.listName }) else { return [] }
         let pred = store.predicateForIncompleteReminders(withDueDateStarting: Date().addingTimeInterval(-3600), ending: Date().addingTimeInterval(14 * 86_400), calendars: [cal])
         return await withCheckedContinuation { cont in
             store.fetchReminders(matching: pred) { cont.resume(returning: ($0 ?? []).sorted { ($0.dueDateComponents?.date ?? .distantFuture) < ($1.dueDateComponents?.date ?? .distantFuture) }) }

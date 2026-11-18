@@ -103,6 +103,9 @@ enum Briefs {
                 if let t = WrenTools.todo(w, in: todos) { items.append(CarryItem(title: t.title, thingsID: t.id)) }
             }
         }
+        if let open = await planner.loadTodos().map({ Set($0.map(\.id)) }) {
+            items = items.filter { $0.thingsID.map(open.contains) ?? true }
+        }
         guard !items.isEmpty else { return [] }
         let tomorrow = Day.tomorrow(after: now)
         for i in items { if let id = i.thingsID { _ = try? await planner.things.request("PATCH", "tasks/\(id)", body: ["when": "tomorrow"]) } }
@@ -241,13 +244,20 @@ enum Briefs {
 
     static func evening(_ p: Planner, now: Date) async -> Brief {
         let today = Calendar.current.startOfDay(for: now)
+        // Today's ticks first, so done things aren't offered as left over.
+        await p.syncTicks(now: now)
+        let open = await p.loadTodos().map { Set($0.map(\.id)) }
         let rec = await p.journalToday(now: now)
         let plan = p.store.load(Day.key(today))
         var sections: [Section] = []
         sections.append(Section(title: "Done", symbol: "checkmark.circle", lines:
             (rec.done.isEmpty ? [Line(text: "Nothing ticked off today", source: "Plan")] : rec.done.prefix(8).map { Line(text: $0, source: "Plan") })
             + (rec.focusMinutes > 0 ? [Line(text: "\(Day.duration(rec.focusMinutes)) of focused time", detail: rec.focus.prefix(3).joined(separator: ", "), source: "Timer")] : [])))
-        let carry = unfinished(plan, now: now)
+        // Only to-dos still open in Things carry over (when Things can be read).
+        let carry = unfinished(p.store.load(Day.key(today)) ?? plan, now: now).filter { c in
+            guard let id = c.thingsID, let open else { return true }
+            return open.contains(id)
+        }
         if !carry.isEmpty {
             sections.append(Section(title: "Didn't get done", symbol: "arrow.turn.down.right", lines: carry.map { Line(text: $0.title, source: "Plan", thingsID: $0.thingsID, warn: true) }))
         }
@@ -259,7 +269,7 @@ enum Briefs {
             sections.append(Section(title: "Claude Code", symbol: "terminal", lines: rec.claude.prefix(4).map { Line(text: "\($0.title) (\($0.project))", detail: ClaudeSessions.clean($0.lastReply.isEmpty ? $0.lastPrompt : $0.lastReply, 110), source: "Claude Code") }))
         }
         let tomorrow = Day.tomorrow(after: now)
-        let tEvents = await p.events(on: tomorrow)
+        let tEvents = await p.events(on: tomorrow).filter { !$0.madeByPlain }
         let tPlan = p.store.load(Day.key(tomorrow))
         var next: [Line] = []
         if tPlan?.isApproved == true { next.append(Line(text: "Tomorrow is planned", detail: tPlan?.blocks.first(where: { !$0.isFixed && $0.kind != .rest }).map { "starts with \($0.title) at \(Day.time.string(from: $0.start))" }, source: "Plan")) }

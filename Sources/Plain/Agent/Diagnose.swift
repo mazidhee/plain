@@ -30,15 +30,21 @@ enum Diagnose {
         func note(_ s: String) { lines.append("  \(s)") }
     }
 
-    /// Runs one check with a time limit; `body` returns (passed, detail).
+    /// Runs one check with a time limit; `body` returns (passed, detail). A check stuck on something
+    /// outside the app (a permission prompt nobody has answered) is left behind, not waited for.
     static func step(_ log: Log, _ name: String, limit: Double = 90, _ body: @escaping () async -> (Bool, String)) async {
         let t0 = Date()
-        let r: (Bool, String) = await withTaskGroup(of: (Bool, String)?.self) { g in
-            g.addTask { await body() }
-            g.addTask { try? await Task.sleep(nanoseconds: UInt64(limit * 1e9)); return nil }
-            let first = await g.next() ?? nil
-            g.cancelAll()
-            return first ?? (false, "took longer than \(Int(limit))s")
+        final class Once: @unchecked Sendable {
+            private let lock = NSLock(); private var done = false
+            func take() -> Bool { lock.lock(); defer { lock.unlock() }; if done { return false }; done = true; return true }
+        }
+        let once = Once()
+        let r: (Bool, String) = await withCheckedContinuation { cont in
+            Task { let v = await body(); if once.take() { cont.resume(returning: v) } }
+            Task {
+                try? await Task.sleep(nanoseconds: UInt64(limit * 1e9))
+                if once.take() { cont.resume(returning: (false, "took longer than \(Int(limit))s (waiting on a permission prompt?)")) }
+            }
         }
         r.0 ? log.ok(name, r.1, Date().timeIntervalSince(t0)) : log.fail(name, r.1, Date().timeIntervalSince(t0))
     }
@@ -139,7 +145,7 @@ enum Diagnose {
 
         // Tools that read.
         for (name, args) in [("get_day", ["day": "today"]), ("get_day", ["day": "tomorrow"]), ("list_todos", [:]), ("mail_waiting", [:]),
-                             ("search_mail", ["query": "Teams"]), ("mac_context", ["days": "2"]), ("list_alarms", [:])] as [(String, [String: Any])] {
+                             ("search_mail", ["query": "Teams"]), ("mac_context", ["days": "2"])] as [(String, [String: Any])] {
             await step(log, "Tool \(name)\(args.isEmpty ? "" : " \(args.values.map { "\($0)" }.joined())")") {
                 let r = await tool(name, args, p)
                 return (r.ok, ClaudeSessions.clean(r.text, 180))

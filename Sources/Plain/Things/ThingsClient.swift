@@ -81,13 +81,22 @@ final class ThingsClient {
 
     init() {
         let c = URLSessionConfiguration.ephemeral
-        c.timeoutIntervalForRequest = 5
-        c.timeoutIntervalForResource = 10
+        // Things can take several seconds right after a write; giving up early would report a
+        // to-do as not added when it was.
+        c.timeoutIntervalForRequest = 20
+        c.timeoutIntervalForResource = 30
         session = URLSession(configuration: c)
     }
 
+    /// One request at a time: a slow Things isn't piled on.
+    private static let gate = ThingsGate()
+
     @discardableResult
     func request(_ method: String, _ path: String, query: [String: String] = [:], body: Any? = nil) async throws -> Any? {
+        try await Self.gate.run { try await self.send(method, path, query: query, body: body) }
+    }
+
+    private func send(_ method: String, _ path: String, query: [String: String], body: Any?) async throws -> Any? {
         guard let config = Self.loadConfig() else { throw ThingsError.notConfigured }
         var comps = URLComponents(url: config.baseURL.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
         if !query.isEmpty { comps.queryItems = query.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) } }
@@ -184,5 +193,17 @@ final class ThingsClient {
 
     func complete(_ id: String) async throws {
         try await request("POST", "tasks/\(id)/complete")
+    }
+}
+
+/// Runs Things requests one after another, in the order they were asked for.
+actor ThingsGate {
+    private var busy = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    func run<T>(_ op: @Sendable () async throws -> T) async throws -> T {
+        if busy { await withCheckedContinuation { waiting.append($0) } } else { busy = true }
+        defer { if waiting.isEmpty { busy = false } else { waiting.removeFirst().resume() } }
+        return try await op()
     }
 }

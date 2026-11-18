@@ -148,8 +148,8 @@ enum WrenTools {
             return .read("\(Day.dayLabel(d)) (\(Day.key(d))), \(plan.isApproved ? "plan approved" : "no approved plan"):\n" + lines.joined(separator: "\n"))
         },
         WrenTool(name: "list_todos", summary: "Open to-dos in Things 4, most pressing first, with ids. query narrows it.",
-                 args: [("query?", "words to look for")], unavailable: { p in p.thingsOK ? nil : "Things 4 isn't open." }) { p, a in
-            let all = await p.loadTodos() ?? p.todos
+                 args: [("query?", "words to look for")]) { p, a in
+            guard let all = await p.loadTodos() else { return .fail("Things 4 isn't answering. Is it open?") }
             var list = await MainActor.run { p.rankTodos(all, on: Date()) }
             if !a.s("query").isEmpty {
                 let ranked = TaskSearch.rank(a.s("query"), in: list.map { ThingsTask(id: $0.id, title: $0.title, context: $0.context) }, limit: 15)
@@ -166,9 +166,8 @@ enum WrenTools {
             return .read(lines.joined(separator: "\n"))
         },
         WrenTool(name: "tick_todo", summary: "Mark a to-do done (or not done) in Things 4 and on the plan.",
-                 args: [("todo", "its id or title"), ("done?", "true (default) or false to reopen")], effect: .write,
-                 unavailable: { p in p.thingsOK ? nil : "Things 4 isn't open." }) { p, a in
-            let all = await p.loadTodos() ?? p.todos
+                 args: [("todo", "its id or title"), ("done?", "true (default) or false to reopen")], effect: .write) { p, a in
+            guard let all = await p.loadTodos() else { return .fail("Things 4 isn't answering. Is it open?") }
             let doneNow = a.bool("done", default: true)
             var target = todo(a.s("todo"), in: all)
             if target == nil, !doneNow, let done = try? await p.things.request("GET", "tasks", query: ["status": "completed", "q": a.s("todo"), "limit": "5"]) as? [[String: Any]],
@@ -181,8 +180,7 @@ enum WrenTools {
             } catch { return .fail("Things wouldn't \(doneNow ? "complete" : "reopen") \(t.title): \(error)") }
         },
         WrenTool(name: "add_todo", summary: "Add a to-do to Things 4.",
-                 args: [("title", "starts with a verb"), ("when?", "today, tomorrow, evening, or empty for the inbox"), ("notes?", "details")], effect: .write,
-                 unavailable: { p in p.thingsOK ? nil : "Things 4 isn't open." }) { p, a in
+                 args: [("title", "starts with a verb"), ("when?", "today, tomorrow, evening, or empty for the inbox"), ("notes?", "details")], effect: .write) { p, a in
             var body: [String: Any] = ["title": a.s("title")]
             if !a.s("notes").isEmpty { body["notes"] = a.s("notes") }
             if ["today", "tomorrow", "evening", "anytime", "someday"].contains(a.s("when").lowercased()) { body["when"] = a.s("when").lowercased() }

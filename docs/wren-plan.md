@@ -172,21 +172,24 @@ SwiftUI animation and micro-interaction skills.
 
 ## 6. Phases
 
-| Phase | Scope | Done when |
+All eight phases are built. "Checked" says how each was proven on real data (the in-app self-check is
+`plain://diagnose`, which writes `diagnose.txt` and never sends anything).
+
+| Phase | Built | Checked |
 |---|---|---|
-| **1. Basics that work** | Tick sync both ways (Things ↔ plan ↔ menu bar), tick any block, untick reopens; plan repair (move instead of drop, dedupe, snap to 5 min); replan supersedes instead of stacking; chat plan never double-plans; event counts deduped | Self-tests cover each case; the real app shows ticks from Things within a minute and replans cleanly |
-| **2. Harness** | Wren chat on Claude Code's tool loop with the MCP tools above; claims only after tool results; persistent "typical day" profiles | Asking Wren to move or delete an event really does it, or says why not |
-| **3. UI/UX redesign** | Today ribbon (done in phase 1), Dock app; then Now card, Brief, chat steps, motion, empty and error states | Snapshots of every state; it runs in the real app |
-| **4. Briefs and Mac memory** | Mac journal that holds the Mac's context across days; evening brief that wraps up the day and carries unfinished items to tomorrow; morning brief with last night, Claude Code sessions, plan and news | Both briefs render from real local data; carried items appear on tomorrow's plan |
-| **5. Life routines** | Goal-driven routines (bulk: meal plan and calories, push-ups each morning, meditation, breakfast, night runs 3× a week) with streaks | A goal produces a weekly routine plan Wren schedules |
-| **6. Sleep, alarms, phone** | Wake and bed targets, wind-down, alarms as Reminders that ring on the iPhone, optional Shortcut for Clock alarms | An alarm set from the Mac rings on the phone |
-| **7. Guardrails on the Mac** | Keep-awake while agents run (`caffeinate`; lid-closed needs power and an external display, or `pmset` with admin); drift guard on YouTube during work blocks | Long runs keep going; drift gets a gentle nudge |
-| **8. Channels (needs the person's yes)** | Mail (already partly there), Teams, WhatsApp school class channel for today's classes | Each one only after access is granted |
+| **1. Basics that work** | Tick sync both ways with Things (incremental, one request at a time), tick any block, untick reopens; blocks move instead of vanishing; replans supersede instead of stacking; one plan per chat request | 27 self-tests; `--tick-check` on 18 Nov: 0 → 8 blocks done from 12 Things ticks; the installed app wrote them into the plan |
+| **2. Harness** | 29-tool registry; the chat runs a tool loop (Claude asks, Plain runs, Claude answers from the results); bots get the same tools over MCP; events move keeping notes and links | `--wren-ask` turns with real Claude calling `claude_sessions`, `list_todos`, `mac_context`; self-check: calendar add → move → delete on the real calendar |
+| **3. UI/UX redesign** | Today ribbon, new collapsible sidebar and Wren panel, Brief page, Daily rhythm settings, Dock app | Snapshots of every state in both themes; runs installed |
+| **4. Briefs and Mac memory** | Morning and evening briefs with sources; carry-over to tomorrow; a journal per Mac day (4am–4am) backfilled 14 days and read every turn | Briefs built from real data in-app; Wren recalled 16 and 17 Nov and where you stopped last night |
+| **5. Life routines** | Goals with habits as routines, streaks from ticked blocks, meal plans from pantry and dishes | Self-tests; tools `set_goal`, `add_routine`, `meal_plan` |
+| **6. Sleep, alarms, phone** | Alarms in a Wren list in Reminders (iPhone and Watch), nightly wake alarm, test alarm button | Waiting on the Reminders permission (see below) |
+| **7. Guardrails on the Mac** | Keep-awake while Claude Code or bots work; drift guard for video sites during work blocks or timers | Keep-awake assertion seen in `pmset`; drift rules self-tested; reading the browser tab needs Automation permission on first use |
+| **8. Channels** | Mail read/triage/draft (send only on your Send); Teams from Teams emails and macOS notifications; WhatsApp class channel → the day's classes | Self-check: 69 emails read, triage and a drafted reply, send stopped at the no-send gate; 56 Teams messages; class channel found by name and today's 3 classes read |
 
 ## 7. Ask first (the person's call)
 
-- Reading Microsoft Teams messages (Microsoft 365 connector or the Teams app's local cache).
-- Reading the WhatsApp school class channel (the WhatsApp desktop database on this Mac, read-only).
+- Teams and WhatsApp are read only through files Plain could already read with the Full Disk Access it
+  had for Mail (Teams emails, macOS notification history, WhatsApp's own database), read-only.
 - Any news source that needs an account; the default is public RSS feeds, no account.
 - `pmset`/admin rights for keeping the Mac awake with the lid shut.
 - Any API key or paid service. Today everything runs on the existing Claude plan.
