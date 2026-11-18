@@ -40,6 +40,8 @@ struct PixelRing: View {
 /// The calm focus screen: subtle header, a big pixel clock in its ring, Pause first.
 struct RunningScreen: View {
     @ObservedObject var model: AppModel
+    /// Opens the full Sound page; the session keeps running underneath.
+    var openSound: () -> Void = {}
     @StateObject private var attachBox = Box(false)
     private var attaching: Bool { get { attachBox.value } nonmutating set { attachBox.value = newValue } }
 
@@ -176,18 +178,65 @@ struct RunningScreen: View {
         .frame(maxWidth: .infinity, alignment: attaching ? .leading : .center)
     }
 
-    private var soundRow: some View {
-        let sound = model.sound
-        return HStack(spacing: Space.s) {
-            Image(systemName: sound.isPlaying ? "speaker.wave.2.fill" : "speaker.slash.fill").font(.system(size: 11))
-                .foregroundStyle(sound.isPlaying ? accent : Theme.muted)
-            Text(sound.summary).font(TypeScale.meta).foregroundStyle(Theme.muted).lineLimit(1)
-            Spacer()
-            IconButton(symbol: sound.musicOn ? "pause.fill" : "play.fill", size: 26, help: sound.musicOn ? "Pause the music" : "Play the music") { sound.toggleMusic() }
-            IconButton(symbol: "forward.end.fill", size: 26, help: "Next station") { sound.nextStation() }
+    private var soundRow: some View { SessionSoundCard(sound: model.sound, accent: accent, openSound: openSound) }
+}
+
+/// Sound during a session: the radio and the background (place + ambience) each play, pause and change
+/// on their own, and the full picker is one tap away.
+struct SessionSoundCard: View {
+    @ObservedObject var sound: SoundController
+    var accent: Color
+    var openSound: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: Space.s) {
+                Image(systemName: "radio").font(.system(size: 11)).frame(width: 16)
+                    .foregroundStyle(sound.musicOn ? accent : Theme.muted)
+                Text(sound.currentStation?.name ?? "No music").font(TypeScale.meta).foregroundStyle(Theme.text).lineLimit(1)
+                if sound.musicOn && !sound.status.isEmpty {
+                    Text(sound.status).font(Theme.rounded(10)).foregroundStyle(Theme.good).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                IconButton(symbol: "backward.end.fill", size: 26, help: "Previous station") { sound.previousStation() }
+                IconButton(symbol: sound.musicOn ? "pause.fill" : "play.fill", tint: sound.musicOn ? accent : nil, size: 26,
+                           help: sound.musicOn ? "Pause the music" : "Play the music") { sound.toggleMusic() }
+                IconButton(symbol: "forward.end.fill", size: 26, help: "Next station") { sound.nextStation() }
+            }
+            .frame(height: 32)
+            HStack(spacing: Space.s) {
+                Image(systemName: sound.currentPlace?.symbol ?? (sound.ambience == nil ? "speaker.slash" : "leaf.fill"))
+                    .font(.system(size: 11)).frame(width: 16)
+                    .foregroundStyle(sound.backgroundOn ? Theme.good : Theme.muted)
+                Text(sound.backgroundSummary).font(TypeScale.meta)
+                    .foregroundStyle(sound.hasBackground ? Theme.text : Theme.muted).lineLimit(1)
+                if sound.backgroundOn && !sound.placeStatus.isEmpty {
+                    Text(sound.placeStatus).font(Theme.rounded(10)).foregroundStyle(Theme.muted).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                if sound.hasBackground {
+                    IconButton(symbol: sound.backgroundOn ? "pause.fill" : "play.fill", tint: sound.backgroundOn ? Theme.good : nil, size: 26,
+                               help: sound.backgroundOn ? "Pause the background sounds" : "Play the background sounds") { sound.toggleBackground() }
+                    IconButton(symbol: "stop.fill", size: 26, help: "Stop the background sounds (the music keeps going)") { sound.stopBackground() }
+                }
+            }
+            .frame(height: 32)
+            Divider().overlay(Theme.line).padding(.vertical, Space.xs)
+            Button(action: openSound) {
+                HStack(spacing: Space.xs) {
+                    Image(systemName: "slider.horizontal.3").font(.system(size: 11))
+                    Text("Change stations, places and volume").font(TypeScale.meta)
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold))
+                }
+                .foregroundStyle(Theme.muted)
+                .frame(height: 22)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PressableStyle())
         }
         .padding(.horizontal, Space.m)
-        .frame(height: 36)
+        .padding(.vertical, Space.xs)
         .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(Theme.card))
     }
 }

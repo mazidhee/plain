@@ -55,6 +55,7 @@ final class PlacePlayer: NSObject, URLSessionDownloadDelegate {
     private var playing: String?
     private var target: Float = 0
     private var loopTimer: Timer?
+    private var pauses = 0
     /// Field recordings don't loop cleanly: near the end a second copy fades in as the first fades out.
     private static let crossfade: TimeInterval = 4
     private var downloads: [String: (URLSessionDownloadTask, [(URL?) -> Void])] = [:]
@@ -76,9 +77,12 @@ final class PlacePlayer: NSObject, URLSessionDownloadDelegate {
 
     /// Starts a place at volume 0 and fades it to `volume`.
     func play(_ p: SoundPlace, volume: Float, fade: TimeInterval) {
+        pauses += 1   // a pause still fading out won't stop this
         if playing == p.id, let player {
             if !player.isPlaying { player.play() }
             player.setVolume(volume, fadeDuration: fade)
+            target = volume
+            if let url = player.url { scheduleLoop(url) }
             return
         }
         stop(fade: 0.6)
@@ -116,6 +120,19 @@ final class PlacePlayer: NSObject, URLSessionDownloadDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + Self.crossfade + 0.2) { old.stop() }
             self.player = next
             self.scheduleLoop(url)
+        }
+    }
+
+    /// Fades out and holds the spot; `play` with the same place picks up from there.
+    func pause(fade: TimeInterval) {
+        loopTimer?.invalidate()
+        guard let pl = player else { playing = nil; return }   // still downloading: don't start later
+        pauses += 1
+        let mine = pauses
+        pl.setVolume(0, fadeDuration: fade)
+        DispatchQueue.main.asyncAfter(deadline: .now() + fade + 0.1) { [weak self] in
+            guard let self, self.pauses == mine, self.player === pl else { return }
+            pl.pause()
         }
     }
 
