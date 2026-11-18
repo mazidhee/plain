@@ -11,10 +11,10 @@ macOS apply; "ios" is recorded only because the schema has no macOS value.
 
 ## Users
 
-One person: Divine, a university student who also works (mostly in Microsoft Teams), studies in an app
+One person: the owner, a university student who also works (mostly in Microsoft Teams), studies in an app
 called Tide, codes with Claude Code, and keeps to-dos in Things 4. They live on their Mac all day and want
 an assistant that knows the Mac and their days better than they do, keeps them on track, and takes the
-planning load off them. They are preparing for a high-stakes assessment centre, training (bulking, runs),
+planning load off them. They are preparing for high-stakes interviews, training (bulking, runs),
 and trying to hold a steady sleep and wake time.
 
 ## Product Purpose

@@ -262,12 +262,12 @@ enum PlannerSnapshot {
             b(.meal, "Breakfast: oats and bananas", "06:45", "07:05", done: true),
             b(.study, "Assessment centre prep", "07:10", "08:40", items: [i("star", "Draft STAR answers", 45, true), i("case", "Practise a case study", 45, true)], started: true),
             b(.rest, "Break", "08:40", "08:50"),
-            b(.work, "Demo prep", "09:00", "10:30", items: [i("vid", "Record the demo video", 50, true), i("tabs", "Check tabs and screens", 20, true), i("eliz", "Message Elizabeth on Teams", 10)], started: true),
+            b(.work, "Demo prep", "09:00", "10:30", items: [i("vid", "Record the demo video", 50, true), i("tabs", "Check tabs and screens", 20, true), i("eliz", "Message the team on Teams", 10)], started: true),
             b(.todo, "Register course for school", "11:00", "11:20", things: "reg"),
             b(.meal, "Lunch: fried plantain and eggs", "12:00", "12:40", done: true),
             b(.work, "Power BI and Metabase", "13:00", "14:50", note: "Bank reconciliation", items: [i("pbi", "Look into Power BI and Metabase integration", 60, true), i("mix", "Pull events from Mixpanel", 30), i("pkg", "Package application for staging", 20)], started: true),
             b(.rest, "Break", "14:50", "15:00"),
-            b(.focus, "Prep the demo for Daniel", "15:00", "15:50", things: "dan"),
+            b(.focus, "Prep the client demo", "15:00", "15:50", things: "dan"),
             b(.meal, "Snack: bread and a banana", "16:00", "16:15"),
             b(.workout, "Run", "17:30", "18:15", note: "Easy 5k"),
             b(.meal, "Dinner: pasta in tomato sauce", "18:30", "19:15"),
@@ -301,8 +301,8 @@ enum PlannerSnapshot {
         UserDefaults.standard.set(false, forKey: "wrenCollapsed")
         // A replan from the chat, waiting for a yes.
         var draft = plan
-        draft.blocks.removeAll { $0.title == "Prep the demo for Daniel" }
-        draft.blocks.append(b(.focus, "Prep the demo for Daniel", "15:20", "16:10", things: "dan"))
+        draft.blocks.removeAll { $0.title == "Prep the client demo" }
+        draft.blocks.append(b(.focus, "Prep the client demo", "15:20", "16:10", things: "dan"))
         draft.blocks.append(b(.todo, "Reply to Kenny about staging", "16:15", "16:30", things: "kenny"))
         draft.approvedAt = nil
         draft.didntFit = ["Tax paperwork"]

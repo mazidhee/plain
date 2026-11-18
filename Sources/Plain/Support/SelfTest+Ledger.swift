@@ -16,16 +16,16 @@ extension SelfTest {
         var plan = DayPlan(day: "2031-11-18")
         plan.blocks = [
             blk(.work, "Work", "09:00", "10:00", items: [item("a", "Docs"), item("b", "Power BI")]),
-            blk(.focus, "Book BofA slot", "10:30", "11:00", thingsID: "c"),
+            blk(.focus, "Book interview slot", "10:30", "11:00", thingsID: "c"),
             blk(.meal, "Lunch", "12:00", "12:30"),
         ]
         var r = TickSync.reconcile(plan, completed: ["a", "c"], open: ["b"])
         check(r.plan.blocks[0].items?[0].done == true && r.plan.blocks[0].items?[1].done != true, "tick: item ticked in Things shows done")
         check(r.plan.blocks[1].done == true && r.plan.blocks[1].isDone, "tick: a one-task block ticks too")
-        check(r.ticked == ["Docs", "Book BofA slot"], "tick: says what was ticked", "\(r.ticked)")
+        check(r.ticked == ["Docs", "Book interview slot"], "tick: says what was ticked", "\(r.ticked)")
         check(!r.plan.blocks[0].isDone, "tick: a block with an open item isn't done")
         r = TickSync.reconcile(r.plan, completed: ["a"], open: ["b", "c"])
-        check(r.plan.blocks[1].done == false && r.reopened == ["Book BofA slot"], "tick: reopened in Things reopens here", "\(r.reopened)")
+        check(r.plan.blocks[1].done == false && r.reopened == ["Book interview slot"], "tick: reopened in Things reopens here", "\(r.reopened)")
         r = TickSync.reconcile(r.plan, completed: [], open: ["a"], pending: ["a"])
         check(r.plan.blocks[0].items?[0].done == true && !r.changed, "tick: a tick on its way to Things isn't undone by a stale read")
         r = TickSync.reconcile(r.plan, completed: [], open: [])
@@ -76,18 +76,18 @@ extension SelfTest {
         var running = blk(.work, "Lock-in", "12:30", "14:30"); running.started = true
         morning.blocks = [ate, worked, running,
                           blk(.meal, "Breakfast: oats", "11:05", "11:25"),
-                          blk(.todo, "Book BofA slot", "11:25", "11:40", thingsID: "c"),
+                          blk(.todo, "Book interview slot", "11:25", "11:40", thingsID: "c"),
                           blk(.study, "Tide", "19:00", "20:00")]
         morning.approvedAt = at("05:00")
         var redo = DayPlan(day: "2031-11-18")
-        redo.blocks = [blk(.todo, "Book BofA slot", "13:30", "13:45", thingsID: "c"),
+        redo.blocks = [blk(.todo, "Book interview slot", "13:30", "13:45", thingsID: "c"),
                        blk(.work, "Power BI", "15:00", "16:00", items: [item("a", "Read docs"), item("b", "Power BI")]),
                        blk(.meal, "Dinner", "18:30", "19:15")]
         let merged = PlanRepair.replan(old: morning, new: redo, now: now, repair: PlanRepair(lo: now, hi: at("23:00")))
         check(merged.blocks.filter { $0.title == "Breakfast: oats" }.count == 1, "replan: a skipped earlier version doesn't stay (one breakfast, not three)")
         check(merged.blocks.filter { $0.thingsID == "c" }.count == 1, "replan: the same to-do isn't planned twice")
         check(merged.blocks.contains { $0.title == "Docs" && $0.started }, "replan: blocks already done or started stay")
-        check(merged.superseded?.map(\.title).sorted() == ["Breakfast: oats", "Book BofA slot", "Tide"].sorted(), "replan: replaced blocks are kept aside", "\(merged.superseded?.map(\.title) ?? [])")
+        check(merged.superseded?.map(\.title).sorted() == ["Breakfast: oats", "Book interview slot", "Tide"].sorted(), "replan: replaced blocks are kept aside", "\(merged.superseded?.map(\.title) ?? [])")
         check(merged.blocks.first { $0.title == "Power BI" }?.items?.map(\.thingsID) == ["b"], "replan: a to-do already ticked isn't planned again")
         let book = merged.blocks.first { $0.thingsID == "c" }
         check(book.map { $0.start >= at("14:30") } == true, "replan: new blocks move off a block that's running", "\(book.map { Day.hhmm($0.start) } ?? "-")")

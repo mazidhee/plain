@@ -16,7 +16,7 @@ the chat history and `claude.log`.
 | Problem | What the person sees | Cause in the code |
 |---|---|---|
 | Ticks are not tracked | A to-do ticked in Things (or on the phone) stays open on the plan; the day review says "kept 1 of 7 blocks" | Nothing reads Things completions back into `PlanBlock.items`. `tickItem` only edits today's file, never reopens in Things, and single-task blocks (`thingsID`) cannot be ticked at all |
-| Replans pile up | 18 Nov holds breakfast three times and "Book BofA slot" three times | A chat replan keeps every past Wren block (`end <= now`) even if it was never started, so each superseded version stays as "kept" and is counted as slipped |
+| Replans pile up | One real day held breakfast three times and the same booking task three times | A chat replan keeps every past Wren block (`end <= now`) even if it was never started, so each superseded version stays as "kept" and is counted as slipped |
 | Wren replans after you plan | "Thursday is set." followed by "I planned Thursday on my own … around 27 events" | `planFromChat` runs the autopilot (`autoPlanDay`), which approves straight away, overwrites the chat plan and counts un-deduplicated events |
 | Blocks vanish silently | Things you asked for are missing from the day | `build()` drops any block that overlaps an event or another block instead of moving it, and never says so |
 | Duplicates inside a block | "Morning drills" twice in one block | No de-duplication of items |
