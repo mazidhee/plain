@@ -1,0 +1,155 @@
+# Wren: from planner to personal agent
+
+Plain started as a menu-bar focus timer with a pixel friend. On `main` it has grown into a planner with
+an agent called Wren: chat, calendars, Things 4, mail, bots, bedtime and routines. It is 23k lines of
+Swift. This plan says what is broken, what Wren should become, and the order to build it in.
+
+The person's goal, in their words: *"I want Wren to be a clone of me, proactive, to make my daily
+productivity smoother and easier."* Wren holds the full context of the Mac across days, briefs them
+morning and evening, plans the day into real time blocks, knows what got done, and keeps them on track.
+
+## 1. What is broken today (from the code and the person's own data)
+
+Evidence comes from `~/Library/Application Support/Plain/plans/2026-11-18.json`, `2026-11-19.json`,
+the chat history and `claude.log`.
+
+| Problem | What the person sees | Cause in the code |
+|---|---|---|
+| Ticks are not tracked | A to-do ticked in Things (or on the phone) stays open on the plan; the day review says "kept 1 of 7 blocks" | Nothing reads Things completions back into `PlanBlock.items`. `tickItem` only edits today's file, never reopens in Things, and single-task blocks (`thingsID`) cannot be ticked at all |
+| Replans pile up | 18 Nov holds breakfast three times and "Book BofA slot" three times | A chat replan keeps every past Wren block (`end <= now`) even if it was never started, so each superseded version stays as "kept" and is counted as slipped |
+| Wren replans after you plan | "Thursday is set." followed by "I planned Thursday on my own … around 27 events" | `planFromChat` runs the autopilot (`autoPlanDay`), which approves straight away, overwrites the chat plan and counts un-deduplicated events |
+| Blocks vanish silently | Things you asked for are missing from the day | `build()` drops any block that overlaps an event or another block instead of moving it, and never says so |
+| Duplicates inside a block | "Morning drills" twice in one block | No de-duplication of items |
+| Wren claims what it did not do | "I've taken the old Teams meeting off" while it is still there | Chat is one-shot JSON with fixed fields (`claude -p --tools ""`). There is no move or delete event field, so the model narrates actions it cannot take |
+| The UI is hard to read | Three dense columns, a calendar grid, chat bolted on the side | Planner window built page by page; no single "what now" surface |
+
+## 2. What Wren becomes
+
+Wren is one agent with one memory, living on the Mac:
+
+1. **Knows the day.** Tasks, ticks and time blocks are always correct. Tick in Things, on the phone, in
+   the menu bar or in chat and every surface agrees within a minute.
+2. **Plans like a person who knows you.** It plans with research-backed rules (energy windows, deep work
+   first, buffers, realistic estimates from your own history) and with what a typical Monday or Thursday
+   looks like for you. Replanning moves things; it never stacks copies.
+3. **Briefs you twice a day.**
+   - *Morning brief*: where you left off last night (open apps, Claude Code sessions, unfinished blocks),
+     the day's plan, classes, mail and Teams that need you, and a short news round-up.
+   - *Evening brief*: what got done, what slipped, where the time went, and what carries over. Unfinished
+     items are proposed for tomorrow's plan with one tap.
+4. **Holds the Mac's context across days.** A rolling, local *Mac journal*: apps and windows in front,
+   projects and repos touched, Claude Code sessions and their state, files changed, focus sessions and
+   ticks. It is summarised each night into a short day record Wren reads every morning, so it "knows the
+   Mac better than you".
+5. **Acts through real tools.** Every action (place a block, move an event, tick a to-do, set an alarm)
+   is a tool call with a result. Wren only says it did something after the tool says it worked.
+6. **Keeps you on track.** It nudges when a block starts, guards against drift (YouTube during a work
+   block), keeps the Mac awake while long agent runs go, and dims the screen at bedtime.
+7. **Reaches the phone.** Alarms and reminders land on the iPhone through Reminders (iCloud) and the
+   Shortcuts app.
+
+## 3. Architecture
+
+```
+┌────────────────────── Plain.app (menu bar + window) ──────────────────────┐
+│  UI: Menu bar "Now" · Today · Brief · Chat · Routines · Settings          │
+│        ▲ observes                                                          │
+│  Planner (state)  ── DayPlan store (plans/YYYY-MM-DD.json)                │
+│     │   TickSync ── Things 4 API (completed-since, reopen)                │
+│     │   PlanRepair ─ places blocks, resolves overlaps, dedupes, replans   │
+│     │   Briefs ─── morning / evening, from the Mac journal + sources      │
+│     │   MacJournal ─ app usage, Claude sessions, files, focus, ticks      │
+│     ▼                                                                      │
+│  Agent harness: `claude -p` (person's Claude plan, no API key)            │
+│     stream-json + MCP server `Plain --mcp wren` with Wren's tools         │
+└────────────────────────────────────────────────────────────────────────────┘
+```
+
+- **Model access** stays on the person's Claude Code login (`claude -p`), as today. No API key, no new
+  account. The model runs Claude Code's tool loop; Plain serves the tools over MCP (the bots already do
+  this through `MCPBridge`).
+- **State** stays in plain JSON and Markdown under `~/Library/Application Support/Plain`, readable and
+  editable by the person.
+- **Pure logic** (tick sync, plan repair, scheduling, brief assembly) is kept free of UI and network so
+  `Plain --selftest` covers it.
+
+### Wren's tools (harness)
+
+| Tool | Does |
+|---|---|
+| `get_day(day)` | Blocks, events, items with done state, what's now and next |
+| `plan_day(day, note)` | Drafts a full day with the scheduler and Claude, returns the draft |
+| `place_block(day, kind, title, start, end, items)` | Adds a block; moves it to the nearest free slot if needed and says where |
+| `move_block(id, start, end)` / `remove_block(id)` | Edits Wren's blocks |
+| `move_event(id, day, start, end)` / `delete_event(id)` | Edits calendar events (asks first for events Wren did not create) |
+| `add_event(...)` | Puts an event on the calendar |
+| `list_todos(query)` / `add_todo` / `tick_todo(id, done)` | Things 4, both ways |
+| `set_alarm(time, label)` | Reminder with an alarm (syncs to iPhone); optional Shortcut for a real Clock alarm |
+| `keep_awake(minutes or until_idle)` | `caffeinate` assertion while agents run |
+| `mac_context(range)` | The Mac journal: apps, projects, Claude sessions, files |
+| `claude_sessions()` | Recent Claude Code sessions: project, last prompt, state |
+| `brief(kind)` | Builds the morning or evening brief |
+| `remember(line)` | Long-term memory |
+| `read_mail` / `read_teams` / `read_whatsapp_channel` | Only once the person grants access (see Ask first) |
+
+## 4. Planning rules (the scheduler)
+
+Wren plans with a deterministic scheduler first and lets Claude shape it, not the other way round. The
+scheduler's output is always valid: no overlaps, inside the day, nothing before now.
+
+1. **Fixed first.** Calendar events and classes are walls. Protected routines (morning routine at wake,
+   wind-down ending at bed, meals spaced by the person's max gap) go in next.
+2. **Rank work.** Priorities picked by the person, then urgent, important, overdue, due soon, then the
+   rest. Estimates use the person's own history (tracked minutes per kind of task) before guesses.
+3. **Energy windows.** Deep work goes in the person's best hours (learned from when focus sessions
+   actually happen; late morning by default). Admin is batched into one short block after lunch.
+4. **Buffers.** A break after each focus stretch (person's focus/break lengths), 10–15% slack, nothing
+   demanding in the last hour.
+5. **Repair, don't drop.** A block that collides is moved to the nearest free slot of its length; if none,
+   it is shortened to a 25-minute minimum; if still none, it is reported back as "didn't fit".
+6. **Replan = move.** Blocks already started or done stay. Past blocks that never started are marked
+   superseded (hidden, not counted). Future unstarted blocks are replaced.
+7. **Typical days.** Each weekday keeps a profile of how it usually goes (from the last six weeks of
+   kept blocks and focus sessions), fed to the planner as the default shape.
+
+## 5. UI redesign
+
+Principles: one question per surface ("what now?", "how's today?", "what happened?"); calm, warm, dark by
+default with the existing themes; the pixel friend stays; motion is short and meaningful (tick, progress,
+block change), and respects Reduce Motion.
+
+- **Menu bar "Now" card.** The current block with its checklist (tick with a satisfying check and strike),
+  time left as a progress bar, Start timer, then Next. The existing sound row stays untouched.
+- **Today** (new home of the window). A vertical day ribbon instead of a calendar grid: past blocks fade,
+  the current block is expanded with its checklist and a live progress fill, upcoming blocks are compact
+  rows. A header shows done / left / focused today as rings. Carried-over items sit in a tray at the top.
+- **Brief.** Morning and evening briefs as a readable page of cards (Last night, Today, Classes, Mail &
+  Teams, Claude sessions, News; or Done, Slipped, Time, Tomorrow) with one-tap actions ("Carry to
+  tomorrow", "Plan it").
+- **Chat** shows tool steps as compact chips with results, so claims are visible and checkable.
+
+## 6. Phases
+
+| Phase | Scope | Done when |
+|---|---|---|
+| **1. Basics that work** | Tick sync both ways (Things ↔ plan ↔ menu bar), tick any block, untick reopens; plan repair (move instead of drop, dedupe, snap to 5 min); replan supersedes instead of stacking; chat plan never double-plans; event counts deduped | Self-tests cover each case; the real app shows ticks from Things within a minute and replans cleanly |
+| **2. Harness** | Wren chat on Claude Code's tool loop with the MCP tools above; claims only after tool results; persistent "typical day" profiles | Asking Wren to move or delete an event really does it, or says why not |
+| **3. UI/UX redesign** | Today ribbon, Now card, motion, empty and error states | Snapshots of every state; it runs in the real app |
+| **4. Briefs and Mac memory** | Mac journal; evening brief with carry-over to tomorrow; morning brief with last night, Claude Code sessions, plan and news | Both briefs render from real local data |
+| **5. Life routines** | Goal-driven routines (bulk: meal plan and calories, push-ups each morning, meditation, breakfast, night runs 3× a week) with streaks | A goal produces a weekly routine plan Wren schedules |
+| **6. Sleep, alarms, phone** | Wake and bed targets, wind-down, alarms as Reminders that ring on the iPhone, optional Shortcut for Clock alarms | An alarm set from the Mac rings on the phone |
+| **7. Guardrails on the Mac** | Keep-awake while agents run (`caffeinate`; lid-closed needs power and an external display, or `pmset` with admin); drift guard on YouTube during work blocks | Long runs keep going; drift gets a gentle nudge |
+| **8. Channels (needs the person's yes)** | Mail (already partly there), Teams, WhatsApp school class channel for today's classes | Each one only after access is granted |
+
+## 7. Ask first (the person's call)
+
+- Reading Microsoft Teams messages (Microsoft 365 connector or the Teams app's local cache).
+- Reading the WhatsApp school class channel (the WhatsApp desktop database on this Mac, read-only).
+- Any news source that needs an account; the default is public RSS feeds, no account.
+- `pmset`/admin rights for keeping the Mac awake with the lid shut.
+- Any API key or paid service. Today everything runs on the existing Claude plan.
+
+## 8. Research notes
+
+See `docs/wren-research.md` for what was borrowed from Hermes Agent, Grok's tasks, open-source Mac
+assistants, and auto-scheduling apps (Motion, Reclaim, Sunsama).
