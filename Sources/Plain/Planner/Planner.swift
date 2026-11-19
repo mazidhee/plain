@@ -323,7 +323,9 @@ final class Planner: ObservableObject {
     func merged(_ base: DayPlan, _ events: [CalendarEvent]) -> [PlanBlock] {
         let held = Set(base.blocks.compactMap(\.eventID))
         let fixed = events.filter { !held.contains($0.id) && !$0.madeByPlain }.map(fixedBlock)
-        let mine = events.filter { $0.madeByPlain && !held.contains($0.id) }.map(fixedBlock)
+        // Events Plain wrote that this plan doesn't hold are leftovers from an earlier version of the day:
+        // shown only when there's no plan here at all (planned on another Mac, say).
+        let mine = base.blocks.isEmpty ? events.filter { $0.madeByPlain && !held.contains($0.id) }.map(fixedBlock) : []
         return (base.blocks + fixed + mine).sorted { $0.start < $1.start }
     }
 
@@ -891,6 +893,16 @@ final class Planner: ObservableObject {
         memory.learn(p.learned, from: "how your days went")
         if !p.learned.isEmpty { steps.append("Learned: \(p.learned.joined(separator: " "))") }
         store.save(p)
+        // Sweep the calendar: anything Plain wrote for this day that isn't in the plan now goes, so replans
+        // never leave a second breakfast behind.
+        if let date = Day.date(p.day) {
+            let keep = Set(p.blocks.compactMap(\.eventID))
+            var swept = 0
+            for ev in await events(on: date) where ev.madeByPlain && !keep.contains(ev.id) {
+                if let a = accounts.first(where: { $0.source == ev.source }) ?? writeAccount, (try? await a.delete(ev.id)) != nil { swept += 1 }
+            }
+            if swept > 0 { steps.append("Cleared \(swept) old block\(swept == 1 ? "" : "s") from your calendar") }
+        }
         let saved = p
         await MainActor.run {
             self.working = nil
