@@ -240,13 +240,17 @@ enum WrenTools {
             return await p.removeBlock(a.s("block"), on: d)
         },
         WrenTool(name: "plan_day", summary: "Plan a whole day into time blocks from the calendar, to-dos, routines and the note, and put it on the calendar. Done and started blocks stay.",
-                 args: [("day", "today, tomorrow, a weekday or YYYY-MM-DD"), ("note?", "what the user said about that day")], effect: .write) { p, a in
+                 args: [("day", "today, tomorrow, a weekday or YYYY-MM-DD"), ("note?", "what the user said about that day"),
+                        ("must?", "every hard requirement they gave, one per line, with length and window: \"90m Daniel demo prep before 12:00\", \"2h BofA prep after 07:10\", \"30m run at 21:00\". These are checked and placed if the plan misses them.")], effect: .write) { p, a in
             guard let d = day(a.s("day")) else { return .fail("I couldn't read the day.") }
-            await p.autoPlanDay(d, note: a.s("note").isEmpty ? "Planned because the user asked." : a.s("note"), quiet: true)
+            let rules = a.s("must").split(whereSeparator: { $0 == "\n" || $0 == ";" }).compactMap { PlanRequirement.parse(String($0), on: d) }
+            await p.autoPlanDay(d, note: a.s("note").isEmpty ? "Planned because the user asked." : a.s("note"), quiet: true, rules: rules)
             let plan = p.store.load(Day.key(d))
             let mine = (plan?.blocks ?? []).filter { !$0.isFixed && $0.kind != .rest && $0.state != .removed }
             let missed = plan?.didntFit.map { " No room for: \($0.joined(separator: ", "))." } ?? ""
-            return .done("Planned \(Day.dayLabel(d)): \(mine.count) blocks", "Planned \(Day.dayLabel(d)):\n" + mine.map { "- \(Day.hhmm($0.start))–\(Day.hhmm($0.end)) \($0.title)" }.joined(separator: "\n") + missed)
+            let checks = await MainActor.run { p.planChecks[Day.key(d)] ?? [] }
+            return .done("Planned \(Day.dayLabel(d)): \(mine.count) blocks", "Planned \(Day.dayLabel(d)):\n" + mine.map { "- \(Day.hhmm($0.start))–\(Day.hhmm($0.end)) \($0.title)" }.joined(separator: "\n") + missed
+                + (checks.isEmpty ? "" : "\nChecks (tell the user about any ✗ and any free time, honestly):\n" + checks.map { "- \($0)" }.joined(separator: "\n")))
         },
         WrenTool(name: "carry_over", summary: "Carry unfinished to-dos to tomorrow: they move to Tomorrow in Things and come first in tomorrow's plan.",
                  args: [("todos?", "comma-separated ids or titles; empty means everything that slipped today")], effect: .write) { p, a in

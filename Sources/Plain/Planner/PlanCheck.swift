@@ -1,0 +1,190 @@
+import Foundation
+
+/// Something the user said a day must have: "90m Daniel demo prep before 12:00", "60m BofA prep after 07:10",
+/// "run at 21:00 30m". The planner is asked for it, then `PlanCheck` makes sure it's really there.
+struct PlanRequirement: Equatable {
+    var title: String
+    var minutes: Int
+    var before: Date?
+    var after: Date?
+    var at: Date?
+
+    /// One line in plain words: a length ("90m", "1.5h", "1h 30m"), and "before", "after" or "at" a time.
+    static func parse(_ line: String, on day: Date) -> PlanRequirement? {
+        var t = line.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "-•*")))
+        guard !t.isEmpty else { return nil }
+        func take(_ pattern: String) -> String? {
+            guard let r = t.range(of: pattern, options: [.regularExpression, .caseInsensitive]) else { return nil }
+            let m = String(t[r]); t.removeSubrange(r); return m
+        }
+        func time(_ word: String) -> Date? {
+            guard let m = take(#"\b\#(word)\s+\d{1,2}(:\d{2})?\s*(am|pm)?"#) else { return nil }
+            let raw = m.lowercased().replacingOccurrences(of: word, with: "").trimmingCharacters(in: .whitespaces)
+            let pm = raw.hasSuffix("pm"), am = raw.hasSuffix("am")
+            let digits = raw.replacingOccurrences(of: "am", with: "").replacingOccurrences(of: "pm", with: "").trimmingCharacters(in: .whitespaces)
+            let parts = digits.split(separator: ":").compactMap { Int($0) }
+            guard var h = parts.first else { return nil }
+            if pm && h < 12 { h += 12 }; if am && h == 12 { h = 0 }
+            return Day.at(day, h, parts.count > 1 ? parts[1] : 0)
+        }
+        let before = time("before") ?? time("by")
+        let after = time("after") ?? time("from")
+        let at = time("at")
+        var minutes = 60
+        if let m = take(#"\b\d+(\.\d+)?\s*h(ours?|rs?)?(\s*\d+\s*m(in(ute)?s?)?)?\b"#) {
+            let nums = m.components(separatedBy: CharacterSet(charactersIn: "0123456789.").inverted).compactMap(Double.init)
+            minutes = Int((nums.first ?? 1) * 60) + (nums.count > 1 ? Int(nums[1]) : 0)
+        } else if let m = take(#"\b\d+\s*m(in(ute)?s?)?\b"#) {
+            minutes = Int(m.filter(\.isNumber)) ?? 60
+        }
+        let title = t.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: CharacterSet(charactersIn: " ,.:;-"))
+        guard !title.isEmpty else { return nil }
+        return PlanRequirement(title: title.prefix(1).uppercased() + title.dropFirst(), minutes: max(10, min(480, minutes)), before: before, after: after, at: at)
+    }
+
+    /// Words that tell this requirement apart from other work ("daniel", "bofa"), not "prep" or "work".
+    var keywords: [String] {
+        let generic: Set<String> = ["prep", "work", "session", "block", "time", "the", "for", "with", "and", "focus", "deep", "my", "on", "of", "a", "an", "to", "final", "meeting", "task", "tasks"]
+        let words = title.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { $0.count >= 3 }
+        let distinct = words.filter { !generic.contains($0) }
+        return distinct.isEmpty ? words : distinct
+    }
+
+    func matches(_ b: PlanBlock) -> Bool {
+        let t = b.title.lowercased()
+        return keywords.contains { t.contains($0) }
+    }
+
+    func fits(_ b: PlanBlock) -> Bool {
+        if let at { return abs(b.start.timeIntervalSince(at)) < 10 * 60 }
+        if let before, b.end > before { return false }
+        if let after, b.start < after { return false }
+        return true
+    }
+
+    var label: String {
+        var s = "\(title), \(Day.duration(minutes))"
+        if let at { s += " at \(Day.time.string(from: at))" }
+        if let before { s += " before \(Day.time.string(from: before))" }
+        if let after { s += " after \(Day.time.string(from: after))" }
+        return s
+    }
+}
+
+/// Checks a plan before it's called done: no copies, every requirement met (placed by Plain if the planner
+/// missed it), and the gaps said out loud.
+enum PlanCheck {
+    /// Meals and other repeats: a later copy of a block already on the day (same title, or the same meal) goes,
+    /// keeping one that's started or done.
+    @discardableResult
+    static func dedupe(_ p: inout DayPlan) -> [String] {
+        func key(_ b: PlanBlock) -> String {
+            let t = b.title.lowercased()
+            for meal in ["breakfast", "lunch", "dinner", "supper"] where t.hasPrefix(meal) { return meal }
+            return t
+        }
+        var kept: [String: Int] = [:]
+        var drop: Set<String> = []
+        let order = p.blocks.indices.sorted { a, b in
+            let x = p.blocks[a], y = p.blocks[b]
+            // Started or done first, then earliest.
+            if x.started != y.started { return x.started }
+            return x.start < y.start
+        }
+        for i in order {
+            let b = p.blocks[i]
+            guard b.source == .wren, b.state != .removed, b.kind != .rest else { continue }
+            let k = key(b)
+            if kept[k] != nil { drop.insert(b.id) } else { kept[k] = i }
+        }
+        let gone = p.blocks.filter { drop.contains($0.id) }
+        p.blocks.removeAll { drop.contains($0.id) }
+        p.superseded = (p.superseded ?? []) + gone
+        return gone.map(\.title)
+    }
+
+    /// Makes each requirement true: kept if a matching block already fits, otherwise placed in the best slot
+    /// in its window (right before a deadline, first thing after a start), trimming or moving flexible blocks.
+    static func enforce(_ p: inout DayPlan, _ reqs: [PlanRequirement], from lo: Date, to hi: Date) -> [String] {
+        var notes: [String] = []
+        for r in reqs {
+            let live = p.blocks.filter { $0.state != .removed && !$0.isFixed && $0.kind != .rest && r.matches($0) }
+            let inWindow = live.filter(r.fits)
+            let have = inWindow.reduce(0) { $0 + $1.minutes }
+            if have >= Int(Double(r.minutes) * 0.8) {
+                let first = inWindow.min { $0.start < $1.start }!, last = inWindow.max { $0.end < $1.end }!
+                notes.append("✓ \(r.label): \(Day.range(first.start, last.end))")
+                continue
+            }
+            // Misplaced copies (after the deadline, say) go; the time is found again below.
+            let misplaced = live.filter { !r.fits($0) && !$0.started }
+            p.blocks.removeAll { b in misplaced.contains { $0.id == b.id } }
+            if let slot = place(r, in: p, from: lo, to: hi) {
+                clear(&p, slot.0, slot.1)
+                var b = PlanBlock(kind: .focus, title: r.title, start: slot.0, end: slot.1, note: "You asked for this", source: .wren, busy: true, state: .draft)
+                b.state = .draft
+                p.blocks.append(b)
+                p.blocks.sort { $0.start < $1.start }
+                notes.append("✓ \(r.label): placed \(Day.range(slot.0, slot.1))")
+            } else {
+                notes.append("✗ \(r.label): no room left in that window")
+            }
+        }
+        return notes
+    }
+
+    /// The best start for a requirement: as late as fits before a deadline (prep right before the meeting),
+    /// else as early as fits; free time first, then time taken by flexible blocks.
+    static func place(_ r: PlanRequirement, in p: DayPlan, from lo: Date, to hi: Date) -> (Date, Date)? {
+        let len = Double(r.minutes) * 60
+        if let at = r.at { return (at, at.addingTimeInterval(len)) }
+        let start = max(lo, r.after ?? lo), end = min(hi, r.before ?? hi)
+        guard end.timeIntervalSince(start) >= len else { return nil }
+        let hard = p.blocks.filter { $0.state != .removed && (isHard($0)) }
+        func ok(_ s: Date) -> Bool { let e = s.addingTimeInterval(len); return !hard.contains { $0.start < e && s < $0.end } }
+        func soft(_ s: Date) -> Double {
+            let e = s.addingTimeInterval(len)
+            return p.blocks.filter { $0.state != .removed && !isHard($0) && $0.start < e && s < $0.end }
+                .reduce(0) { $0 + min($1.end, e).timeIntervalSince(max($1.start, s)) }
+        }
+        var candidates: [Date] = []
+        var s = end.addingTimeInterval(-len)
+        while s >= start { candidates.append(s); s = s.addingTimeInterval(-5 * 60) }
+        if r.before == nil { candidates.reverse() }   // no deadline: earliest first
+        let fitting = candidates.filter(ok)
+        // Prefer slots that disturb the least; among equals, keep the preferred order.
+        return fitting.min { soft($0) < soft($1) }.map { ($0, $0.addingTimeInterval(len)) }
+    }
+
+    /// Events, meals, started or done blocks, and the user's own requirements don't move.
+    static func isHard(_ b: PlanBlock) -> Bool {
+        b.isFixed || b.started || b.done == true || b.kind == .meal || b.kind == .class || b.note == "You asked for this"
+    }
+
+    /// Makes room: flexible blocks overlapping the slot are trimmed if enough is left, else taken off.
+    static func clear(_ p: inout DayPlan, _ s: Date, _ e: Date) {
+        var out: [PlanBlock] = []
+        for var b in p.blocks {
+            guard b.state != .removed, !isHard(b), b.start < e, s < b.end else { out.append(b); continue }
+            if b.start < s, s.timeIntervalSince(b.start) >= 15 * 60 { b.end = s; out.append(b) }
+            else if b.end > e, b.end.timeIntervalSince(e) >= 15 * 60 { b.start = e; out.append(b) }
+            else { p.superseded = (p.superseded ?? []) + [b] }
+        }
+        p.blocks = out
+    }
+
+    /// Free stretches of at least `min` minutes between two times.
+    static func gaps(_ p: DayPlan, from lo: Date, to hi: Date, min: Int = 30) -> [(Date, Date)] {
+        let busy = p.blocks.filter { $0.state != .removed }.sorted { $0.start < $1.start }
+        var out: [(Date, Date)] = []
+        var t = lo
+        for b in busy where b.end > t {
+            if b.start > t, b.start.timeIntervalSince(t) >= Double(min * 60) { out.append((t, Swift.min(b.start, hi))) }
+            t = Swift.max(t, b.end)
+            if t >= hi { break }
+        }
+        if hi.timeIntervalSince(t) >= Double(min * 60) { out.append((t, hi)) }
+        return out.filter { $0.1 > $0.0 }
+    }
+}

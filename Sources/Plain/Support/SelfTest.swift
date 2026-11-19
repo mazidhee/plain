@@ -25,6 +25,7 @@ enum SelfTest {
         tideAPI()
         planner()
         dayLedger()
+        planChecks()
         agentParts()
         agent()
         misc()

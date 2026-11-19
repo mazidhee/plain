@@ -188,6 +188,10 @@ final class Planner: ObservableObject {
     var offered: Offer?
     var reviewing = false
     enum Offer { case reply(String), compose(UUID) }
+    /// Requirements for a day being planned ("90m Daniel prep before 12:00"), checked when it's approved.
+    var planRules: [String: [PlanRequirement]] = [:]
+    /// What the last check of each day found, for Wren to tell the user.
+    var planChecks: [String: [String]] = [:]
     @Published var checkIn: CheckIn?
     /// A change Wren proposed from the chat, shown dashed until applied.
     @Published private(set) var pending: DayPlan?
@@ -833,6 +837,22 @@ final class Planner: ObservableObject {
         let old = store.load(p.day)
         // A day that already has a plan is replanned: what happened stays, what didn't is replaced.
         if let old, old.isApproved, let date = Day.date(p.day) { p = PlanRepair.replan(old: old, new: p, now: Date(), repair: repairer(for: date, now: Date())) }
+        // Checked before it's called done: no second breakfast, everything the user asked for really there,
+        // and the gaps known.
+        var checks: [String] = []
+        let dropped = PlanCheck.dedupe(&p)
+        if !dropped.isEmpty { checks.append("Took off a second copy of \(dropped.joined(separator: ", "))") }
+        if let date = Day.date(p.day) {
+            let now = Date()
+            let lo = max(Day.at(date, dayStart) ?? Day.at(date, 7), Calendar.current.isDateInToday(date) ? now : .distantPast)
+            let hi = Day.at(date, dayEnd) ?? Day.at(date, 22)
+            let rules = await MainActor.run { self.planRules.removeValue(forKey: p.day) ?? [] }
+            if !rules.isEmpty { checks += PlanCheck.enforce(&p, rules, from: lo, to: hi) }
+            let workEnd = min(hi, Day.at(date, 19))
+            for g in PlanCheck.gaps(p, from: lo, to: workEnd) { checks.append("Free \(Day.duration(Int(g.1.timeIntervalSince(g.0) / 60))), \(Day.range(g.0, g.1))") }
+        }
+        let finalChecks = checks
+        await MainActor.run { self.planChecks[p.day] = finalChecks }
         p.approvedAt = Date()
         let acct = writeAccount
         var written = 0, steps: [String] = [], failures: [String] = []
@@ -1342,8 +1362,8 @@ final class Planner: ObservableObject {
         return lines.isEmpty ? "" : "How recent \(name)s went:\n" + lines.joined(separator: "\n")
     }
 
-    func autoPlanDay(_ target: Date, note: String? = nil, quiet: Bool = false) async {
-        await MainActor.run { self.autoPlanning = true }
+    func autoPlanDay(_ target: Date, note: String? = nil, quiet: Bool = false, rules: [PlanRequirement] = []) async {
+        await MainActor.run { self.autoPlanning = true; if !rules.isEmpty { self.planRules[Day.key(target)] = rules } }
         let evs = await events(on: target)
         let tasks = await loadTodos() ?? todos
         let isToday = Calendar.current.isDateInToday(target)
@@ -1354,6 +1374,8 @@ final class Planner: ObservableObject {
         a.note = "No check-in: plan this day on your own, the way this weekday usually goes, around the calendar. "
             + "Keep urgent and important to-dos first. " + (pattern.isEmpty ? "" : "\n" + pattern)
             + (note.map { "\nWhat the user just asked for this day, which comes first: \($0)" } ?? "")
+            + (rules.isEmpty ? "" : "\nMust have, exactly as asked (these are checked): " + rules.map(\.label).joined(separator: "; "))
+            + "\nDon't repeat a meal or block that's already done or under way today. Don't leave a gap over 30 minutes in the working day unless asked."
         await MainActor.run { self.todos = tasks; self.targetEvents = evs }
         let studyAvg = (try? await TideAPI.summary(days: 14))?.totals.averagePerStudyDay
         var result: DayPlan
@@ -1632,8 +1654,13 @@ final class Planner: ObservableObject {
       tools; never hand calendar work off.
     - If they want bedtime mode off tonight (work to do, a late night), return "bedtime": "skip"; to turn it back on \
       tonight, "bedtime": "on". It's back on by itself tomorrow.
-    - If they ask you to plan a day ("plan tomorrow", "plan my Friday"), use the plan_day tool with what they said as \
-      the note, then tell them how the day looks. Still save routines and profile facts they gave.
+    - If they ask you to plan a day, or to fix or rework one ("plan tomorrow", "I need 1.5h prep before the demo", \
+      "fill the free hour"), use the plan_day tool: the note is what they said, and "must" lists EVERY time \
+      requirement as its own line with a length and a window ("90m Daniel demo prep before 12:00"). Done and \
+      started blocks stay, so don't ask for them again. Then read the tool's Checks: if any is ✗, or there's free \
+      time they asked you to fill, fix it (move_block, or plan_day again) before you answer. Tell them plainly what \
+      you checked: "Daniel prep 10:30–12:00, right before the demo". Never say a day is set when a check failed. \
+      Still save routines and profile facts they gave.
     - If something came up (a friend is over, they're going out, a meeting appeared) or they ask to move things \
       on the viewed day, \
       return "blocks": the full new set of Wren's blocks for the rest of the viewed day from now on (same shape as \
@@ -1756,7 +1783,7 @@ final class Planner: ObservableObject {
     - Moving or removing an event: only one the user clearly means; if several match, ask which.
     - Say you did something only when a tool result said OK. Never claim an action you didn't take through a tool.
     - Sending email or messages is never yours to do: draft with "email" or "mailReply"; the user presses Send.
-    - To plan a whole day, use plan_day (not "planDay" or "blocks").
+    - To plan, replan or rework a day, use plan_day with "must" (not "planDay" or "blocks"). For moving one block, move_block.
     Your tools:
 
     """
