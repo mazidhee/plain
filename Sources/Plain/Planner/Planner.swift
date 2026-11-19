@@ -394,7 +394,7 @@ final class Planner: ObservableObject {
     }
 
     /// Events on the check-in's day, kept while it runs.
-    private(set) var targetEvents: [CalendarEvent] = []
+    var targetEvents: [CalendarEvent] = []
 
     func events(on date: Date) async -> [CalendarEvent] {
         var out: [CalendarEvent] = []
@@ -827,7 +827,7 @@ final class Planner: ObservableObject {
         var lo = Day.at(day, dayStart) ?? Day.at(day, 7)
         let hi = Day.at(day, dayEnd) ?? Day.at(day, 22)
         if Calendar.current.isDate(day, inSameDayAs: now) { lo = max(lo, now) } else { lo = lo.addingTimeInterval(-3600 * 2) }
-        return PlanRepair(lo: lo, hi: hi.addingTimeInterval(3600))
+        return PlanRepair(lo: lo, hi: hi)
     }
 
     // MARK: Approving
@@ -850,6 +850,11 @@ final class Planner: ObservableObject {
             let hi = Day.at(date, dayEnd) ?? Day.at(date, 22)
             let rules = await MainActor.run { self.planRules.removeValue(forKey: p.day) ?? [] }
             if !rules.isEmpty { checks += PlanCheck.enforce(&p, rules, from: lo, to: hi) }
+            // Nothing but the wind-down runs into bedtime: late blocks move into free time earlier, or say so.
+            if let bed = Day.at(date, profile.bed) ?? Day.at(date, dayEnd) {
+                let windStart = profile.windDown.isEmpty ? bed : bed.addingTimeInterval(-Double(profile.windDownMinutes) * 60)
+                checks += PlanCheck.keepBeforeBed(&p, latestEnd: windStart, from: lo)
+            }
             let workEnd = min(hi, Day.at(date, 19))
             for g in PlanCheck.gaps(p, from: lo, to: workEnd) { checks.append("Free \(Day.duration(Int(g.1.timeIntervalSince(g.0) / 60))), \(Day.range(g.0, g.1))") }
         }
@@ -911,7 +916,13 @@ final class Planner: ObservableObject {
             self.checkIn = nil
             let weekday = Day.date(saved.day).map { DateFormatter().weekdaySymbols[Calendar.current.component(.weekday, from: $0) - 1] } ?? "The day"
             if quiet { return }
-            self.say(failures.isEmpty ? "\(weekday) is set. I'll remind you as each block starts." : "\(weekday) is mostly set, but \(failures.count) change\(failures.count == 1 ? "" : "s") didn't reach the calendar: \(failures.first!)", steps: steps)
+            // Said from what was saved, never from what was meant.
+            let checks = self.planChecks[saved.day] ?? []
+            let lines = saved.blocks.filter { $0.state != .removed && $0.end > Date() && $0.kind != .rest }.sorted { $0.start < $1.start }
+                .map { "\(Day.time.string(from: $0.start)) \($0.title)" }
+            var text = failures.isEmpty ? "\(weekday) is saved:\n" + lines.joined(separator: "\n") : "\(weekday) is mostly saved, but \(failures.count) change\(failures.count == 1 ? "" : "s") didn't reach the calendar: \(failures.first!)"
+            if !checks.isEmpty { text += "\n\n" + checks.joined(separator: "\n") }
+            self.say(text, steps: steps)
         }
         await refresh()
     }
@@ -1667,12 +1678,13 @@ final class Planner: ObservableObject {
     - If they want bedtime mode off tonight (work to do, a late night), return "bedtime": "skip"; to turn it back on \
       tonight, "bedtime": "on". It's back on by itself tomorrow.
     - If they ask you to plan a day, or to fix or rework one ("plan tomorrow", "I need 1.5h prep before the demo", \
-      "fill the free hour"), use the plan_day tool: the note is what they said, and "must" lists EVERY time \
-      requirement as its own line with a length and a window ("90m Daniel demo prep before 12:00"). Done and \
-      started blocks stay, so don't ask for them again. Then read the tool's Checks: if any is ✗, or there's free \
-      time they asked you to fill, fix it (move_block, or plan_day again) before you answer. Tell them plainly what \
-      you checked: "Daniel prep 10:30–12:00, right before the demo". Never say a day is set when a check failed. \
-      Still save routines and profile facts they gave.
+      "fill the free hour"), lay the day out YOURSELF with the set_day tool: every block from now (or from waking, \
+      for another day) to the wind-down, in long blocks with no gaps, around their calendar events, honouring \
+      everything they've said in this conversation and what you remember. Leave out blocks already done or under \
+      way (they stay). Also list every time requirement in "must", one per line ("90m Daniel demo prep before \
+      12:00"); Plain checks them and the bedtime. Then answer ONLY from what the tool says was saved, including any \
+      ✗ or free time; if a check failed, call set_day again with it fixed first. Never describe a plan you didn't \
+      see saved. Still save routines and profile facts they gave.
     - If something came up (a friend is over, they're going out, a meeting appeared) or they ask to move things \
       on the viewed day, \
       return "blocks": the full new set of Wren's blocks for the rest of the viewed day from now on (same shape as \
@@ -1795,7 +1807,8 @@ final class Planner: ObservableObject {
     - Moving or removing an event: only one the user clearly means; if several match, ask which.
     - Say you did something only when a tool result said OK. Never claim an action you didn't take through a tool.
     - Sending email or messages is never yours to do: draft with "email" or "mailReply"; the user presses Send.
-    - To plan, replan or rework a day, use plan_day with "must" (not "planDay" or "blocks"). For moving one block, move_block.
+    - To plan, replan or rework a day in the chat, use set_day with your own layout and "must" (not plan_day, \
+      "planDay" or "blocks"). For moving one block, move_block.
     Your tools:
 
     """
@@ -1828,8 +1841,11 @@ final class Planner: ObservableObject {
             next = PlanRepair.replan(old: base, new: next, now: now, repair: repairer(for: viewed, now: now))
             next.answers = base.answers
             next.approvedAt = nil
-            pending = next
-            steps.append("Drafted the change. Dashed blocks are new")
+            // You asked for it in the chat, so it's saved straight away and checked, not left as a suggestion.
+            pending = nil
+            let toSave = next
+            Task { await self.approve(toSave) }
+            steps.append("Saving the change")
             if let missed = next.didntFit { steps.append("No room for \(missed.joined(separator: ", "))") }
         }
         var m = WrenMessage(role: .wren, text: a.reply, steps: steps, timetable: classes, via: onRemoteReply != nil ? remoteVia : nil)

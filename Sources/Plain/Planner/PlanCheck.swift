@@ -174,6 +174,35 @@ enum PlanCheck {
         p.blocks = out
     }
 
+    /// Blocks that would run past the start of wind-down move into free time earlier the same day; if there's
+    /// none, they come off and are named. The wind-down itself and calendar events stay.
+    static func keepBeforeBed(_ p: inout DayPlan, latestEnd: Date, from lo: Date) -> [String] {
+        var notes: [String] = []
+        let late = p.blocks.filter { $0.state != .removed && !$0.isFixed && !$0.started && $0.end > latestEnd
+            && !($0.kind == .routine && $0.title.lowercased().contains("wind")) && !$0.title.lowercased().hasPrefix("wind") }
+        for b in late {
+            p.blocks.removeAll { $0.id == b.id }
+            let r = PlanRequirement(title: b.title, minutes: max(10, b.minutes), before: latestEnd, after: nil, at: nil)
+            if let slot = place(r, in: p, from: lo, to: latestEnd), soft(slot, in: p) == 0 {
+                var moved = b
+                moved.start = slot.0; moved.end = slot.1
+                p.blocks.append(moved)
+                p.blocks.sort { $0.start < $1.start }
+                notes.append("Moved \(b.title) to \(Day.range(slot.0, slot.1)), before your wind-down")
+            } else {
+                p.superseded = (p.superseded ?? []) + [b]
+                notes.append("✗ \(b.title) would run past your wind-down, and there's no free time earlier; left out")
+            }
+        }
+        return notes
+    }
+
+    /// Minutes of flexible blocks a slot would take over.
+    static func soft(_ slot: (Date, Date), in p: DayPlan) -> Double {
+        p.blocks.filter { $0.state != .removed && !isHard($0) && $0.start < slot.1 && slot.0 < $0.end }
+            .reduce(0) { $0 + min($1.end, slot.1).timeIntervalSince(max($1.start, slot.0)) }
+    }
+
     /// Free stretches of at least `min` minutes between two times.
     static func gaps(_ p: DayPlan, from lo: Date, to hi: Date, min: Int = 30) -> [(Date, Date)] {
         let busy = p.blocks.filter { $0.state != .removed }.sorted { $0.start < $1.start }

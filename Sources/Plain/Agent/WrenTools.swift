@@ -239,6 +239,22 @@ enum WrenTools {
             guard let d = day(a.s("day")) else { return .fail("I couldn't read the day.") }
             return await p.removeBlock(a.s("block"), on: d)
         },
+        WrenTool(name: "set_day", summary: "Save YOUR layout of a day: the blocks you give replace the rest of that day (done and started blocks stay), are checked against the requirements and bedtime, and go on the calendar. Returns exactly what was saved.",
+                 args: [("day", "today, tomorrow, a weekday or YYYY-MM-DD"),
+                        ("blocks", "JSON array of {kind: work|focus|study|todo|meal|routine|personal|workout|rest, title, start: HH:MM, end: HH:MM, note?, thingsId?}, in order, no overlaps with calendar events"),
+                        ("must?", "every time requirement, one per line: \"90m Daniel demo prep before 12:00\"")], effect: .write) { p, a in
+            guard let d = day(a.s("day")) else { return .fail("I couldn't read the day.") }
+            var raw: Any? = a.raw["blocks"]
+            if let text = raw as? String, let data = text.data(using: .utf8) { raw = try? JSONSerialization.jsonObject(with: data) }
+            guard let list = raw as? [[String: Any]], !list.isEmpty,
+                  let data = try? JSONSerialization.data(withJSONObject: list),
+                  let parsed = try? JSONDecoder().decode([Planner.Lenient<Planner.DraftAnswer.Block>].self, from: data) else {
+                return .fail("I couldn't read the blocks. Send a JSON array of {kind, title, start, end}.")
+            }
+            let blocks = parsed.compactMap(\.value)
+            let rules = a.s("must").split(whereSeparator: { $0 == "\n" || $0 == ";" }).compactMap { PlanRequirement.parse(String($0), on: d) }
+            return await p.setDay(d, blocks: blocks, rules: rules)
+        },
         WrenTool(name: "plan_day", summary: "Plan a whole day into time blocks from the calendar, to-dos, routines and the note, and put it on the calendar. Done and started blocks stay.",
                  args: [("day", "today, tomorrow, a weekday or YYYY-MM-DD"), ("note?", "what the user said about that day"),
                         ("must?", "every hard requirement they gave, one per line, with length and window: \"90m Daniel demo prep before 12:00\", \"2h BofA prep after 07:10\", \"30m run at 21:00\". These are checked and placed if the plan misses them.")], effect: .write) { p, a in
@@ -394,7 +410,7 @@ extension WrenTools {
         case "list_todos", "tick_todo", "add_todo": return "Checking Things"
         case "add_event", "move_event", "delete_event": return "Updating your calendar"
         case "move_block", "remove_block": return "Moving blocks"
-        case "plan_day": return "Planning the day"
+        case "plan_day", "set_day": return "Planning the day"
         case "carry_over": return "Carrying things over"
         case "set_alarm", "cancel_alarm", "list_alarms": return "Setting alarms"
         case "keep_awake": return "Keeping the Mac awake"

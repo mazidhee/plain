@@ -56,6 +56,28 @@ extension Planner {
         return .done("Took \(b.title) off \(Day.dayLabel(date))")
     }
 
+    /// Wren's own layout of a day, checked and saved; the answer is what was saved, so Wren can't describe a
+    /// different day from the one on the calendar.
+    func setDay(_ date: Date, blocks: [DraftAnswer.Block], rules: [PlanRequirement]) async -> ToolResult {
+        let key = Day.key(date)
+        let evs = await events(on: date)
+        let base = store.load(key) ?? DayPlan(day: key)
+        var next = build(DraftAnswer(blocks: blocks), target: date, events: evs, answers: base.answers)
+        next.answers = base.answers
+        await MainActor.run { self.targetEvents = evs; self.planRules[key] = rules.isEmpty ? nil : rules; self.discardPending() }
+        await approve(next, quiet: true)
+        guard let saved = store.load(key) else { return .fail("The plan didn't save.") }
+        let now = Date()
+        let lines = saved.blocks.filter { $0.state != .removed && $0.end > (Calendar.current.isDateInToday(date) ? now : .distantPast) }
+            .sorted { $0.start < $1.start }
+            .map { "- \(Day.hhmm($0.start))–\(Day.hhmm($0.end)) \($0.title)\($0.isFixed ? " [calendar]" : "")" }
+        let checks = await MainActor.run { self.planChecks[key] ?? [] }
+        let missed = saved.didntFit.map { "\nDidn't fit: \($0.joined(separator: ", "))" } ?? ""
+        return .done("Saved \(Day.dayLabel(date)): \(lines.count) blocks",
+                     "SAVED \(Day.dayLabel(date)) (this is what's on the calendar now; describe only this):\n" + lines.joined(separator: "\n") + missed
+                     + (checks.isEmpty ? "" : "\nChecks:\n" + checks.map { "- \($0)" }.joined(separator: "\n")))
+    }
+
     /// Keep-awake while agents work, and tomorrow's wake alarm on the phone once the evening comes.
     func agentDuties(_ now: Date) {
         let working = ClaudeSessions.recent(since: now.addingTimeInterval(-5 * 60), limit: 6).filter { $0.isWorking(now: now) }.map { "Claude Code (\($0.project))" }

@@ -50,5 +50,21 @@ extension SelfTest {
         // Gaps are found.
         let g = PlanCheck.gaps(p, from: at("07:00"), to: at("19:00"))
         check(g.contains { $0.0 == at("11:25") } && !g.contains { $0.0 == at("07:10") }, "check: gaps left are reported, filled ones aren't", "\(g.map { Day.range($0.0, $0.1) })")
+
+        // Bedtime: reading at 10 to 11 pm, after a 9:15 wind-down, moves into free time earlier.
+        var n = DayPlan(day: Day.key(day))
+        n.blocks = [
+            b("Work", "18:00", "20:00"),
+            b("Wind-down", "21:15", "22:00", kind: .routine),
+            b("Reading: risk and markets", "22:00", "23:00", kind: .personal),
+        ]
+        let bedNotes = PlanCheck.keepBeforeBed(&n, latestEnd: at("21:15"), from: at("17:00"))
+        let reading = n.blocks.first { $0.title.hasPrefix("Reading") }
+        check(reading.map { $0.end <= at("21:15") && $0.minutes == 60 } == true && n.blocks.contains { $0.title == "Wind-down" },
+              "bedtime: a late block moves before the wind-down", "\(bedNotes) \(reading.map { Day.range($0.start, $0.end) } ?? "gone")")
+        var full = DayPlan(day: Day.key(day))
+        full.blocks = [b("Work", "17:00", "21:15"), b("Wind-down", "21:15", "22:00", kind: .routine), b("Reading", "22:00", "23:00", kind: .personal)]
+        let none = PlanCheck.keepBeforeBed(&full, latestEnd: at("21:15"), from: at("17:00"))
+        check(!full.blocks.contains { $0.title == "Reading" } && none.first?.hasPrefix("✗") == true, "bedtime: no room earlier means it's left out and said", "\(none)")
     }
 }
