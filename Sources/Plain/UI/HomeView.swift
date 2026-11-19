@@ -57,7 +57,7 @@ struct PopoverView: View {
                     case .home:
                         switch model.phase {
                         case .idle: HomePane(model: model, menuOpen: $menuBox.value, go: { route = $0 }, openSettings: openSettings)
-                        case .focus, .breakTime: RunningScreen(model: model)
+                        case .focus, .breakTime: RunningScreen(model: model, openSound: { route = .sound })
                         case .summary: SummaryScreen(model: model)
                         }
                     }

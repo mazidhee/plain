@@ -354,7 +354,7 @@ final class AppModel: ObservableObject {
         markedDone = false
         draftTitle = ""
         selectedTask = nil
-        if settings.autoSound && playSound { sound.fadeIn() }
+        if settings.autoSound && playSound { sound.fadeIn(fresh: true) }
         if !plan.tiedToTide { tideMood = nil }
         requestNotificationPermission()
         objectWillChange.send()

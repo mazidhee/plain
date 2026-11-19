@@ -29,6 +29,7 @@ enum SelfTest {
         agentParts()
         agent()
         misc()
+        sound()
         print("selftest: \(passes) passed, \(failures) failed")
         return failures == 0
     }
@@ -674,6 +675,79 @@ enum SelfTest {
                 check(args.contains("--permission-prompt-tool") && args.contains("mcp__plain__approve") && args.suffix(2) == ["--resume", "abc"], "bot run arguments")
     }
 
+    /// The sound controller's rules, against stand-in outputs: nothing plays, nothing is downloaded.
+    static func sound() {
+        let suite = "plain.selftest.sound"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        defaults.set("sonicuniverse", forKey: "sound.station")
+        defaults.set("fire", forKey: "sound.ambience")
+        defaults.set("cafe-busy", forKey: "sound.place")
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let radio = FakeRadio(), noise = FakeNoise(), places = FakePlaces()
+        let s = SoundController(defaults: defaults, radio: radio, noise: noise, places: places)
+        let all = Station.all
+
+        s.fadeIn(seconds: 0, fresh: true)
+        check(s.musicOn && s.backgroundOn && radio.station == "sonicuniverse" && noise.gain > 0 && places.playing == "cafe-busy",
+              "session starts music, place and ambience", s.debugState)
+        check(s.summary == "Sonic Universe + Busy café + Fireplace" && s.backgroundSummary == "Busy café + Fireplace", "sound summaries", s.summary)
+
+        // Radio: next and previous, both wrapping.
+        s.nextStation()
+        check(s.station == all[1].id && radio.station == all[1].id && s.musicOn, "next station plays live", s.debugState)
+        s.previousStation(); s.previousStation()
+        check(s.station == all.last!.id && radio.station == all.last!.id, "previous wraps to the last station", "\(s.station ?? "-")")
+        s.nextStation()
+        check(s.station == all[0].id && radio.station == all[0].id, "next wraps back to the first station", "\(s.station ?? "-")")
+        check(s.backgroundOn && places.playing == "cafe-busy", "changing station leaves the background alone")
+
+        // Background: pause and play on its own.
+        s.toggleBackground()
+        check(!s.backgroundOn && s.musicOn && noise.gain == 0 && places.paused && radio.playing, "pause the background, music plays on", s.debugState)
+        s.toggleBackground()
+        check(s.backgroundOn && noise.gain > 0 && !places.paused && places.playing == "cafe-busy", "play the background again", s.debugState)
+
+        // Music paused alone, then the background too: everything goes quiet.
+        s.toggleMusic()
+        check(!s.musicOn && s.backgroundOn && !radio.playing && s.isPlaying, "pause music, background plays on", s.debugState)
+        s.toggleBackground()
+        check(!s.isPlaying, "pausing both goes quiet", s.debugState)
+        s.toggleBackground()
+        check(s.isPlaying && s.backgroundOn && !s.musicOn && !radio.playing, "background alone from silence", s.debugState)
+        s.toggleMusic()
+        check(s.musicOn && s.backgroundOn, "music back on top", s.debugState)
+
+        // A session pause and resume keeps a layer paused by hand.
+        s.toggleBackground()
+        s.fadeOut(seconds: 0); s.fadeIn(seconds: 0)
+        check(s.musicOn && !s.backgroundOn && places.playing == nil && noise.gain == 0, "resume keeps the background paused", s.debugState)
+        s.fadeOut(seconds: 0); s.fadeIn(seconds: 0, fresh: true)
+        check(s.musicOn && s.backgroundOn, "a new session brings everything back", s.debugState)
+
+        // Live picks during the session.
+        s.ambience = .rain
+        check(noise.kind == .rain && s.backgroundOn, "pick an ambience live", s.debugState)
+        s.place = "office"
+        check(places.playing == "office", "pick a place live", places.playing ?? "-")
+        s.toggleBackground()
+        s.place = "library"
+        check(s.backgroundOn && places.playing == "library" && noise.gain > 0, "picking a place unpauses the background", s.debugState)
+
+        // Stop the background: the music keeps going; then stop the music too.
+        s.stopBackground()
+        check(s.place == nil && s.ambience == nil && !s.hasBackground && s.musicOn && places.playing == nil && noise.gain == 0,
+              "stop the background, music plays on", s.debugState)
+        s.toggleMusic()
+        check(!s.isPlaying && !radio.playing, "nothing left playing is silence", s.debugState)
+        s.station = nil
+        s.toggleMusic()
+        check(s.musicOn && s.station == all[0].id && radio.playing, "play with no station picks the first", s.debugState)
+        s.ambience = .ocean
+        s.toggleMusic()
+        check(!s.musicOn && s.isPlaying, "music off from a fresh station really pauses", s.debugState)
+    }
+
     static func misc() {
         check(Station.all.contains { $0.id == "groovesalad" } && Station.all.contains { $0.id == "defcon" } && Station.all.contains { $0.genre == "Jazz & soul" }, "stations")
         check(Set(Station.all.map(\.id)).count == Station.all.count, "station ids unique")
@@ -695,4 +769,37 @@ enum SelfTest {
 extension PixelGrid {
     var cellsUsed: Set<Character> { Set(cellsUsedAll) }
     var cellsUsedAll: [Character] { (0..<height).flatMap { y in (0..<width).map { x in self[x, y] } } }
+}
+
+// Stand-ins for the audio outputs: fades finish at once.
+private final class FakeRadio: RadioOutput {
+    var onStatus: ((String) -> Void)?
+    var station: String?
+    var playing = false
+    var isPlaying: Bool { playing }
+    func play(_ station: Station) { self.station = station.id; playing = true }
+    func fade(to target: Float, over seconds: Double, then done: (() -> Void)?) { done?() }
+    func pause() { playing = false }
+    func stop() { playing = false; station = nil }
+}
+
+private final class FakeNoise: NoiseOutput {
+    var kind: NoiseKind?
+    var gain = 0.0
+    var isRunning = false
+    func play(_ kind: NoiseKind) { self.kind = kind; isRunning = true }
+    func setKind(_ kind: NoiseKind) { self.kind = kind }
+    func setGain(_ gain: Double, over seconds: Double) { self.gain = gain }
+    func stop() { isRunning = false }
+}
+
+private final class FakePlaces: PlaceOutput {
+    var onStatus: ((String) -> Void)?
+    var playing: String?
+    var paused = false
+    func play(_ p: SoundPlace, volume: Float, fade: TimeInterval) { playing = p.id; paused = false }
+    func pause(fade: TimeInterval) { paused = true }
+    func setVolume(_ v: Float, fade: TimeInterval) {}
+    func stop(fade: TimeInterval) { playing = nil; paused = false }
+    func ensure(_ p: SoundPlace, done: @escaping (URL?) -> Void) {}
 }

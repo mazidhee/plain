@@ -238,6 +238,7 @@ struct SoundPane: View {
                 if sound.musicOn && !sound.status.isEmpty {
                     Text(sound.status).font(Theme.rounded(10)).foregroundStyle(Theme.good)
                 }
+                RoundButton(symbol: "backward.end.fill", size: 26) { sound.previousStation() }.help("Previous station")
                 RoundButton(symbol: sound.musicOn ? "pause.fill" : "play.fill", size: 26) { sound.toggleMusic() }
                     .help(sound.musicOn ? "Pause the music" : "Play the music")
                 RoundButton(symbol: "forward.end.fill", size: 26) { sound.nextStation() }.help("Next station")
@@ -261,6 +262,12 @@ struct SoundPane: View {
                 Text("PLACES").font(Theme.rounded(10, .bold)).foregroundStyle(Theme.faint).kerning(0.6)
                 Spacer()
                 if !sound.placeStatus.isEmpty { Text(sound.placeStatus).font(Theme.rounded(10)).foregroundStyle(Theme.muted).lineLimit(1) }
+                if sound.hasBackground {
+                    RoundButton(symbol: sound.backgroundOn ? "pause.fill" : "play.fill", size: 26) { sound.toggleBackground() }
+                        .help(sound.backgroundOn ? "Pause the place and ambience" : "Play the place and ambience")
+                    RoundButton(symbol: "stop.fill", size: 26) { sound.stopBackground() }
+                        .help("Stop the place and ambience (the music keeps going)")
+                }
             }
             FlowRow(spacing: 5) {
                 Chip(label: "None", selected: sound.place == nil) { sound.place = nil }
