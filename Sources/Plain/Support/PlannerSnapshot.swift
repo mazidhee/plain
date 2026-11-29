@@ -346,6 +346,12 @@ enum PlannerSnapshot {
             ])
         DreamRecord.save(DreamRecord(day: Day.key(today), added: ["Skips lunch on long work days: plan lunch as a fixed block"], dropped: ["Until the BofA assessment on 25 Nov, BofA prep comes first every morning."], made: today))
         Snapshot.render(PlannerView(planner: planner, model: model, dashboard: dashboard, startPage: .brief).frame(width: 1380, height: 2700), to: dir.appendingPathComponent("brief-morning.png"))
+        var cb1 = CheckBack(at: t("10:15"), note: "Regular look at the day: is the current block happening?"); cb1.fired = true; cb1.outcome = "Stayed quiet: all on track"
+        var cb2 = CheckBack(at: t("12:15"), note: "did they cook the plantain or skip lunch?"); cb2.fired = true; cb2.outcome = "Lunch didn't happen, so I moved it to 13:00 and shortened the 451 block."; cb2.steps = ["Moved lunch to 13:00", "Shortened ECN 451 practice to 40 min"]
+        let cb3 = CheckBack(at: t("16:30"), note: "did the ECN 451 practice happen? If not, move 45 min to the evening")
+        CheckBacks.save([cb1, cb2, cb3])
+        Snapshot.render(PlannerView(planner: planner, model: model, dashboard: dashboard, startPage: .schedule).frame(width: 1380, height: 880), to: dir.appendingPathComponent("schedule.png"))
+        CheckBacks.save([])
         planner.brief = Briefs.Brief(kind: .evening, day: Day.key(today), made: t("21:15"),
             lead: "6 things done today, 3h 27m focused. 2 left over.",
             sections: [

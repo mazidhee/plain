@@ -26,6 +26,8 @@ struct SchoolTerm: Codable, Equatable {
         var notes: [String]
         /// The exam, when the exam timetable is out ("YYYY-MM-DD HH:MM" or "YYYY-MM-DD").
         var exam: String?
+        /// Whether they go: nil or "always", "sometimes" (decide each time), "never" (skip it, use the time).
+        var attend: String?
         var id: String { code }
     }
     var name: String
@@ -37,6 +39,8 @@ struct SchoolTerm: Codable, Equatable {
     var goal: String?
     /// The folder where the user keeps their school notes (Markdown), read by school_file.
     var folder: String?
+    /// Single classes they're not going to: "ECN 455|2026-12-03".
+    var skips: [String]?
 }
 
 enum School {
@@ -55,6 +59,33 @@ enum School {
     static func slots(_ t: SchoolTerm, on day: Date) -> [(course: SchoolTerm.Course, slot: SchoolTerm.Slot)] {
         let wd = Calendar.current.component(.weekday, from: day)
         return t.courses.flatMap { c in c.slots.filter { $0.weekday == wd }.map { (c, $0) } }.sorted { $0.slot.start < $1.slot.start }
+    }
+
+    /// They're not going to this course's class that day (skipped once, or never go).
+    static func skipping(_ t: SchoolTerm, _ code: String, on day: Date) -> Bool {
+        guard let c = t.courses.first(where: { $0.code == code }) else { return false }
+        return c.attend == "never" || (t.skips ?? []).contains("\(code)|\(Day.key(day))")
+    }
+
+    /// Notes that say missing the class costs something (attendance taken, doors locked).
+    static func attendanceWarning(_ c: SchoolTerm.Course) -> String? {
+        c.notes.first { n in let l = n.lowercased(); return l.contains("attendance") || l.contains("let in") || l.contains("latecomer") }
+    }
+
+    /// Marks a class as not going (or going again). `day` nil changes the standing rule.
+    static func setSkip(_ code: String, day: Date?, skip: Bool, always: String? = nil) -> SchoolTerm.Course? {
+        guard var t = load(), let i = t.courses.firstIndex(where: { names($0.code, code) && names(code, $0.code) }) else { return nil }
+        if let always { t.courses[i].attend = always }
+        if let day {
+            let key = "\(t.courses[i].code)|\(Day.key(day))"
+            var s = (t.skips ?? []).filter { $0 != key }
+            if skip { s.append(key) }
+            // Old ones go after a fortnight.
+            let cutoff = Day.key(Calendar.current.date(byAdding: .day, value: -14, to: Date())!)
+            t.skips = s.filter { ($0.components(separatedBy: "|").last ?? "") >= cutoff }
+        }
+        save(t)
+        return t.courses[i]
     }
 
     static func slotLine(_ c: SchoolTerm.Course, _ s: SchoolTerm.Slot) -> String {
@@ -100,7 +131,7 @@ enum School {
         default: total = 75
         }
         let cal = Calendar.current
-        let today = Set(slots(t, on: day).map(\.course.code))
+        let today = Set(slots(t, on: day).map(\.course.code).filter { !skipping(t, $0, on: day) })
         let tomorrow = Set(slots(t, on: cal.date(byAdding: .day, value: 1, to: day)!).map(\.course.code))
         var scored: [(SchoolTerm.Course, Double, [String])] = []
         for c in t.courses {
@@ -144,8 +175,10 @@ enum School {
         if let g = t.goal { l.append("Goal: \(g)") }
         if let r = t.registrationBy, let d = Day.date(r), d >= Calendar.current.startOfDay(for: day) { l.append("Course registration closes about \(r).") }
         let classes = slots(t, on: day)
-        l.append(classes.isEmpty ? "No classes on the timetable this day." : "Timetable this day (the class chat can cancel or move these):\n" + classes.map { "- " + slotLine($0.course, $0.slot) }.joined(separator: "\n"))
-        for (c, _) in classes { for n in c.notes where n.lowercased().contains("attend") || n.lowercased().contains("late") { l.append("  \(c.code): \(n)") } }
+        l.append(classes.isEmpty ? "No classes on the timetable this day." : "Timetable this day (the class chat can cancel or move these):\n" + classes.map {
+            "- " + slotLine($0.course, $0.slot) + (skipping(t, $0.course.code, on: day) ? " — NOT GOING (their choice): the time is free; plan over it, don't nag" : $0.course.attend == "sometimes" ? " — they decide each time; ask if it changes the plan" : "")
+        }.joined(separator: "\n"))
+        for (c, _) in classes where !skipping(t, c.code, on: day) { for n in c.notes where n.lowercased().contains("attend") || n.lowercased().contains("late") { l.append("  \(c.code): \(n)") } }
         let f = focus(t, on: day, history: history(t, before: day, store: store))
         if !f.picks.isEmpty {
             l.append("Study this day: about \(Day.duration(f.minutes)), in these courses (name the blocks with the code):")
@@ -162,7 +195,7 @@ enum School {
         var l = ["\(t.name). Exams from \(t.examsFrom)\(t.examsApprox ? " (approximate)" : "")." + (t.goal.map { " Goal: \($0)" } ?? "")]
         let days = ["", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
         for c in t.courses {
-            l.append("\n\(c.code) \(c.title): \(c.units) units, \(c.compulsory ? "compulsory" : "elective"), \(c.style), risk \(c.risk)/3" + (c.lecturers.map { ", \($0)" } ?? "") + (c.exam.map { ", exam \($0)" } ?? ""))
+            l.append("\n\(c.code) \(c.title): \(c.units) units, \(c.compulsory ? "compulsory" : "elective"), \(c.style), risk \(c.risk)/3" + (c.lecturers.map { ", \($0)" } ?? "") + (c.exam.map { ", exam \($0)" } ?? "") + (c.attend.map { ", goes to class: \($0)" } ?? ""))
             if !c.slots.isEmpty { l.append("  Meets: " + c.slots.map { "\(days[$0.weekday]) \($0.start)–\($0.end)\($0.room.map { " \($0)" } ?? "")\($0.online == true ? " online" : "")" }.joined(separator: "; ")) }
             l += c.notes.map { "  - \($0)" }
         }

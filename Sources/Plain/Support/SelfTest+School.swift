@@ -20,6 +20,19 @@ extension SelfTest {
         check(School.focus(t, on: Day.date("2031-01-20")!, history: [:]).minutes == 270 && School.focus(t, on: Day.date("2031-01-20")!, history: [:]).picks.count == 3, "study: exam week is 4.5h across 3 courses")
         check(School.focus(t, on: Day.date("2031-02-01")!, history: [:]).picks.isEmpty, "study: nothing planned once exams are past")
         check(School.slots(t, on: monday).map(\.course.code) == ["ECN 452"], "timetable: Monday's class")
+        // Not going: the class stays on the timetable but frees its time, and a class day no longer means a review.
+        School.save(t)
+        _ = School.setSkip("ECN 452", day: monday, skip: true)
+        if let t2 = School.load() {
+            check(School.skipping(t2, "ECN 452", on: monday) && !School.skipping(t2, "ECN 451", on: monday), "skip: one class, one day")
+            check(!School.focus(t2, on: monday, history: [:]).picks.contains { $0.how.hasPrefix("review today's lecture") }, "skip: no 'review today's lecture' for a class you're not at")
+            check(School.text(on: monday, store: PlanStore())?.contains("NOT GOING") == true, "skip: Wren is told the time is free")
+        }
+        _ = School.setSkip("ECN 452", day: monday, skip: false)
+        check(School.load().map { !School.skipping($0, "ECN 452", on: monday) } == true, "skip: going again undoes it")
+        _ = School.setSkip("ECN 455", day: nil, skip: true, always: "never")
+        check(School.load().map { School.skipping($0, "ECN 455", on: monday) } == true, "skip: a standing 'never' skips every week")
+        try? FileManager.default.removeItem(at: School.url)
         check(School.names("ECN451: past questions", "ECN 451") && School.names("ecn 451 review", "ECN 451") && !School.names("ECN 452", "ECN 451"), "blocks are matched to courses by code")
     }
 }

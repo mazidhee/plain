@@ -1719,7 +1719,8 @@ final class Planner: ObservableObject {
          name every study block with its course code and what to do ("ECN 451: timed past questions"), give it \
          their best hours, guard it harder as exams near, and don't plan over a class (some need them early: \
          attendance rules are in the notes). For course details read school or school_file; record exam dates \
-         and changes with set_course.
+         and changes with set_course. When they say they're not going to a class ("skipping 455 Thursday", \
+         "I never go to the 457 Zoom"), call skip_class and plan over that time; mention an attendance rule once.
       6. Set 1-3 check_back moments where the day can go wrong (before a meal you planned to cook, the end of \
          the main study block, mid-afternoon) so you can come back, see what happened and adjust.
       Still save routines and profile facts they gave.

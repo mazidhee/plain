@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum PlannerPage: String { case day, brief, chat, mail, review, bots, tasks, connections, stats }
+enum PlannerPage: String { case day, brief, schedule, chat, mail, review, bots, tasks, connections, stats }
 
 /// The planner window: what still needs a home on the left, the day in the middle, Wren on the right.
 struct PlannerView: View {
@@ -48,6 +48,7 @@ struct PlannerView: View {
                     switch page.value {
                     case .day: TodayPage(planner: planner, model: model)
                     case .brief: BriefPage(planner: planner) { page.value = .day }
+                    case .schedule: SchedulePage(planner: planner)
                     case .chat: ChatPage(planner: planner)
                     case .mail: MailPage(planner: planner)
                     case .review: ReviewPage(planner: planner)

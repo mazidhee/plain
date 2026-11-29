@@ -55,7 +55,7 @@ enum Dream {
     /// Once a night, on the first tick after 3am, for the day before.
     static func runIfDue(_ p: Planner, now: Date = Date()) {
         let cal = Calendar.current
-        guard cal.component(.hour, from: now) >= 3 else { return }
+        guard cal.component(.hour, from: now) >= 3, UserDefaults.standard.object(forKey: "dreamOn") as? Bool ?? true else { return }
         let yesterday = cal.date(byAdding: .day, value: -1, to: cal.startOfDay(for: now))!
         let key = Day.key(yesterday)
         guard UserDefaults.standard.string(forKey: "dreamedFor") != key else { return }

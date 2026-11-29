@@ -8,6 +8,7 @@ struct StatsPane: View {
     var body: some View {
         let s = model.stats
         VStack(alignment: .leading, spacing: 12) {
+            WrenStatusCard(planner: Planner.shared) { model.onOpenDashboard?() }
             HStack(spacing: 10) {
                 statCard("Today", Duration.short(s.todayMinutes))
                 statCard("This week", Duration.short(s.weekMinutes))

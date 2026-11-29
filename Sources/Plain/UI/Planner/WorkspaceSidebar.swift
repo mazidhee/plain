@@ -225,6 +225,7 @@ struct WorkspaceSidebar: View {
     private var destinations: [Destination] {
         var d = [Destination(page: .day, icon: "sun.max", title: "Today", badge: nil),
                  Destination(page: .brief, icon: "newspaper", title: "Brief", badge: nil),
+                 Destination(page: .schedule, icon: "clock.arrow.2.circlepath", title: "Schedule", badge: nil),
                  Destination(page: .chat, icon: "bubble.left.and.text.bubble.right", title: "Chat", badge: nil),
                  Destination(page: .mail, icon: "tray", title: "Mail", badge: planner.mailToAnswer.isEmpty ? nil : "\(planner.mailToAnswer.count)"),
                  Destination(page: .review, icon: "chart.pie", title: "Review", badge: nil)]

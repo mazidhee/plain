@@ -83,6 +83,10 @@ struct CheckBack: Codable, Equatable, Identifiable {
     var at: Date
     var note: String
     var fired = false
+    /// What the run did: "Stayed quiet: all on track", or what Wren said.
+    var outcome: String?
+    /// What it changed without asking.
+    var steps: [String]?
 }
 
 enum CheckBacks {
@@ -107,6 +111,24 @@ enum CheckBacks {
         if waiting.count > 12 { let drop = Set(waiting.suffix(waiting.count - 12).map(\.id)); all.removeAll { drop.contains($0.id) } }
         save(all)
         return c
+    }
+
+    /// Wren's own runs today and what came of them, oldest first.
+    static func today(_ now: Date = Date()) -> [CheckBack] {
+        load().filter { Calendar.current.isDate($0.at, inSameDayAs: now) }.sorted { $0.at < $1.at }
+    }
+
+    static func record(_ ids: [String], outcome: String, steps: [String]) {
+        var all = load()
+        for i in all.indices where ids.contains(all[i].id) { all[i].outcome = outcome; all[i].steps = steps }
+        save(all)
+    }
+
+    /// Runs one at the next tick.
+    static func runNow(_ id: String, now: Date = Date()) {
+        var all = load()
+        if let i = all.firstIndex(where: { $0.id == id }) { all[i].at = now.addingTimeInterval(-1) }
+        save(all)
     }
 
     static func cancel(_ id: String) { var all = load(); all.removeAll { $0.id == id || $0.id.hasPrefix(id) }; save(all) }
@@ -263,7 +285,12 @@ extension Planner {
                 let (a, steps) = try await agentTurn(prompt)
                 await MainActor.run {
                     self.working = nil
-                    guard !(a.silent && steps.isEmpty && a.ask == nil) else { ClaudeCLI.log("check-back quiet: \(note)"); return }
+                    guard !(a.silent && steps.isEmpty && a.ask == nil) else {
+                        ClaudeCLI.log("check-back quiet: \(note)")
+                        CheckBacks.record(due.map(\.id), outcome: "Stayed quiet: all on track", steps: [])
+                        return
+                    }
+                    CheckBacks.record(due.map(\.id), outcome: a.silent ? "Changed the plan" : a.reply, steps: steps)
                     self.apply(a, viewed: viewed, now: now, toolSteps: steps)
                     let body = a.silent ? (steps.last ?? "I changed your plan.") : a.reply
                     self.notify(id: "checkback-\(Int(now.timeIntervalSince1970))", title: self.identity.displayName, body: body, action: "plain://wren")
@@ -271,6 +298,7 @@ extension Planner {
                 }
             } catch {
                 ClaudeCLI.log("check-back failed: \(error)")
+                CheckBacks.record(due.map(\.id), outcome: "Didn't run: \(error)", steps: [])
                 await MainActor.run { self.working = nil }
             }
         }

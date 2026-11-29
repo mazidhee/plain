@@ -125,7 +125,7 @@ enum Briefs {
     static func classesText(on day: Date, planner: Planner) async -> String {
         var lines: [String] = []
         let evs = await planner.events(on: day).filter(planner.isClass)
-        if let t = School.load() { lines += School.slots(t, on: day).map { "- " + School.slotLine($0.course, $0.slot) + " (timetable)" } }
+        if let t = School.load() { lines += School.slots(t, on: day).map { "- " + School.slotLine($0.course, $0.slot) + (School.skipping(t, $0.course.code, on: day) ? " (timetable; NOT GOING, time is free)" : " (timetable)") } }
         lines += evs.map { "- \(Day.hhmm($0.start))–\(Day.hhmm($0.end)) \($0.title)\($0.location.map { ", \($0)" } ?? "") (calendar)" }
         let r = await whatsappClasses(on: day, planner: planner)
         if let items = r.items {
@@ -237,7 +237,7 @@ enum Briefs {
         let chatItems = (await whatsappClasses(on: today, planner: p)).items ?? []
         if let t = School.load() {
             // The timetable, unless the class chat already says something about that course today.
-            for (c, s) in School.slots(t, on: today) where !chatItems.contains(where: { School.names($0.title, c.code) }) {
+            for (c, s) in School.slots(t, on: today) where !chatItems.contains(where: { School.names($0.title, c.code) }) && !School.skipping(t, c.code, on: today) {
                 classLines.append(Line(text: "\(s.start) \(c.code) \(c.title)", detail: [s.room, s.online == true ? "online" : nil].compactMap { $0 }.joined(separator: " · ").nilIfEmpty, source: "Timetable"))
             }
         }

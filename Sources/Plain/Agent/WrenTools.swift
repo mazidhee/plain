@@ -381,6 +381,18 @@ enum WrenTools {
             School.save(t)
             return .done("Updated \(t.courses[i!].code)")
         },
+        WrenTool(name: "skip_class", summary: "The user isn't going to a class (or is going again). One day, or a standing rule: always, sometimes (decide each time), never. Their time is then free to plan.",
+                 args: [("code", "the course, e.g. ECN 455"), ("day?", "today, tomorrow, a weekday or YYYY-MM-DD; empty with rule for a standing choice"), ("rule?", "always, sometimes or never"), ("going?", "true to undo a skip")], effect: .write) { _, a in
+            let going = a.bool("going", default: false)
+            let rule = a.s("rule").lowercased()
+            var d: Date? = nil
+            if !a.s("day").isEmpty { guard let x = day(a.s("day")) else { return .fail("I couldn't read the day.") }; d = x }
+            if d == nil && rule.isEmpty && !going { d = day("") }
+            guard let c = School.setSkip(a.s("code"), day: d, skip: !going, always: rule.isEmpty ? nil : rule) else { return .fail("No course \(a.s("code")) in the semester.") }
+            let what = d.map { "\(going ? "Going to" : "Not going to") \(c.code) \(Day.dayLabel($0))" } ?? "\(c.code): goes to class \(rule)"
+            let warn = going ? nil : School.attendanceWarning(c)
+            return .done(what, what + (warn.map { ". Careful, the notes say: \($0) Tell them once, then respect it." } ?? "."))
+        },
         WrenTool(name: "class_schedule", summary: "The user's classes on a day, from the school class channel on WhatsApp and the calendar.",
                  args: [("day?", "default today")]) { p, a in
             guard let d = day(a.s("day")) else { return .fail("I couldn't read the day.") }
@@ -462,7 +474,7 @@ extension WrenTools {
         case "look_at_day": return "Looking at everything for your day"
         case "check_back", "cancel_check_back": return "Setting a check-in"
         case "recall": return "Looking through your notes"
-        case "school", "school_file", "set_course": return "Checking your courses"
+        case "school", "school_file", "set_course", "skip_class": return "Checking your courses"
         case "list_todos", "tick_todo", "add_todo": return "Checking Things"
         case "add_event", "move_event", "delete_event": return "Updating your calendar"
         case "move_block", "remove_block": return "Moving blocks"

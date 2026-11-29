@@ -12,13 +12,25 @@ struct MorningSheet: View {
 
     private var day: Date { Day.date(brief.day) ?? Date() }
 
+    /// The brief's sections; timetable classes live in the Classes card above, with Going / Not going.
+    private var sections: [Briefs.Section] {
+        brief.sections.compactMap { s in
+            guard s.title == "Classes" else { return s.lines.isEmpty ? nil : s }
+            var x = s; x.lines = s.lines.filter { $0.source != "Timetable" }
+            if x.lines.isEmpty { return nil }
+            x.title = "From the class chat"
+            return x
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 28) {
             hero
             tiles
             DayStrip(planner: planner, day: day)
             if !needs.isEmpty { needsCard }
-            ForEach(brief.sections.filter { !$0.lines.isEmpty }) { s in card(s) }
+            ClassesCard(day: day)
+            ForEach(sections) { s in card(s) }
             if let d = DreamRecord.load(), !d.added.isEmpty || !d.dropped.isEmpty, d.made > day.addingTimeInterval(-86400) { dreamCard(d) }
         }
     }
@@ -44,7 +56,7 @@ struct MorningSheet: View {
     private var tiles: some View {
         let t = School.load()
         let left = t.flatMap { School.daysToExams($0, from: day) }
-        let classes = t.map { School.slots($0, on: day).count } ?? 0
+        let classes = t.map { t in School.slots(t, on: day).filter { !School.skipping(t, $0.course.code, on: day) }.count } ?? 0
         let study = t.map { School.focus($0, on: day, history: School.history($0, before: day, store: planner.store)).minutes } ?? 0
         let plan = planner.store.load(brief.day) ?? (Calendar.current.isDate(planner.day, inSameDayAs: day) ? planner.plan : nil)
         let firstUp = plan?.blocks.filter { !$0.isFixed && $0.kind != .rest && $0.end > Date() }.min { $0.start < $1.start }
@@ -169,7 +181,7 @@ struct DayStrip: View {
     @ObservedObject var planner: Planner
     var day: Date
 
-    private struct Seg: Identifiable { var id = UUID(); var start: Date; var end: Date; var color: Color; var label: String }
+    private struct Seg: Identifiable { var id = UUID(); var start: Date; var end: Date; var color: Color; var label: String; var skipped = false }
 
     private var range: (Date, Date) {
         let p = planner.profile
@@ -187,7 +199,7 @@ struct DayStrip: View {
         if let t = School.load() {
             for (c, s) in School.slots(t, on: day) {
                 if let a = Day.at(day, s.start), let b = Day.at(day, s.end), !out.contains(where: { School.names($0.label, c.code) && abs($0.start.timeIntervalSince(a)) < 1800 }) {
-                    out.append(Seg(start: a, end: b, color: P.color(.class), label: c.code))
+                    out.append(Seg(start: a, end: b, color: P.color(.class), label: c.code, skipped: School.skipping(t, c.code, on: day)))
                 }
             }
         }
@@ -206,13 +218,14 @@ struct DayStrip: View {
                     RoundedRectangle(cornerRadius: 8, style: .continuous).fill(P.ink2).frame(height: 44)
                     ForEach(segs) { s in
                         let sx = x(s.start), ex = x(s.end)
-                        RoundedRectangle(cornerRadius: 5, style: .continuous).fill(s.color.opacity(0.85))
+                        RoundedRectangle(cornerRadius: 5, style: .continuous).fill(s.skipped ? Color.clear : s.color.opacity(0.85))
+                            .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(s.skipped ? s.color.opacity(0.7) : .clear, style: StrokeStyle(lineWidth: 1.2, dash: [3, 3])))
                             .frame(width: max(3, ex - sx - 2), height: 32)
                             .overlay(alignment: .leading) {
-                                if ex - sx > 54 { Text(s.label).font(.system(size: 10.5, weight: .medium)).foregroundStyle(.black.opacity(0.72)).lineLimit(1).padding(.horizontal, 6) }
+                                if ex - sx > 54 { Text(s.label).font(.system(size: 10.5, weight: .medium)).foregroundStyle(s.skipped ? s.color : .black.opacity(0.72)).strikethrough(s.skipped).lineLimit(1).padding(.horizontal, 6) }
                             }
                             .offset(x: sx + 1, y: 6)
-                            .help("\(Day.range(s.start, s.end)) \(s.label)")
+                            .help("\(Day.range(s.start, s.end)) \(s.label)\(s.skipped ? " (not going)" : "")")
                     }
                     if Calendar.current.isDateInToday(day), Date() > lo, Date() < hi {
                         Rectangle().fill(P.cream).frame(width: 2, height: 52).offset(x: x(Date()) - 1, y: -4)
@@ -230,5 +243,76 @@ struct DayStrip: View {
                 Text("Nothing on the day yet. Ask Wren to plan it.").font(.system(size: 12)).foregroundStyle(P.dim)
             }
         }
+    }
+}
+
+
+/// Today's classes from the timetable, each with Going / Not going. Not going frees the time for the plan;
+/// a class whose notes say attendance counts says so once.
+struct ClassesCard: View {
+    var day: Date
+    @StateObject private var tick = Box(0)
+
+    var body: some View {
+        let t = School.load()
+        let rows = t.map { School.slots($0, on: day) } ?? []
+        if let t, !rows.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 7) {
+                    Image(systemName: "graduationcap").font(.system(size: 12, weight: .semibold)).foregroundStyle(P.color(.class))
+                    Text("Classes").font(.system(size: 13, weight: .semibold)).foregroundStyle(P.cream)
+                    Spacer()
+                    Text("Not going frees the time for your plan").font(.system(size: 11)).foregroundStyle(P.dim)
+                }
+                ForEach(Array(rows.enumerated()), id: \.offset) { i, r in
+                    row(t, r.course, r.slot)
+                    if i < rows.count - 1 { Rectangle().fill(P.rule).frame(height: 1) }
+                }
+            }
+            .id(tick.value)
+            .padding(16)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(P.ink2))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(P.rule))
+        }
+    }
+
+    private func row(_ t: SchoolTerm, _ c: SchoolTerm.Course, _ slot: SchoolTerm.Slot) -> some View {
+        let off = School.skipping(t, c.code, on: day)
+        let place = [slot.room, slot.online == true ? "online" : nil].compactMap { $0 }.joined(separator: " · ")
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 12) {
+                Text("\(slot.start)–\(slot.end)").font(.system(size: 12.5).monospacedDigit()).foregroundStyle(P.dust).frame(width: 92, alignment: .leading)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("\(c.code) \(c.title)").font(.system(size: 13.5)).foregroundStyle(off ? P.dim : P.cream).strikethrough(off)
+                    Text(place).font(.system(size: 11.5)).foregroundStyle(P.dim)
+                }
+                Spacer(minLength: 8)
+                segmented(on: !off) { going in
+                    _ = School.setSkip(c.code, day: day, skip: !going)
+                    tick.value += 1
+                }
+            }
+            if off, let w = School.attendanceWarning(c) {
+                Label(w, systemImage: "exclamationmark.triangle").font(.system(size: 11.5)).foregroundStyle(P.busy)
+                    .padding(.leading, 104).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func segmented(on: Bool, set: @escaping (Bool) -> Void) -> some View {
+        HStack(spacing: 0) {
+            ForEach([true, false], id: \.self) { v in
+                Button { set(v) } label: {
+                    Text(v ? "Going" : "Not going").font(.system(size: 11.5, weight: on == v ? .semibold : .regular))
+                        .foregroundStyle(on == v ? P.cream : P.dim)
+                        .padding(.horizontal, 10).frame(height: 24)
+                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(on == v ? P.ink3 : .clear))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(2)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(P.ink0))
     }
 }

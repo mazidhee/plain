@@ -190,7 +190,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         // Between sessions: what's on now, or next, from today's plan.
         if !model.isRunning, title.isEmpty, let line = planner.menuBarLine() { title = " " + line }
         // Questions and drafts waiting on you, as a count beside Wren.
-        let waiting = Harness.shared.openRequests.count + (planner.pending != nil ? 1 : 0)
+        let questions = planner.messages.suffix(20).filter { $0.role == .wren && $0.answered != true && !($0.questions ?? []).isEmpty }.count
+        let waiting = Harness.shared.openRequests.count + (planner.pending != nil ? 1 : 0) + questions
+        if planner.working != nil, !model.isRunning { title += (title.isEmpty ? " " : "  ") + "…" }
         if waiting > 0 { title += (title.isEmpty ? " " : "  ") + "● \(waiting)" }
         let key = "\(activity.rawValue)-\(tick)-\(color)-\(title)"
         guard key != lastIconKey else { return }
