@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plain redesign prototypes</title>
+<style>
+body{margin:0;background:#0B0907;color:#F1E6D3;font-family:-apple-system,'SF Pro Text',Inter,system-ui,sans-serif}
+header{padding:40px 48px 8px} header h1{margin:0;font-size:28px;letter-spacing:-.4px} header p{color:#A8957F;margin:8px 0 0}
+nav{display:flex;gap:16px;padding:16px 48px;position:sticky;top:0;background:#0B0907ee;z-index:5;border-bottom:1px solid #31281F}
+nav a{color:#F2C46D;text-decoration:none;font-size:14px}
+.board{padding:40px 48px} .board h2{font-size:13px;font-weight:600;color:#A8957F;letter-spacing:.6px;text-transform:uppercase;margin:0 0 14px}
+.frame{display:inline-block;border-radius:14px;box-shadow:0 20px 60px rgba(0,0,0,.5);overflow:hidden}
+a{color:#F2C46D}
+</style></head><body>
+<header><h1>Plain: Wren redesign prototypes</h1><p>Static mockups in Plain's Ember colours. What's built in the app now: the morning sheet, skipping classes, the Schedule page and the menu-bar status.</p></header>
+<nav><a href="#Main">Morning sheet</a><a href="#MenuBar">Menu bar dropdown</a><a href="#WrenStates">Menu bar icon states</a><a href="#Schedule">Schedule page</a><a href="#Classes">Skipping classes</a></nav>
+<section id="Main" class="board"><h2>Morning sheet — opens when you sit down</h2><div class="frame">
+<div style="width: 1280px; height: 1180px; box-sizing: border-box; display: flex; background: #14100E; color: #F1E6D3; font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; overflow: hidden;">
+  <nav aria-label="Sections" style="width: 220px; flex-shrink: 0; background: #1A1512; border-right: 1px solid #31281F; padding: 52px 12px 20px; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px;">
+    <a href="#" style="text-decoration: none; color: #A8957F; font-size: 13.5px; padding: 8px 12px; border-radius: 8px;">Today</a>
+    <a href="#" style="text-decoration: none; color: #F1E6D3; font-size: 13.5px; font-weight: 600; padding: 8px 12px; border-radius: 8px; background: #2D241F;">Brief</a>
+    <a href="#" style="text-decoration: none; color: #A8957F; font-size: 13.5px; padding: 8px 12px; border-radius: 8px;">Chat</a>
+    <a href="#" style="text-decoration: none; color: #A8957F; font-size: 13.5px; padding: 8px 12px; border-radius: 8px;">Mail</a>
+    <a href="#" style="text-decoration: none; color: #A8957F; font-size: 13.5px; padding: 8px 12px; border-radius: 8px;">Schedule</a>
+    <a href="#" style="text-decoration: none; color: #A8957F; font-size: 13.5px; padding: 8px 12px; border-radius: 8px;">School</a>
+    <a href="#" style="text-decoration: none; color: #A8957F; font-size: 13.5px; padding: 8px 12px; border-radius: 8px;">Memory</a>
+  </nav>
+  <main style="flex: 1; padding: 52px 64px; box-sizing: border-box; display: flex; flex-direction: column; gap: 26px; max-width: 900px;">
+    <div style="display: flex; flex-direction: column; gap: 10px;">
+      <p style="margin: 0; font-size: 11px; font-weight: 600; letter-spacing: 1.4px; color: #F2C46D;">MONDAY, 30 NOVEMBER</p>
+      <h1 style="margin: 0; font-size: 28px; font-weight: 600; letter-spacing: -0.5px; line-height: 1.25;">Morning, Divine. Three classes today and ECN 451 to practise. One thing needs you before 9.</h1>
+      <div style="display: flex; gap: 8px; align-items: center;">
+        <button type="button" style="font: inherit; font-size: 13px; font-weight: 600; background: #F2C46D; color: #2A1E0F; border: 0; border-radius: 8px; padding: 8px 14px;">Start the day</button>
+        <button type="button" style="font: inherit; font-size: 13px; background: #2D241F; color: #F1E6D3; border: 1px solid #3F3329; border-radius: 8px; padding: 8px 14px;">Ask Wren</button>
+        <span style="margin-left: auto; font-size: 11.5px; color: #8A7968;">Made 6:52 am</span>
+      </div>
+    </div>
+
+    <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px;">
+      <div style="background: #231C18; border: 1px solid #31281F; border-radius: 12px; padding: 12px 14px; box-shadow: inset 3px 0 0 #F2C46D;"><p style="margin: 0; font-size: 22px; font-weight: 600;">56</p><p style="margin: 4px 0 0; font-size: 11.5px; color: #A8957F;">days to exams</p></div>
+      <div style="background: #231C18; border: 1px solid #31281F; border-radius: 12px; padding: 12px 14px; box-shadow: inset 3px 0 0 #B8A0E3;"><p style="margin: 0; font-size: 22px; font-weight: 600;">2 of 3</p><p style="margin: 4px 0 0; font-size: 11.5px; color: #A8957F;">classes you're going to</p></div>
+      <div style="background: #231C18; border: 1px solid #31281F; border-radius: 12px; padding: 12px 14px; box-shadow: inset 3px 0 0 #7DB7DA;"><p style="margin: 0; font-size: 22px; font-weight: 600;">1h 45m</p><p style="margin: 4px 0 0; font-size: 11.5px; color: #A8957F;">study: ECN 451, ECN 453</p></div>
+      <div style="background: #231C18; border: 1px solid #31281F; border-radius: 12px; padding: 12px 14px; box-shadow: inset 3px 0 0 #E39A62;"><p style="margin: 0; font-size: 22px; font-weight: 600;">6:35</p><p style="margin: 4px 0 0; font-size: 11.5px; color: #A8957F;">first: Tide drills</p></div>
+    </div>
+
+    <figure style="margin: 0; display: flex; flex-direction: column; gap: 8px;">
+      <div role="img" aria-label="The day from 5:30 to 22:00: Tide, breakfast, job site, lunch, ECN 457 skipped, ECN 453, ECN 459, gym, dinner" style="position: relative; height: 46px; background: #231C18; border-radius: 9px;">
+        <div style="position: absolute; left: 5%; width: 9%; top: 7px; height: 32px; background: #7DB7DA; border-radius: 5px; color: #14100E; font-size: 10.5px; font-weight: 600; padding: 9px 6px; box-sizing: border-box;">Tide</div>
+        <div style="position: absolute; left: 14.6%; width: 2.5%; top: 7px; height: 32px; background: #8FCFB4; border-radius: 5px;"></div>
+        <div style="position: absolute; left: 18%; width: 15%; top: 7px; height: 32px; background: #E39A62; border-radius: 5px; color: #14100E; font-size: 10.5px; font-weight: 600; padding: 9px 6px; box-sizing: border-box;">Job site</div>
+        <div style="position: absolute; left: 34%; width: 6%; top: 7px; height: 32px; background: #7DB7DA; border-radius: 5px; color: #14100E; font-size: 10.5px; font-weight: 600; padding: 9px 6px; box-sizing: border-box;">451</div>
+        <div style="position: absolute; left: 40.5%; width: 4%; top: 7px; height: 32px; background: #8FCFB4; border-radius: 5px;"></div>
+        <div style="position: absolute; left: 45%; width: 9%; top: 7px; height: 32px; border: 1.2px dashed #B8A0E3; border-radius: 5px; color: #B8A0E3; font-size: 10.5px; padding: 8px 6px; box-sizing: border-box; text-decoration: line-through;">457</div>
+        <div style="position: absolute; left: 54.5%; width: 12%; top: 7px; height: 32px; background: #B8A0E3; border-radius: 5px; color: #14100E; font-size: 10.5px; font-weight: 600; padding: 9px 6px; box-sizing: border-box;">ECN 453</div>
+        <div style="position: absolute; left: 67%; width: 12%; top: 7px; height: 32px; background: #B8A0E3; border-radius: 5px; color: #14100E; font-size: 10.5px; font-weight: 600; padding: 9px 6px; box-sizing: border-box;">ECN 459</div>
+        <div style="position: absolute; left: 80%; width: 6%; top: 7px; height: 32px; background: #E5736A; border-radius: 5px;"></div>
+        <div style="position: absolute; left: 86.5%; width: 4%; top: 7px; height: 32px; background: #8FCFB4; border-radius: 5px;"></div>
+        <div style="position: absolute; left: 21%; top: -5px; width: 2px; height: 56px; background: #F1E6D3;"></div>
+      </div>
+      <figcaption style="display: flex; justify-content: space-between; font-size: 10.5px; color: #8A7968;"><span>5:30</span><span>8:30</span><span>11:30</span><span>14:30</span><span>17:30</span><span>20:30</span></figcaption>
+    </figure>
+
+    <section aria-label="Needs you" style="background: rgba(224,122,100,0.07); border: 1px solid rgba(224,122,100,0.32); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 12px;">
+      <h2 style="margin: 0; font-size: 13px; font-weight: 600; display: flex; gap: 8px; align-items: center;"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#E07A64" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v6M12 16.5v.5"></path></svg>Needs you <span style="color: #8A7968; font-weight: 500;">2</span></h2>
+      <div style="display: flex; flex-direction: column; gap: 8px;">
+        <p style="margin: 0; font-size: 13.5px;"><span style="font-size: 10px; font-weight: 600; letter-spacing: 0.7px; color: #F2C46D;">LUNCH · 1 OF 2 · NEXT: GYM</span><br>You've got 40 minutes between ECN 451 practice and the 12:30 Zoom. Cook or keep it quick?</p>
+        <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+          <button type="button" style="font: inherit; font-size: 12.5px; background: rgba(242,196,109,0.1); color: #F1E6D3; border: 1px solid rgba(242,196,109,0.55); border-radius: 8px; padding: 7px 11px;">Fried plantain and eggs, 20 min <span style="color: #8FBF7A; font-size: 10.5px; font-weight: 600; margin-left: 6px;">My pick</span></button>
+          <button type="button" style="font: inherit; font-size: 12.5px; background: #2D241F; color: #F1E6D3; border: 1px solid #31281F; border-radius: 8px; padding: 7px 11px;">Pasta, 35 min</button>
+          <button type="button" style="font: inherit; font-size: 12.5px; background: transparent; color: #A8957F; border: 0; padding: 7px 8px;">You decide</button>
+        </div>
+      </div>
+      <div style="height: 1px; background: rgba(224,122,100,0.2);"></div>
+      <div style="display: flex; align-items: center; gap: 10px; font-size: 13.5px;"><span style="flex: 1;">Course registration closes about Fri 4 Dec. Not done yet.</span><button type="button" style="font: inherit; font-size: 12.5px; background: transparent; color: #F2C46D; border: 0;">Remind me tonight</button></div>
+    </section>
+
+    <section aria-label="Classes" style="background: #231C18; border: 1px solid #31281F; border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 10px;">
+      <div style="display: flex; align-items: center;"><h2 style="margin: 0; font-size: 13px; font-weight: 600;">Classes</h2><span style="margin-left: auto; font-size: 11px; color: #8A7968;">Not going frees the time for your plan</span></div>
+      <div style="display: flex; align-items: center; gap: 12px; padding: 6px 0;">
+        <span style="width: 92px; font-size: 12.5px; color: #A8957F;">12:30–14:00</span>
+        <span style="flex: 1; font-size: 13.5px; color: #8A7968; text-decoration: line-through;">ECN 457 Industrial Economics <span style="display: block; text-decoration: none; font-size: 11.5px;">online · Wren will plan over it</span></span>
+        <span style="display: flex; background: #14100E; border-radius: 8px; padding: 2px;"><button type="button" style="font: inherit; font-size: 11.5px; color: #8A7968; background: transparent; border: 0; padding: 4px 10px;">Going</button><button type="button" style="font: inherit; font-size: 11.5px; font-weight: 600; color: #F1E6D3; background: #2D241F; border: 0; border-radius: 6px; padding: 4px 10px;">Not going</button></span>
+      </div>
+      <p style="margin: 0 0 0 104px; font-size: 11.5px; color: #E07A64;">Attendance is being taken (matric numbers collected).</p>
+      <div style="height: 1px; background: #31281F;"></div>
+      <div style="display: flex; align-items: center; gap: 12px; padding: 6px 0;">
+        <span style="width: 92px; font-size: 12.5px; color: #A8957F;">14:00–16:00</span>
+        <span style="flex: 1; font-size: 13.5px;">ECN 453 Development Planning <span style="display: block; font-size: 11.5px; color: #8A7968;">R201 · online</span></span>
+        <span style="display: flex; background: #14100E; border-radius: 8px; padding: 2px;"><button type="button" style="font: inherit; font-size: 11.5px; font-weight: 600; color: #F1E6D3; background: #2D241F; border: 0; border-radius: 6px; padding: 4px 10px;">Going</button><button type="button" style="font: inherit; font-size: 11.5px; color: #8A7968; background: transparent; border: 0; padding: 4px 10px;">Not going</button></span>
+      </div>
+      <div style="height: 1px; background: #31281F;"></div>
+      <div style="display: flex; align-items: center; gap: 12px; padding: 6px 0;">
+        <span style="width: 92px; font-size: 12.5px; color: #A8957F;">16:00–18:00</span>
+        <span style="flex: 1; font-size: 13.5px;">ECN 459 Monetary Economics <span style="display: block; font-size: 11.5px; color: #F2C46D;">R002 · be early: no one is let in after him</span></span>
+        <span style="display: flex; background: #14100E; border-radius: 8px; padding: 2px;"><button type="button" style="font: inherit; font-size: 11.5px; font-weight: 600; color: #F1E6D3; background: #2D241F; border: 0; border-radius: 6px; padding: 4px 10px;">Going</button><button type="button" style="font: inherit; font-size: 11.5px; color: #8A7968; background: transparent; border: 0; padding: 4px 10px;">Not going</button></span>
+      </div>
+    </section>
+
+    <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px;">
+      <section aria-label="While you were away" style="background: #231C18; border: 1px solid #31281F; border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 10px;">
+        <h2 style="margin: 0; font-size: 13px; font-weight: 600;">While you were away</h2>
+        <p style="margin: 0; font-size: 13px;">14 messages in Economics set 2k27 <span style="float: right; font-size: 10.5px; color: #8A7968; background: #2D241F; border-radius: 9px; padding: 1px 7px;">WhatsApp</span><span style="display: block; font-size: 12px; color: #A8957F;">ECN 459 holds 4pm in R002 · register by Friday</span></p>
+        <p style="margin: 0; font-size: 13px;">Leke asked for the customer demographics report <span style="float: right; font-size: 10.5px; color: #8A7968; background: #2D241F; border-radius: 9px; padding: 1px 7px;">Teams</span><span style="display: block; font-size: 12px; color: #A8957F;">Age, location, occupation, year to date by month</span></p>
+        <p style="margin: 0; font-size: 13px;">3 new emails <span style="float: right; font-size: 10.5px; color: #8A7968; background: #2D241F; border-radius: 9px; padding: 1px 7px;">Mail</span></p>
+      </section>
+      <section aria-label="Yesterday" style="background: #231C18; border: 1px solid #31281F; border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 10px;">
+        <h2 style="margin: 0; font-size: 13px; font-weight: 600;">Yesterday</h2>
+        <p style="margin: 0; font-size: 13px;">Done: job application site, Tide drills</p>
+        <p style="margin: 0; font-size: 13px;">2h 10m focused · 11 min of study in Tide</p>
+        <p style="margin: 0; font-size: 13px; color: #A8957F;">Skipped lunch again; plantain and eggs at 19:00</p>
+      </section>
+    </div>
+
+    <section aria-label="Last night I remembered" style="background: #231C18; border: 1px solid rgba(242,196,109,0.25); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 10px;">
+      <h2 style="margin: 0; font-size: 13px; font-weight: 600;">Last night I remembered</h2>
+      <p style="margin: 0; font-size: 13px; display: flex; gap: 10px;"><span style="color: #8FBF7A; font-weight: 700;">+</span><span style="flex: 1;">Skips lunch on long work days: plan lunch as a fixed block</span><button type="button" style="font: inherit; font-size: 11.5px; color: #F2C46D; background: transparent; border: 0;">Undo</button></p>
+      <p style="margin: 0; font-size: 13px; display: flex; gap: 10px;"><span style="color: #8A7968; font-weight: 700;">−</span><span style="flex: 1; color: #A8957F; text-decoration: line-through;">Until the BofA assessment on 25 Nov, BofA prep comes first every morning</span><button type="button" style="font: inherit; font-size: 11.5px; color: #F2C46D; background: transparent; border: 0;">Undo</button></p>
+    </section>
+  </main>
+</div>
+</div></section><section id="MenuBar" class="board"><h2>Menu bar dropdown</h2><div class="frame">
+<div style="width: 380px; height: 760px; box-sizing: border-box; background: #1A1512; color: #F1E6D3; font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; border: 1px solid #3F3329; border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 12px; overflow: hidden;">
+  <div style="display: flex; align-items: center; gap: 10px;">
+    <div aria-hidden="true" style="width: 34px; height: 34px; border-radius: 10px; background: #2D241F; display: flex; align-items: center; justify-content: center;">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#F2C46D" stroke-width="1.8"><path d="M5 14c0-4 3-8 7-8s7 4 7 8"></path><path d="M4 14h16"></path><path d="M9 11h.01M15 11h.01" stroke-width="2.6" stroke-linecap="round"></path></svg>
+    </div>
+    <div style="flex: 1;">
+      <p style="margin: 0; font-size: 13.5px; font-weight: 600;">Wren is resting</p>
+      <p style="margin: 2px 0 0; font-size: 11.5px; color: #A8957F;">Next check-in 12:15 · lunch and the 451 block</p>
+    </div>
+    <button type="button" aria-label="Check now" style="font: inherit; font-size: 11.5px; background: #2D241F; color: #F1E6D3; border: 1px solid #3F3329; border-radius: 7px; padding: 5px 9px;">Check now</button>
+  </div>
+
+  <section aria-label="Now" style="background: #231C18; border: 1px solid #31281F; border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px;">
+    <div style="display: flex; align-items: baseline;"><span style="font-size: 10px; font-weight: 600; letter-spacing: 0.8px; color: #7DB7DA;">NOW</span><span style="margin-left: auto; font-size: 11.5px; color: #F2C46D;">38 min left</span></div>
+    <p style="margin: 0; font-size: 14px; font-weight: 600;">ECN 451: timed past questions</p>
+    <div style="height: 4px; background: #2D241F; border-radius: 2px;"><div style="width: 37%; height: 4px; background: #7DB7DA; border-radius: 2px;"></div></div>
+    <p style="margin: 0; font-size: 12px; color: #A8957F;">Next: lunch, plantain and eggs at 12:10 · ECN 457 skipped</p>
+  </section>
+
+  <section aria-label="Needs you" style="display: flex; flex-direction: column; gap: 8px;">
+    <p style="margin: 0; font-size: 11px; font-weight: 600; color: #A8957F;">NEEDS YOU · 2</p>
+    <div style="background: #231C18; border: 1px solid rgba(242,196,109,0.35); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px;">
+      <p style="margin: 0; font-size: 13px;">Leke wants the demographics report. Put 45 min on it after lunch?</p>
+      <div style="display: flex; gap: 6px;">
+        <button type="button" style="font: inherit; font-size: 12px; font-weight: 600; background: #F2C46D; color: #2A1E0F; border: 0; border-radius: 7px; padding: 6px 10px;">Yes, 14:00</button>
+        <button type="button" style="font: inherit; font-size: 12px; background: #2D241F; color: #F1E6D3; border: 0; border-radius: 7px; padding: 6px 10px;">Tomorrow</button>
+        <button type="button" style="font: inherit; font-size: 12px; background: transparent; color: #A8957F; border: 0; padding: 6px 6px;">Answer…</button>
+      </div>
+    </div>
+    <div style="background: #231C18; border: 1px solid #31281F; border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 6px;">
+      <p style="margin: 0; font-size: 13px; font-weight: 600;">Send a message</p>
+      <p style="margin: 0; font-size: 12px; color: #E07A64;">Leaves this Mac → iMessage to Mistura</p>
+      <p style="margin: 0; font-size: 12px; color: #A8957F;">"Hi Mistura, I can call at 6:30 today. Divine" · 41 chars</p>
+      <div style="display: flex; gap: 6px; align-items: center;">
+        <button type="button" style="font: inherit; font-size: 12px; font-weight: 600; background: #F2C46D; color: #2A1E0F; border: 0; border-radius: 7px; padding: 6px 10px;">Allow once</button>
+        <button type="button" style="font: inherit; font-size: 12px; background: transparent; color: #A8957F; border: 0; padding: 6px 6px;">Deny</button>
+      </div>
+    </div>
+  </section>
+
+  <label style="display: flex; flex-direction: column; gap: 6px;">
+    <span style="font-size: 11px; font-weight: 600; color: #A8957F;">TELL WREN</span>
+    <input type="text" value="" placeholder="Not going to 459 today, I'm sick" style="font: inherit; font-size: 13px; color: #F1E6D3; background: #231C18; border: 1px solid #3F3329; border-radius: 10px; padding: 9px 11px;">
+  </label>
+
+  <section aria-label="Schedule" style="background: #231C18; border: 1px solid #31281F; border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 7px;">
+    <div style="display: flex;"><span style="font-size: 11px; font-weight: 600; color: #A8957F;">COMING UP</span><a href="#Schedule" style="margin-left: auto; font-size: 11.5px; text-decoration: none;">Schedule ›</a></div>
+    <p style="margin: 0; font-size: 12.5px; display: flex;"><span style="width: 50px; color: #A8957F;">12:15</span><span>Check-in: did lunch happen?</span></p>
+    <p style="margin: 0; font-size: 12.5px; display: flex;"><span style="width: 50px; color: #A8957F;">14:15</span><span>Heartbeat: look at the day</span></p>
+    <p style="margin: 0; font-size: 12.5px; display: flex;"><span style="width: 50px; color: #A8957F;">20:30</span><span>Evening brief</span></p>
+  </section>
+
+  <div style="margin-top: auto; display: flex; gap: 14px; font-size: 12.5px; color: #A8957F; padding: 4px 2px;">
+    <a href="#Main" style="text-decoration: none;">Open Plain</a><span>Brief</span><span>Settings</span><span style="margin-left: auto;">Quit</span>
+  </div>
+</div>
+</div></section><section id="WrenStates" class="board"><h2>Menu bar icon states</h2><div class="frame">
+<div style="width: 640px; height: 300px; box-sizing: border-box; background: #14100E; color: #F1E6D3; font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; padding: 28px; display: flex; flex-direction: column; gap: 22px;">
+  <p style="margin: 0; font-size: 13px; color: #A8957F;">Wren in the menu bar shows what it's doing, without opening anything.</p>
+  <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px;">
+    <div style="background: #231C18; border: 1px solid #31281F; border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 12px; align-items: flex-start;">
+      <svg role="img" aria-label="Idle Wren, eyes open" width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#F1E6D3" stroke-width="1.6"><path d="M5 15c0-4 3-8 7-8s7 4 7 8"></path><path d="M4 15h16"></path><path d="M9 12h.01M15 12h.01" stroke-width="2.6" stroke-linecap="round"></path></svg>
+      <p style="margin: 0; font-size: 13px; font-weight: 600;">Idle</p>
+      <p style="margin: 0; font-size: 11.5px; color: #A8957F;">Blinks now and then. All on track.</p>
+    </div>
+    <div style="background: #231C18; border: 1px solid #31281F; border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 12px; align-items: flex-start;">
+      <svg role="img" aria-label="Working Wren, looking around" width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#F2C46D" stroke-width="1.6"><path d="M5 15c0-4 3-8 7-8s7 4 7 8"></path><path d="M4 15h16"></path><path d="M10 12h.01M16 12h.01" stroke-width="2.6" stroke-linecap="round"></path><path d="M2 9l2 1M22 9l-2 1"></path></svg>
+      <p style="margin: 0; font-size: 13px; font-weight: 600;">Working</p>
+      <p style="margin: 0; font-size: 11.5px; color: #A8957F;">Eyes move while it reads the class chat or plans.</p>
+    </div>
+    <div style="background: #231C18; border: 1px solid #31281F; border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 12px; align-items: flex-start;">
+      <svg role="img" aria-label="Resting Wren, eyes closed" width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#8A7968" stroke-width="1.6"><path d="M5 15c0-4 3-8 7-8s7 4 7 8"></path><path d="M4 15h16"></path><path d="M8 12h2M14 12h2"></path></svg>
+      <p style="margin: 0; font-size: 13px; font-weight: 600;">Resting</p>
+      <p style="margin: 0; font-size: 11.5px; color: #A8957F;">Until the next check-in, shown on hover.</p>
+    </div>
+    <div style="background: #231C18; border: 1px solid #31281F; border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 12px; align-items: flex-start;">
+      <span style="position: relative; display: inline-block;">
+        <svg role="img" aria-label="Wren with a badge: needs you" width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#F1E6D3" stroke-width="1.6"><path d="M5 15c0-4 3-8 7-8s7 4 7 8"></path><path d="M4 15h16"></path><path d="M9 12h.01M15 12h.01" stroke-width="2.6" stroke-linecap="round"></path></svg>
+        <span style="position: absolute; top: -3px; right: -6px; min-width: 16px; height: 16px; border-radius: 8px; background: #E07A64; color: #14100E; font-size: 10px; font-weight: 700; text-align: center; line-height: 16px;">2</span>
+      </span>
+      <p style="margin: 0; font-size: 13px; font-weight: 600;">Needs you</p>
+      <p style="margin: 0; font-size: 11.5px; color: #A8957F;">A question or approval is waiting.</p>
+    </div>
+  </div>
+</div>
+</div></section><section id="Schedule" class="board"><h2>Schedule page</h2><div class="frame">
+<div style="width: 1280px; height: 860px; box-sizing: border-box; background: #14100E; color: #F1E6D3; font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; padding: 52px 64px; display: flex; flex-direction: column; gap: 22px;">
+  <div style="display: flex; align-items: baseline; gap: 12px;">
+    <h1 style="margin: 0; font-size: 26px; font-weight: 700; letter-spacing: -0.4px;">Schedule</h1>
+    <p style="margin: 0; font-size: 14px; color: #A8957F;">Everything Wren does on its own, and when.</p>
+    <button type="button" style="margin-left: auto; font: inherit; font-size: 13px; background: #2D241F; color: #F1E6D3; border: 1px solid #3F3329; border-radius: 8px; padding: 7px 12px;">New routine</button>
+  </div>
+
+  <section aria-label="Today" style="display: flex; flex-direction: column; gap: 8px;">
+    <h2 style="margin: 0; font-size: 12px; font-weight: 600; color: #A8957F;">TODAY</h2>
+    <div style="background: #231C18; border: 1px solid #31281F; border-radius: 14px;">
+      <div style="display: grid; grid-template-columns: 80px minmax(0, 1fr) 150px 110px; align-items: center; gap: 16px; padding: 14px 18px; border-bottom: 1px solid #31281F;">
+        <span style="font-size: 13px; color: #A8957F;">06:52</span>
+        <span style="font-size: 14px;">Morning brief <span style="display: block; font-size: 12px; color: #A8957F;">Opened when you sat down · 6 sections</span></span>
+        <span style="font-size: 11.5px; color: #8FBF7A;">Done</span>
+        <a href="#" style="font-size: 12.5px; text-decoration: none;">See what it did</a>
+      </div>
+      <div style="display: grid; grid-template-columns: 80px minmax(0, 1fr) 150px 110px; align-items: center; gap: 16px; padding: 14px 18px; border-bottom: 1px solid #31281F;">
+        <span style="font-size: 13px; color: #A8957F;">10:15</span>
+        <span style="font-size: 14px;">Heartbeat <span style="display: block; font-size: 12px; color: #A8957F;">Looked at the day. All on track, so it stayed quiet.</span></span>
+        <span style="font-size: 11.5px; color: #A8957F;">No change</span>
+        <a href="#" style="font-size: 12.5px; text-decoration: none;">See what it did</a>
+      </div>
+      <div style="display: grid; grid-template-columns: 80px minmax(0, 1fr) 150px 110px; align-items: center; gap: 16px; padding: 14px 18px; border-bottom: 1px solid #31281F; background: rgba(242,196,109,0.05);">
+        <span style="font-size: 13px; color: #F2C46D; font-weight: 600;">12:15</span>
+        <span style="font-size: 14px;">Check-in: did you cook the plantain or skip lunch? <span style="display: block; font-size: 12px; color: #A8957F;">Wren set this after planning today · stays quiet if lunch happened</span></span>
+        <span style="font-size: 11.5px; color: #F2C46D;">Next · in 38 min</span>
+        <span style="display: flex; gap: 10px;"><button type="button" style="font: inherit; font-size: 12.5px; color: #F2C46D; background: transparent; border: 0; padding: 0;">Run now</button><button type="button" style="font: inherit; font-size: 12.5px; color: #A8957F; background: transparent; border: 0; padding: 0;">Drop</button></span>
+      </div>
+      <div style="display: grid; grid-template-columns: 80px minmax(0, 1fr) 150px 110px; align-items: center; gap: 16px; padding: 14px 18px; border-bottom: 1px solid #31281F;">
+        <span style="font-size: 13px; color: #A8957F;">16:30</span>
+        <span style="font-size: 14px;">Check-in: did the ECN 451 practice happen? <span style="display: block; font-size: 12px; color: #A8957F;">If not, moves 45 min of it to the evening</span></span>
+        <span style="font-size: 11.5px; color: #A8957F;">Waiting</span>
+        <button type="button" style="font: inherit; font-size: 12.5px; color: #A8957F; background: transparent; border: 0; padding: 0; text-align: left;">Drop</button>
+      </div>
+      <div style="display: grid; grid-template-columns: 80px minmax(0, 1fr) 150px 110px; align-items: center; gap: 16px; padding: 14px 18px;">
+        <span style="font-size: 13px; color: #A8957F;">20:30</span>
+        <span style="font-size: 14px;">Evening brief <span style="display: block; font-size: 12px; color: #A8957F;">What got done, what carries to tomorrow</span></span>
+        <span style="font-size: 11.5px; color: #A8957F;">Waiting</span>
+        <span></span>
+      </div>
+    </div>
+  </section>
+
+  <section aria-label="Routines" style="display: flex; flex-direction: column; gap: 8px;">
+    <h2 style="margin: 0; font-size: 12px; font-weight: 600; color: #A8957F;">EVERY DAY</h2>
+    <div style="background: #231C18; border: 1px solid #31281F; border-radius: 14px;">
+      <div style="display: grid; grid-template-columns: minmax(0, 1fr) 230px 120px 90px; align-items: center; gap: 16px; padding: 14px 18px; border-bottom: 1px solid #31281F;">
+        <span style="font-size: 14px;">Heartbeat: a look at the day</span>
+        <span style="font-size: 12.5px; color: #A8957F;">Every 2 hours, from waking to wind-down</span>
+        <span style="font-size: 11.5px; color: #8FBF7A;">Last: ok</span>
+        <span role="switch" aria-checked="true" aria-label="Heartbeat on" style="width: 34px; height: 20px; border-radius: 10px; background: #F2C46D; position: relative;"><span style="position: absolute; right: 2px; top: 2px; width: 16px; height: 16px; border-radius: 8px; background: #2A1E0F;"></span></span>
+      </div>
+      <div style="display: grid; grid-template-columns: minmax(0, 1fr) 230px 120px 90px; align-items: center; gap: 16px; padding: 14px 18px; border-bottom: 1px solid #31281F;">
+        <span style="font-size: 14px;">Nightly dream: daily note and memory</span>
+        <span style="font-size: 12.5px; color: #A8957F;">Daily at 3:00 · next tonight</span>
+        <span style="font-size: 11.5px; color: #8FBF7A;">Last: +1 −1</span>
+        <span role="switch" aria-checked="true" aria-label="Dream on" style="width: 34px; height: 20px; border-radius: 10px; background: #F2C46D; position: relative;"><span style="position: absolute; right: 2px; top: 2px; width: 16px; height: 16px; border-radius: 8px; background: #2A1E0F;"></span></span>
+      </div>
+      <div style="display: grid; grid-template-columns: minmax(0, 1fr) 230px 120px 90px; align-items: center; gap: 16px; padding: 14px 18px;">
+        <span style="font-size: 14px;">Class chat sweep for changes <span style="display: block; font-size: 12px; color: #A8957F;">Wren offered this after you asked three times</span></span>
+        <span style="font-size: 12.5px; color: #A8957F;">Weekdays at 7:00</span>
+        <span style="font-size: 11.5px; color: #E07A64;">Needs attention</span>
+        <span role="switch" aria-checked="false" aria-label="Class chat sweep off" style="width: 34px; height: 20px; border-radius: 10px; background: #3F3329; position: relative;"><span style="position: absolute; left: 2px; top: 2px; width: 16px; height: 16px; border-radius: 8px; background: #8A7968;"></span></span>
+      </div>
+    </div>
+  </section>
+
+  <details open style="background: #1A1512; border: 1px solid #31281F; border-radius: 14px; padding: 14px 18px;">
+    <summary style="font-size: 13px; font-weight: 600; cursor: pointer;">Done without asking today · 4</summary>
+    <ul style="margin: 10px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: #A8957F;">
+      <li>Moved "Write on rehab" to 15:30 when the 451 block ran over</li>
+      <li>Marked ECN 457 as not going (you said so at 08:12) and planned Leke's report over it</li>
+      <li>Set a check-in for 16:30</li>
+      <li>Read the class chat: ECN 459 holds in R002</li>
+    </ul>
+  </details>
+</div>
+</div></section><section id="Classes" class="board"><h2>Skipping classes</h2><div class="frame">
+<div style="width: 1000px; height: 860px; box-sizing: border-box; background: #14100E; color: #F1E6D3; font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; padding: 40px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px;">
+  <section aria-label="Telling Wren in the chat" style="display: flex; flex-direction: column; gap: 14px;">
+    <h2 style="margin: 0; font-size: 12px; font-weight: 600; color: #A8957F;">IN THE CHAT</h2>
+    <p style="margin: 0 0 0 auto; max-width: 300px; background: #2D241F; border-radius: 16px; padding: 9px 13px; font-size: 13.5px;">I'm not going to 455 on Thursday, and I never go to the 457 Zoom</p>
+    <div style="display: flex; flex-direction: column; gap: 8px;">
+      <p style="margin: 0; font-size: 12px; font-weight: 600; color: #A8957F;">Wren · 08:12</p>
+      <p style="margin: 0; font-size: 12px; color: #A8957F;">✓ Not going to ECN 455 Thursday · ✓ ECN 457: goes to class never</p>
+      <p style="margin: 0; font-size: 13.5px; line-height: 1.5;">Done. Thursday 2–4 is free now, so I've put your ECN 451 practice there instead of the evening. I've dropped the 457 Zoom from every Monday.</p>
+      <p style="margin: 0; font-size: 13.5px; line-height: 1.5; color: #F2C46D;">One thing: the 457 reps are collecting matric numbers for attendance. If that starts to count, I'll tell you once.</p>
+    </div>
+    <p style="margin: 0 0 0 auto; max-width: 300px; background: #2D241F; border-radius: 16px; padding: 9px 13px; font-size: 13.5px;">Actually I'll go to 459 today even though I said I was sick</p>
+    <div style="display: flex; flex-direction: column; gap: 8px;">
+      <p style="margin: 0; font-size: 12px; font-weight: 600; color: #A8957F;">Wren · 13:40</p>
+      <p style="margin: 0; font-size: 12px; color: #A8957F;">✓ Going to ECN 459 today</p>
+      <p style="margin: 0; font-size: 13.5px; line-height: 1.5;">Back on: 4–6 in R002. Leave by 3:40, he shuts the door once he's in. I moved the report to 18:15.</p>
+    </div>
+  </section>
+
+  <section aria-label="Your courses" style="display: flex; flex-direction: column; gap: 14px;">
+    <h2 style="margin: 0; font-size: 12px; font-weight: 600; color: #A8957F;">SCHOOL PAGE · DO YOU GO?</h2>
+    <div style="background: #231C18; border: 1px solid #31281F; border-radius: 14px;">
+      <div style="padding: 13px 16px; border-bottom: 1px solid #31281F; display: flex; align-items: center; gap: 10px;">
+        <span style="flex: 1; font-size: 13.5px;">ECN 451 Micro <span style="display: block; font-size: 11.5px; color: #A8957F;">Tue 8–10 · high risk</span></span>
+        <span style="display: flex; background: #14100E; border-radius: 8px; padding: 2px; font-size: 11.5px;"><span style="background: #2D241F; border-radius: 6px; padding: 4px 9px; font-weight: 600;">Always</span><span style="padding: 4px 9px; color: #8A7968;">Sometimes</span><span style="padding: 4px 9px; color: #8A7968;">Never</span></span>
+      </div>
+      <div style="padding: 13px 16px; border-bottom: 1px solid #31281F; display: flex; align-items: center; gap: 10px;">
+        <span style="flex: 1; font-size: 13.5px;">ECN 453 Development <span style="display: block; font-size: 11.5px; color: #A8957F;">Mon 2–4 · online</span></span>
+        <span style="display: flex; background: #14100E; border-radius: 8px; padding: 2px; font-size: 11.5px;"><span style="padding: 4px 9px; color: #8A7968;">Always</span><span style="background: #2D241F; border-radius: 6px; padding: 4px 9px; font-weight: 600;">Sometimes</span><span style="padding: 4px 9px; color: #8A7968;">Never</span></span>
+      </div>
+      <div style="padding: 13px 16px; border-bottom: 1px solid #31281F; display: flex; align-items: center; gap: 10px;">
+        <span style="flex: 1; font-size: 13.5px; color: #A8957F;">ECN 457 Industrial <span style="display: block; font-size: 11.5px; color: #E07A64;">attendance being taken</span></span>
+        <span style="display: flex; background: #14100E; border-radius: 8px; padding: 2px; font-size: 11.5px;"><span style="padding: 4px 9px; color: #8A7968;">Always</span><span style="padding: 4px 9px; color: #8A7968;">Sometimes</span><span style="background: #2D241F; border-radius: 6px; padding: 4px 9px; font-weight: 600;">Never</span></span>
+      </div>
+      <div style="padding: 13px 16px; display: flex; align-items: center; gap: 10px;">
+        <span style="flex: 1; font-size: 13.5px;">ECN 459 Monetary <span style="display: block; font-size: 11.5px; color: #F2C46D;">compulsory attendance</span></span>
+        <span style="display: flex; background: #14100E; border-radius: 8px; padding: 2px; font-size: 11.5px;"><span style="background: #2D241F; border-radius: 6px; padding: 4px 9px; font-weight: 600;">Always</span><span style="padding: 4px 9px; color: #8A7968;">Sometimes</span><span style="padding: 4px 9px; color: #8A7968;">Never</span></span>
+      </div>
+    </div>
+    <p style="margin: 0; font-size: 12px; color: #A8957F; line-height: 1.5;">"Sometimes" means Wren asks on the morning sheet. One-off skips from the chat or the sheet only change that day.</p>
+  </section>
+</div>
+</div></section>
+</body></html>
