@@ -433,7 +433,31 @@ struct Hero: View {
 /// lit from the top left, with Hermes' dithered texture fading in toward the bottom. Full-bleed and opaque,
 /// so macOS applies its own rounded mask.
 enum AppIcon {
+    /// The artwork in the repo (assets/icon-source.png), when there is one: drawn full-bleed on its own
+    /// background colour, so the Dock shows the artwork edge to edge rather than a small badge on a tile.
+    static func writeFromSource(_ src: URL, to url: URL) -> Bool {
+        guard let art = NSImage(contentsOf: src), let tiff = art.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+              let bgc = rep.colorAt(x: rep.pixelsWide / 2, y: Int(Double(rep.pixelsHigh) * 0.06))?.usingColorSpace(.sRGB) else { return false }
+        let size = 1024
+        let space = CGColorSpace(name: CGColorSpace.sRGB)!
+        guard let ctx = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+        ctx.setFillColor(bgc.cgColor)
+        ctx.fill(CGRect(x: 0, y: 0, width: size, height: size))
+        ctx.interpolationQuality = .high
+        guard let cg = art.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return false }
+        // The round badge grows past the tile, so its dark ring becomes the tile and the bust fills it.
+        let scale: CGFloat = 1.16
+        let w = CGFloat(size) * scale
+        ctx.draw(cg, in: CGRect(x: (CGFloat(size) - w) / 2 + 10, y: (CGFloat(size) - w) / 2 + 18, width: w, height: w))
+        guard let image = ctx.makeImage() else { return false }
+        try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: url)
+        return true
+    }
+
     static func write(to url: URL) {
+        let src = URL(fileURLWithPath: ProcessInfo.processInfo.environment["PLAIN_ICON_SOURCE"] ?? "assets/icon-source.png")
+        if FileManager.default.fileExists(atPath: src.path), writeFromSource(src, to: url) { return }
         let size = 1024
         let space = CGColorSpace(name: CGColorSpace.sRGB)!
         guard let ctx = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0, space: space,

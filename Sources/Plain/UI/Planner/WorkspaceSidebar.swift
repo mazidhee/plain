@@ -227,7 +227,8 @@ struct WorkspaceSidebar: View {
     private struct Destination { var page: PlannerPage; var icon: String; var title: String; var badge: String? }
 
     private var destinations: [Destination] {
-        var d = [Destination(page: .day, icon: "sun.max", title: "Today", badge: nil),
+        var d = [Destination(page: .home, icon: "house", title: "Home", badge: nil),
+                 Destination(page: .day, icon: "sun.max", title: "Today", badge: nil),
                  Destination(page: .brief, icon: "newspaper", title: "Brief", badge: nil),
                  Destination(page: .schedule, icon: "clock", title: "Schedule", badge: nil),
                  Destination(page: .school, icon: "graduationcap", title: "School", badge: nil),
