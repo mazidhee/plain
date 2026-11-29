@@ -351,6 +351,36 @@ enum WrenTools {
             CheckBacks.cancel(a.s("id"))
             return .done("Dropped a check-back")
         },
+        WrenTool(name: "school", summary: "The user's semester: every course they're taking (units, style, risk to their grade, lecturers, when it meets, notes from the class chat), exam dates, their grade goal, and the study split for a day.",
+                 args: [("day?", "for the day's timetable and study split; default today")]) { p, a in
+            guard let d = day(a.s("day")) else { return .fail("I couldn't read the day.") }
+            return .read(School.full() + "\n\n" + (School.text(on: d, store: p.store) ?? ""))
+        },
+        WrenTool(name: "school_file", summary: "Read one of the user's school notes (Markdown in their school folder: standing, registration plan, course notes, past-question analyses). name: a file name or part of one.",
+                 args: [("name", "e.g. standing, semester-7-registration, courses/ECN451")]) { _, a in
+            guard let t = School.read(a.s("name")) else {
+                let names = School.load().map(School.files) ?? []
+                return .fail("No school note matching \"\(a.s("name"))\". Notes: " + names.prefix(20).joined(separator: ", "))
+            }
+            return .read(t)
+        },
+        WrenTool(name: "set_course", summary: "Add or change a course: exam date when the exam timetable is out, a moved slot, a note (attendance rule, outline insight). Only what you're told or read.",
+                 args: [("code", "e.g. ECN 451"), ("exam?", "YYYY-MM-DD HH:MM"), ("note?", "one line to add"), ("risk?", "1-3"), ("title?", "for a new course"), ("units?", "for a new course"), ("style?", "analytical, essay or mixed")], effect: .write) { _, a in
+            guard var t = School.load() else { return .fail("No semester saved yet.") }
+            let code = a.s("code")
+            var i = t.courses.firstIndex { School.names($0.code, code) && School.names(code, $0.code) }
+            if i == nil {
+                guard !a.s("title").isEmpty else { return .fail("No course \(code). To add one, give its title and units.") }
+                t.courses.append(SchoolTerm.Course(code: code, title: a.s("title"), units: a.int("units") ?? 2, compulsory: false, style: a.s("style").isEmpty ? "mixed" : a.s("style"), risk: a.int("risk") ?? 2, lecturers: nil, slots: [], notes: [], exam: nil))
+                i = t.courses.count - 1
+            }
+            if !a.s("exam").isEmpty { t.courses[i!].exam = a.s("exam") }
+            if !a.s("note").isEmpty { t.courses[i!].notes.append(a.s("note")) }
+            if let r = a.int("risk") { t.courses[i!].risk = max(1, min(3, r)) }
+            if !a.s("style").isEmpty { t.courses[i!].style = a.s("style") }
+            School.save(t)
+            return .done("Updated \(t.courses[i!].code)")
+        },
         WrenTool(name: "class_schedule", summary: "The user's classes on a day, from the school class channel on WhatsApp and the calendar.",
                  args: [("day?", "default today")]) { p, a in
             guard let d = day(a.s("day")) else { return .fail("I couldn't read the day.") }
@@ -432,6 +462,7 @@ extension WrenTools {
         case "look_at_day": return "Looking at everything for your day"
         case "check_back", "cancel_check_back": return "Setting a check-in"
         case "recall": return "Looking through your notes"
+        case "school", "school_file", "set_course": return "Checking your courses"
         case "list_todos", "tick_todo", "add_todo": return "Checking Things"
         case "add_event", "move_event", "delete_event": return "Updating your calendar"
         case "move_block", "remove_block": return "Moving blocks"

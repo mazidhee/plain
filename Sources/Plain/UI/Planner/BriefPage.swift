@@ -30,6 +30,12 @@ struct BriefPage: View {
             Rectangle().fill(P.rule).frame(height: 1)
             if let b = brief {
                 ScrollView {
+                  if b.kind == .morning {
+                    MorningSheet(planner: planner, brief: b, openToday: openToday)
+                        .padding(.horizontal, 32).padding(.vertical, 26)
+                        .frame(maxWidth: 760, alignment: .leading)
+                        .frame(maxWidth: .infinity)
+                  } else {
                     VStack(alignment: .leading, spacing: 26) {
                         Text(b.lead).font(.system(size: 19, weight: .medium)).foregroundStyle(P.cream).lineSpacing(3)
                             .fixedSize(horizontal: false, vertical: true)
@@ -45,13 +51,14 @@ struct BriefPage: View {
                     .padding(.horizontal, 32).padding(.vertical, 26)
                     .frame(maxWidth: 720, alignment: .leading)
                     .frame(maxWidth: .infinity)
+                  }
                 }
                 .scrollIndicators(.never)
             } else {
                 VStack(spacing: 12) {
                     WrenAvatar(size: 40)
                     Text("No \(kind.value.rawValue) brief yet").font(.system(size: 17, weight: .semibold)).foregroundStyle(P.cream)
-                    Text(kind.value == .morning ? "It comes when you sit down after waking: where you left off, today, classes, mail, Teams, Claude Code and the news."
+                    Text(kind.value == .morning ? "It comes when you sit down after waking: what came in overnight, yesterday, today's classes and study, mail and Teams, and what Wren learned."
                                                : "It comes half an hour before you wind down: what got done, what's left to carry over, and tomorrow.")
                         .font(.system(size: 13)).foregroundStyle(P.dust).multilineTextAlignment(.center).frame(maxWidth: 380)
                     PButton("Make it now", .primary) { run() }

@@ -357,6 +357,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         } else if url.host == "brief" {
             openDashboard()
             planner.pageRequest?(.brief)
+            // The window may still be appearing; ask again once it has.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.planner.pageRequest?(.brief) }
         } else if url.host == "diagnose" {
             Diagnose.run(planner: planner, model: model)
         } else if url.host == "review" {

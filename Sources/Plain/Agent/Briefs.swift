@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 /// The two briefs that bookend the day. Morning: where you left off, today, classes, mail and Teams,
 /// Claude Code, habits and a little news. Evening: what got done, what slipped (carried to tomorrow in
@@ -125,6 +125,7 @@ enum Briefs {
     static func classesText(on day: Date, planner: Planner) async -> String {
         var lines: [String] = []
         let evs = await planner.events(on: day).filter(planner.isClass)
+        if let t = School.load() { lines += School.slots(t, on: day).map { "- " + School.slotLine($0.course, $0.slot) + " (timetable)" } }
         lines += evs.map { "- \(Day.hhmm($0.start))–\(Day.hhmm($0.end)) \($0.title)\($0.location.map { ", \($0)" } ?? "") (calendar)" }
         let r = await whatsappClasses(on: day, planner: planner)
         if let items = r.items {
@@ -191,6 +192,30 @@ enum Briefs {
         else if !last.slipped.isEmpty { left.append(Line(text: "Slipped yesterday: " + last.slipped.prefix(3).joined(separator: ", "), source: "Plan", warn: true)) }
         sections.append(Section(title: "Where you left off", symbol: "arrow.uturn.backward", lines: left))
 
+        // Yesterday, from the night's note (what was planned, what really happened).
+        var ylines: [Line] = []
+        if !last.done.isEmpty { ylines.append(Line(text: "Done: " + last.done.prefix(4).joined(separator: ", ") + (last.done.count > 4 ? " and \(last.done.count - 4) more" : ""), source: "Plan")) }
+        if last.focusMinutes > 0 { ylines.append(Line(text: "\(Day.duration(last.focusMinutes)) of focused time", source: "Timer")) }
+        if let note = DailyNotes.read(Day.key(yesterday)) {
+            let body = note.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty && !$0.hasPrefix("#") }
+                .map { $0.replacingOccurrences(of: "**", with: "").trimmingCharacters(in: CharacterSet(charactersIn: "-• ")) }
+            ylines += body.prefix(3).map { Line(text: $0, source: "Note") }
+        }
+        if !ylines.isEmpty { sections.append(Section(title: "Yesterday", symbol: "clock.arrow.circlepath", lines: ylines)) }
+
+        // While you were away: what came in since you stopped.
+        let away = last.lastActive ?? yesterday.addingTimeInterval(22 * 3600)
+        var over: [Line] = []
+        let newMail = await MainActor.run { p.mail.filter { $0.received >= away } }
+        if !newMail.isEmpty { over.append(Line(text: "\(newMail.count) new email\(newMail.count == 1 ? "" : "s")", detail: newMail.prefix(3).map(\.from).joined(separator: ", "), source: "Mail")) }
+        if let chat = Channels.classChannel(chosen: await MainActor.run { p.classChannel }), let msgs = Channels.whatsapp(chat: chat, since: away), !msgs.isEmpty {
+            over.append(Line(text: "\(msgs.count) message\(msgs.count == 1 ? "" : "s") in \(chat)", detail: msgs.suffix(2).map { "\($0.from): \(ClaudeSessions.clean($0.text, 90))" }.joined(separator: " · "), source: "WhatsApp"))
+        }
+        let wrenSaid = await MainActor.run { p.messages.filter { $0.role == .wren && $0.at >= away && $0.via == nil } }
+        if let w = wrenSaid.last { over.append(Line(text: "Wren: " + ClaudeSessions.clean(w.text, 120), source: "Wren")) }
+        if !over.isEmpty { sections.insert(Section(title: "While you were away", symbol: "moon.zzz", lines: over), at: 0) }
+
         // Today.
         let blocks = await MainActor.run { p.merged(p.store.load(Day.key(today)) ?? DayPlan(day: Day.key(today)), [] ) }
         let evs = await p.events(on: today)
@@ -209,6 +234,13 @@ enum Briefs {
 
         // Classes.
         var classLines = evs.filter(p.isClass).map { Line(text: "\(Day.time.string(from: $0.start)) \($0.title)", detail: $0.location, source: "Calendar") }
+        let chatItems = (await whatsappClasses(on: today, planner: p)).items ?? []
+        if let t = School.load() {
+            // The timetable, unless the class chat already says something about that course today.
+            for (c, s) in School.slots(t, on: today) where !chatItems.contains(where: { School.names($0.title, c.code) }) {
+                classLines.append(Line(text: "\(s.start) \(c.code) \(c.title)", detail: [s.room, s.online == true ? "online" : nil].compactMap { $0 }.joined(separator: " · ").nilIfEmpty, source: "Timetable"))
+            }
+        }
         let wa = await whatsappClasses(on: today, planner: p)
         classLines += (wa.items ?? []).map { c in
             Line(text: [c.start, c.title].compactMap { $0 }.joined(separator: " "), detail: [c.room, c.note].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ").nilIfEmpty,
@@ -230,9 +262,20 @@ enum Briefs {
         let habits = Goals.habitLines(on: today, planner: p)
         if !habits.isEmpty { sections.append(Section(title: "Habits", symbol: "flame", lines: habits)) }
 
-        // News.
-        let news = await News.top(4)
-        if !news.isEmpty { sections.append(Section(title: "News", symbol: "newspaper", lines: news)) }
+        // School: exams, today's classes from the timetable, and what to study.
+        if let t = School.load() {
+            var sl: [Line] = []
+            if let left = School.daysToExams(t, from: today), left >= 0 { sl.append(Line(text: "Exams in \(left) days", detail: t.examsApprox ? "from about \(t.examsFrom)" : "from \(t.examsFrom)", source: "School", warn: left <= 14)) }
+            let f = School.focus(t, on: today, history: School.history(t, before: today, store: p.store, now: now))
+            sl += f.picks.map { Line(text: "\($0.code): \($0.minutes) min", detail: $0.how, source: "Study") }
+            if !sl.isEmpty { sections.append(Section(title: "Study", symbol: "book", lines: sl)) }
+        }
+
+        // News, only when asked for in Settings.
+        if UserDefaults.standard.bool(forKey: "briefNews") {
+            let news = await News.top(4)
+            if !news.isEmpty { sections.append(Section(title: "News", symbol: "newspaper", lines: news)) }
+        }
 
         let name = await MainActor.run { p.identity.userName.split(separator: " ").first.map(String.init) ?? "" }
         var lead = "Morning\(name.isEmpty ? "" : ", \(name)")."
@@ -301,6 +344,12 @@ enum Briefs {
            Calendar.current.component(.hour, from: now) < 14, AppUsage.secondsIdle() < 120 || now.timeIntervalSince(wake) > 45 * 60 {
             d.set(key, forKey: "briefMorning")
             Task { await build(.morning, planner: p, now: now, post: true) }
+        }
+        // Open the morning brief on screen the first time they're at the Mac after it's made.
+        if p.settings.morningBrief, d.string(forKey: "briefMorning") == key, d.string(forKey: "briefShown") != key,
+           Calendar.current.component(.hour, from: now) < 14, AppUsage.secondsIdle() < 60, load(.morning, key) != nil {
+            d.set(key, forKey: "briefShown")
+            DispatchQueue.main.async { NSWorkspace.shared.open(URL(string: "plain://brief")!) }
         }
         if d.bool(forKey: "eveningBriefOff") == false, d.string(forKey: "briefEvening") != key, let at = eveningTime(p, on: now), now >= at {
             d.set(key, forKey: "briefEvening")

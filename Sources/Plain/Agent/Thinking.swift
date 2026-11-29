@@ -155,6 +155,8 @@ enum DayLook {
         await status("Reading your class chat")
         out.append("## Classes\n" + (await Briefs.classesText(on: day, planner: p)))
 
+        if let school = School.text(on: day, store: p.store) { out.append("## School\n" + school) }
+
         await status("Checking Tide")
         out.append("## Study (Tide)\n" + (await tide(day)))
 

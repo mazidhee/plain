@@ -93,6 +93,7 @@ enum Dream {
                 let add = (a.add ?? []).filter { !$0.isEmpty }
                 if !add.isEmpty { p.memory.learn(add, from: "the night after \(Day.dayLabel(day))") }
             }
+            DreamRecord.save(DreamRecord(day: key, added: (a.add ?? []).filter { !$0.isEmpty }, dropped: a.drop ?? [], made: Date()))
             ClaudeCLI.log("dreamed about \(key): +\(a.add?.count ?? 0) -\(a.drop?.count ?? 0)")
             return a
         } catch {
@@ -120,5 +121,28 @@ enum Heartbeat {
         if CheckBacks.pending.contains(where: { $0.at.timeIntervalSince(now) < 3600 }) { return }
         UserDefaults.standard.set(now, forKey: "lastHeartbeat")
         CheckBacks.add(at: now, note: "Regular look at the day: is the current block happening, has a meal been missed, did anything new come in (class chat, mail, Teams) that changes the plan?")
+    }
+}
+
+
+/// What the last dream changed in memory, so the morning brief can show it with Undo.
+struct DreamRecord: Codable, Equatable {
+    var day: String
+    var added: [String]
+    var dropped: [String]
+    var made: Date
+    var undone: [String] = []
+
+    static var url: URL { PlainPaths.file("dream-last.json") }
+    static func load() -> DreamRecord? { JSONFiles.load(DreamRecord.self, from: url) }
+    static func save(_ r: DreamRecord) { JSONFiles.save(r, to: url) }
+
+    /// Puts a change back: an added line is forgotten, a dropped line remembered again.
+    static func undo(_ line: String, memory: WrenMemory) {
+        guard var r = load() else { return }
+        if r.added.contains(line) { memory.lines = memory.lines.filter { $0 != line } }
+        else if r.dropped.contains(line) { memory.learn([line], from: "you, undoing the night's change") }
+        r.undone.append(line)
+        save(r)
     }
 }

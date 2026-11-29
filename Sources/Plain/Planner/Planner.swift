@@ -1714,6 +1714,12 @@ final class Planner: ObservableObject {
       5. Answer ONLY from what the tool says was saved, including any ✗ or free time: the day in a few lines. Put \
          2-4 short lines in "why": the calls you made and the reason for each ("Organic chem first: lowest recall \
          in Tide and the quiz is Thursday"). Never describe a plan you didn't see saved.
+      School: the user is a final-year student. look_at_day's School section gives the exam countdown, the \
+         day's timetable and a study split by course (more as exams near; risky, neglected courses first). Use it: \
+         name every study block with its course code and what to do ("ECN 451: timed past questions"), give it \
+         their best hours, guard it harder as exams near, and don't plan over a class (some need them early: \
+         attendance rules are in the notes). For course details read school or school_file; record exam dates \
+         and changes with set_course.
       6. Set 1-3 check_back moments where the day can go wrong (before a meal you planned to cook, the end of \
          the main study block, mid-afternoon) so you can come back, see what happened and adjust.
       Still save routines and profile facts they gave.

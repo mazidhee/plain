@@ -142,7 +142,14 @@ enum Channels {
         guard !msgs.isEmpty else { return ([], "Nothing in \(chat) this week.", 0) }
         let df = DateFormatter(); df.dateFormat = "EEEE d MMMM yyyy"
         let lines = msgs.suffix(80).map { "[\(Day.key($0.at)) \(Day.hhmm($0.at))] \($0.from): \(ClaudeSessions.clean($0.text, 500))" }
-        let prompt = "Target day: \(df.string(from: day)).\nChannel: \(chat)\n\nMessages (oldest first):\n" + lines.joined(separator: "\n")
+        var prompt = "Target day: \(df.string(from: day)).\nChannel: \(chat)\n"
+        if let t = School.load() {
+            let slots = School.slots(t, on: day)
+            prompt += "\nThe student's courses: " + t.courses.map { "\($0.code) \($0.title)" }.joined(separator: "; ")
+            prompt += "\nTheir timetable for that weekday: " + (slots.isEmpty ? "none" : slots.map { School.slotLine($0.course, $0.slot) }.joined(separator: "; "))
+            prompt += "\nList only their courses: the timetabled ones as they stand after any change in the messages (note \"cancelled\", \"moved\", \"online\"), plus any extra class announced for that day.\n"
+        }
+        prompt += "\nMessages (oldest first):\n" + lines.joined(separator: "\n")
         let a = try await ClaudeCLI.askJSON(prompt, system: classSystem, as: ClassAnswer.self, model: model)
         return ((a.classes ?? []).compactMap(\.value), a.summary ?? "", msgs.count)
     }

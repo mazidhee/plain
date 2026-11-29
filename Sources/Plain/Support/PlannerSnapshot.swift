@@ -314,6 +314,13 @@ enum PlannerSnapshot {
         planner.brief = Briefs.Brief(kind: .morning, day: Day.key(today), made: t("06:52"),
             lead: "Morning, Divine. First up: Assessment centre prep at 7:10. 2 emails waiting on you. 2 classes today.",
             sections: [
+                Briefs.Section(title: "While you were away", symbol: "moon.zzz", lines: [
+                    L(text: "3 new emails", detail: "Leke Ojo, Mistura, Junior Talent EMEA", source: "Mail"),
+                    L(text: "14 messages in Economics set 2k27", detail: "Joyous: ECN 459 holds 4pm in R002 · Abidemi: register by Friday", source: "WhatsApp")]),
+                Briefs.Section(title: "Yesterday", symbol: "clock.arrow.circlepath", lines: [
+                    L(text: "Done: Job application site, Tide drills", source: "Plan"),
+                    L(text: "2h 10m of focused time", source: "Timer"),
+                    L(text: "Skipped lunch; plantain and eggs at 19:00", source: "Note")]),
                 Briefs.Section(title: "Where you left off", symbol: "arrow.uturn.backward", lines: [
                     L(text: "You stopped at 1:21 am in Ghostty, Claude Code, Safari", source: "Mac"),
                     L(text: "Interview teleprompter overlay (hirevue)", detail: "last: make the overlay follow the active screen", source: "Claude Code"),
@@ -332,11 +339,13 @@ enum PlannerSnapshot {
                 Briefs.Section(title: "Habits", symbol: "flame", lines: [
                     L(text: "Push-ups", detail: "10m, morning · 4-day streak", source: "Routine"),
                     L(text: "Run", detail: "30m, evening", source: "Routine")]),
-                Briefs.Section(title: "News", symbol: "newspaper", lines: [
-                    L(text: "Central banks hold rates as inflation cools", detail: "Markets steady ahead of the next round of data.", source: "BBC"),
-                    L(text: "New Mac chips land in laptops next spring", source: "BBC Tech")]),
+                Briefs.Section(title: "Study", symbol: "book", lines: [
+                    L(text: "Exams in 56 days", detail: "from about 2027-01-25", source: "School"),
+                    L(text: "ECN 451: 60 min", detail: "timed past questions, marked against the scheme", source: "Study"),
+                    L(text: "ECN 453: 45 min", detail: "review today's lecture notes, then write the key points from memory", source: "Study")]),
             ])
-        Snapshot.render(PlannerView(planner: planner, model: model, dashboard: dashboard, startPage: .brief).frame(width: 1380, height: 880), to: dir.appendingPathComponent("brief-morning.png"))
+        DreamRecord.save(DreamRecord(day: Day.key(today), added: ["Skips lunch on long work days: plan lunch as a fixed block"], dropped: ["Until the BofA assessment on 25 Nov, BofA prep comes first every morning."], made: today))
+        Snapshot.render(PlannerView(planner: planner, model: model, dashboard: dashboard, startPage: .brief).frame(width: 1380, height: 2700), to: dir.appendingPathComponent("brief-morning.png"))
         planner.brief = Briefs.Brief(kind: .evening, day: Day.key(today), made: t("21:15"),
             lead: "6 things done today, 3h 27m focused. 2 left over.",
             sections: [

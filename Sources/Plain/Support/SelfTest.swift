@@ -27,6 +27,7 @@ enum SelfTest {
         dayLedger()
         planChecks()
         thinkingChecks()
+        schoolChecks()
         agentParts()
         agent()
         misc()
