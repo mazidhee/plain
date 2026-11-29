@@ -226,6 +226,21 @@ extension PlanCheck {
         guard let t = School.load() else { return [] }
         var notes: [String] = []
         let slots = School.slots(t, on: date).filter { !School.skipping(t, $0.course.code, on: date) }
+        // Classes belong to the timetable alone: any class or travel block for a course that isn't exactly at its
+        // slot (a copy the planner drew, or one a repair pushed later) goes, so each class appears once, on time.
+        let starts: [String: [Date]] = Dictionary(grouping: slots.compactMap { cs -> (String, Date)? in Day.at(date, cs.slot.start).map { (cs.course.code, $0) } }, by: \.0).mapValues { $0.map(\.1) }
+        p.blocks.removeAll { b in
+            guard b.kind == .class, !b.started, b.done != true else { return false }
+            for c in t.courses where School.names(b.title, c.code) {
+                let at = starts[c.code] ?? []
+                if b.title.hasPrefix("Head to") { return !at.contains { abs($0.timeIntervalSince(b.end)) < 60 } }
+                return !at.contains { abs($0.timeIntervalSince(b.start)) < 60 }
+            }
+            return false
+        }
+        // Two copies at the same time: keep one.
+        var seenClass = Set<String>()
+        p.blocks.removeAll { b in b.kind == .class && b.state != .removed && !seenClass.insert("\(b.title)|\(b.start.timeIntervalSince1970)").inserted }
         var lastInPersonEnd: Date?
         for (c, s) in slots {
             guard let start = Day.at(date, s.start), let end = Day.at(date, s.end) else { continue }

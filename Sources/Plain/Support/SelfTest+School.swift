@@ -13,7 +13,19 @@ extension SelfTest {
         let f = School.focus(t, on: monday, history: [:])
         check(f.minutes == 105 && f.picks.count == 2, "study: 105 min across 2 courses, 4-8 weeks out")
         check(f.picks.contains { $0.code == "ECN 452" && $0.how.hasPrefix("review today's lecture") }, "study: a class day gets a review of that course")
-        check(f.picks.contains { $0.code == "ECN 451" && $0.how.contains("timed past questions") }, "study: the risky analytical course gets timed past questions")
+        check(f.picks.contains { $0.code == "ECN 451" && $0.how.hasPrefix("learn the next topic") }, "study: a course barely studied gets learning first, not past questions")
+        let studied = School.focus(t, on: monday, history: ["ECN 451": (300, Calendar.current.date(byAdding: .day, value: -5, to: monday)!)])
+        check(studied.picks.contains { $0.code == "ECN 451" && $0.how.contains("timed past questions") }, "study: once studied, the analytical course gets timed past questions")
+        // Each class once, on time: copies a planner drew, or a repair pushed later, are taken off.
+        School.save(t)
+        var dp = DayPlan(day: Day.key(monday))
+        dp.blocks = [PlanBlock(kind: .class, title: "ECN 452 ECN 452", start: Day.at(monday, 14, 30), end: Day.at(monday, 16, 30), source: .wren, busy: true, state: .kept),
+                     PlanBlock(kind: .class, title: "ECN 452 ECN 452", start: Day.at(monday, 19, 0), end: Day.at(monday, 21, 0), source: .wren, busy: true, state: .kept),
+                     PlanBlock(kind: .study, title: "ECN 452: review", start: Day.at(monday, 17, 0), end: Day.at(monday, 17, 30), source: .wren, busy: true, state: .kept)]
+        _ = PlanCheck.lockClasses(&dp, on: monday, travel: 0)
+        let cls = dp.blocks.filter { $0.kind == .class }
+        check(cls.count == 1 && cls[0].start == Day.at(monday, 14, 0) && dp.blocks.contains { $0.title == "ECN 452: review" }, "classes: one copy at the timetabled time, study blocks kept")
+        try? FileManager.default.removeItem(at: School.url)
         check(f.picks.reduce(0) { $0 + $1.minutes } >= 100, "study: the split adds up to the day's time")
         let fresh = School.focus(t, on: monday, history: ["ECN 451": (60, monday)])
         check(!fresh.picks.contains { $0.code == "ECN 451" } || fresh.picks.first?.code != "ECN 451", "study: a course done today drops back")

@@ -1780,6 +1780,8 @@ final class Planner: ObservableObject {
       School: the user is a final-year student. look_at_day's School section gives the exam countdown, the \
          day's timetable and a study split by course (more as exams near; risky, neglected courses first). Use it: \
          name every study block with its course code and what to do ("ECN 451: timed past questions"), give it \
+         their best hours. NEVER add class blocks or "Head to" blocks yourself: Plain puts each class on the plan from \
+         the timetable, with travel. Plan around them. And \
          their best hours, guard it harder as exams near, and don't plan over a class (some need them early: \
          attendance rules are in the notes). For course details read school or school_file; record exam dates \
          and changes with set_course. When they say they're not going to a class ("skipping 455 Thursday", \
@@ -1981,7 +1983,12 @@ final class Planner: ObservableObject {
             steps.append("Saving the change")
             if let missed = next.didntFit { steps.append("No room for \(missed.joined(separator: ", "))") }
         }
-        var m = WrenMessage(role: .wren, text: a.reply, steps: steps, timetable: classes, via: onRemoteReply != nil ? remoteVia : nil)
+        // A save with no words is never "Done.": say what the day looks like.
+        var said = a.reply
+        if a.silent || said == "Done.", steps.contains(where: { $0.hasPrefix("Saved") }) {
+            said = summaryForText(of: viewed)
+        }
+        var m = WrenMessage(role: .wren, text: said, steps: steps, timetable: classes, via: onRemoteReply != nil ? remoteVia : nil)
         m.questions = a.ask
         m.why = a.why
         var extra = a.ask.map { "\n\n" + $0.map(\.asText).joined(separator: "\n\n") + "\n\nAnswer in your own words, or \"you decide\"." } ?? ""

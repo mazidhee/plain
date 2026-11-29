@@ -159,6 +159,7 @@ enum School {
             let m = max(25, Int((Double(total) * s / max(sum, 1) / 5).rounded()) * 5)
             let how: String
             if today.contains(c.code) { how = "review today's lecture notes, then " + (c.style == "analytical" ? "work two problems from it" : "write the key points from memory") }
+            else if (h[c.code]?.minutes ?? 0) < 120 { how = "learn the next topic from your notes and slides first, then try one past question on just that topic" }
             else if c.style == "analytical" { how = "timed past questions, marked against the scheme" }
             else if c.style == "essay" { how = "outline two likely exam answers from the course outline, from memory" }
             else { how = "past questions, half worked, half outlined" }
