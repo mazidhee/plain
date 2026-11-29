@@ -28,7 +28,7 @@ struct BotDetails: View {
                     Text("Job").font(.system(size: 11.5)).foregroundStyle(P.dim)
                     TextEditor(text: bind(\.job)).font(.system(size: 12.5)).foregroundStyle(P.cream).scrollContentBackground(.hidden)
                         .frame(height: 76).padding(6)
-                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(P.ink2))
+                        .background(RoundedRectangle(cornerRadius: P.r(8), style: .continuous).fill(P.ink2))
                     HStack(spacing: 6) {
                         ForEach(Bot.colors, id: \.self) { c in
                             Circle().fill(Color(hex: c)).frame(width: 14, height: 14)
@@ -65,12 +65,12 @@ struct BotDetails: View {
                     HStack(spacing: 6) {
                         Button { newRuleAsk.value.toggle() } label: {
                             Text(newRuleAsk.value ? "Ask" : "Allow").font(.system(size: 11, weight: .semibold)).foregroundStyle(newRuleAsk.value ? P.lamp : P.free)
-                                .frame(width: 42, height: 26).background(RoundedRectangle(cornerRadius: 6).fill(P.ink3))
+                                .frame(width: 42, height: 26).background(RoundedRectangle(cornerRadius: P.r(6)).fill(P.ink3))
                         }
                         .buttonStyle(.plain)
                         TextField("e.g. before anything touching Documents", text: $newRule.value, onCommit: addRule).textFieldStyle(.plain)
                             .font(.system(size: 12)).foregroundStyle(P.cream).padding(.horizontal, 8).frame(height: 26)
-                            .background(RoundedRectangle(cornerRadius: 6).fill(P.ink2))
+                            .background(RoundedRectangle(cornerRadius: P.r(6)).fill(P.ink2))
                     }
                 }
 
@@ -86,7 +86,7 @@ struct BotDetails: View {
                             small("When", $rWhen.value)
                             Text(BotRoutine.Schedule.parse(rWhen.value)?.text ?? "Try \"weekdays 08:00\", \"daily 21:00\", \"every 2h\"").font(.system(size: 11)).foregroundStyle(BotRoutine.Schedule.parse(rWhen.value) == nil ? P.busy : P.dim)
                             TextEditor(text: $rWhat.value).font(.system(size: 12)).foregroundStyle(P.cream).scrollContentBackground(.hidden)
-                                .frame(height: 60).padding(4).background(RoundedRectangle(cornerRadius: 6).fill(P.ink2))
+                                .frame(height: 60).padding(4).background(RoundedRectangle(cornerRadius: P.r(6)).fill(P.ink2))
                             HStack {
                                 PButton("Cancel", .quiet) { adding.value = false }
                                 Spacer()
@@ -106,7 +106,7 @@ struct BotDetails: View {
                 section("Memory") {
                     TextEditor(text: $memory.value).font(.system(size: 12)).foregroundStyle(P.cream).scrollContentBackground(.hidden)
                         .frame(height: 110).padding(6)
-                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(P.ink2))
+                        .background(RoundedRectangle(cornerRadius: P.r(8), style: .continuous).fill(P.ink2))
                         .onChange(of: memory.value) { _ in memoryDirty.value = memory.value != harness.memory(bot.id) }
                     HStack {
                         Text("Lines it keeps about you and its job. Edit freely.").font(.system(size: 11.5)).foregroundStyle(P.dim)
@@ -175,7 +175,7 @@ struct BotDetails: View {
         HStack(spacing: 8) {
             Text(label).font(.system(size: 12)).foregroundStyle(P.dim).frame(width: 44, alignment: .leading)
             TextField(placeholder, text: value).textFieldStyle(.plain).font(.system(size: 12.5)).foregroundStyle(P.cream)
-                .padding(.horizontal, 8).frame(height: 26).background(RoundedRectangle(cornerRadius: 6).fill(P.ink2))
+                .padding(.horizontal, 8).frame(height: 26).background(RoundedRectangle(cornerRadius: P.r(6)).fill(P.ink2))
         }
     }
 
@@ -183,7 +183,7 @@ struct BotDetails: View {
         HStack(spacing: 8) {
             Text(label).font(.system(size: 11.5)).foregroundStyle(P.dim).frame(width: 38, alignment: .leading)
             TextField("", text: value).textFieldStyle(.plain).font(.system(size: 12)).foregroundStyle(P.cream)
-                .padding(.horizontal, 8).frame(height: 24).background(RoundedRectangle(cornerRadius: 6).fill(P.ink2))
+                .padding(.horizontal, 8).frame(height: 24).background(RoundedRectangle(cornerRadius: P.r(6)).fill(P.ink2))
         }
     }
 
@@ -239,7 +239,7 @@ struct RoutineRow: View {
             }
         }
         .padding(10)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(P.ink2))
+        .background(RoundedRectangle(cornerRadius: P.r(8), style: .continuous).fill(P.ink2))
     }
 
     private func icon(_ s: String, _ help: String, _ action: @escaping () -> Void) -> some View {
@@ -314,7 +314,7 @@ struct TasksPage: View {
             if !r.summary.isEmpty { Text(r.summary).font(.system(size: 11.5)).foregroundStyle(P.dust).lineLimit(3) }
         }
         .padding(12)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(P.ink1))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(r.status == .needsYou ? P.lamp.opacity(0.45) : P.rule))
+        .background(RoundedRectangle(cornerRadius: P.r(10), style: .continuous).fill(P.ink1))
+        .overlay(RoundedRectangle(cornerRadius: P.r(10), style: .continuous).strokeBorder(r.status == .needsYou ? P.lamp.opacity(0.45) : P.rule))
     }
 }

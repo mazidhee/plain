@@ -22,7 +22,7 @@ struct BriefPage: View {
                     tab("Morning", .morning)
                     tab("Evening", .evening)
                 }
-                .padding(2).background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(P.ink2))
+                .padding(2).background(RoundedRectangle(cornerRadius: P.r(8), style: .continuous).fill(P.ink2))
                 PButton(making.value ? "Putting it together…" : "Run now", .normal) { run() }
                     .disabled(making.value)
             }
@@ -90,7 +90,7 @@ struct BriefPage: View {
             Text(title).font(.system(size: 12.5, weight: kind.value == k ? .semibold : .regular))
                 .foregroundStyle(kind.value == k ? P.cream : P.dim)
                 .padding(.horizontal, 12).frame(height: 26)
-                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(kind.value == k ? P.ink3 : .clear))
+                .background(RoundedRectangle(cornerRadius: P.r(6), style: .continuous).fill(kind.value == k ? P.ink3 : .clear))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -160,7 +160,7 @@ struct BriefPage: View {
             }
         }
         .padding(16)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(P.ink2))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(P.lamp.opacity(0.3)))
+        .background(RoundedRectangle(cornerRadius: P.r(12), style: .continuous).fill(P.ink2))
+        .overlay(RoundedRectangle(cornerRadius: P.r(12), style: .continuous).strokeBorder(P.lamp.opacity(0.3)))
     }
 }

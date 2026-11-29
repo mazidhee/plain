@@ -113,8 +113,8 @@ struct NudgeCard: View {
         }
         .padding(14)
         .frame(width: 360)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(hex: 0x2C2520).opacity(0.97)))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.08)))
+        .background(RoundedRectangle(cornerRadius: P.r(16), style: .continuous).fill(Color(hex: 0x2C2520).opacity(0.97)))
+        .overlay(RoundedRectangle(cornerRadius: P.r(16), style: .continuous).strokeBorder(Color.white.opacity(0.08)))
         .preferredColorScheme(P.scheme)
     }
 

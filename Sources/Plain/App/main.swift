@@ -76,6 +76,34 @@ if let bot = argument(after: "--mcp") {
     }
     while !finished { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
     exit(0)
+} else if let task = argument(after: "--worked-on") {
+    // Signs of work on a task in the last week, read-only.
+    let t0 = Date()
+    let hits = WorkEvidence.find(task)
+    print("keywords: \(WorkEvidence.keywords(task)) · \(WorkEvidence.corpus(days: 7).count) items scanned in \(String(format: "%.1f", Date().timeIntervalSince(t0)))s")
+    for h in hits.prefix(12) { print("\(Day.key(h.when)) \(Day.hhmm(h.when)) [\(h.source)] \(ClaudeSessions.clean(h.text, 110))") }
+    if hits.isEmpty { print("no signs of work") }
+    exit(0)
+} else if let path = argument(after: "--capture-read") {
+    // How Plain reads one thing sent from the phone (no Wren turn).
+    let item = Capture.read(URL(fileURLWithPath: path))
+    print("[\(item.kind)] sent \(Day.key(item.sent)) \(Day.hhmm(item.sent))\n\(item.text.prefix(600))")
+    exit(0)
+} else if args.contains("--capture-check") {
+    // Runs Wren on whatever is in the (test) Plain Inbox, then prints the chat. Use with PLAIN_DATA_DIR.
+    _ = NSApplication.shared
+    let planner = Planner.shared
+    planner.app = AppModel.shared
+    var finished = false
+    Task {
+        await planner.refresh()
+        await MainActor.run { planner.captureTick() }
+        while await MainActor.run(body: { planner.capturing }) { try? await Task.sleep(nanoseconds: 300_000_000) }
+        for m in planner.messages.suffix(2) { print("\(m.role == .me ? "YOU" : "WREN") [\(m.via ?? "")]: \(m.text)"); for st in m.steps { print("  step: \(st)") } }
+        finished = true
+    }
+    while !finished { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+    exit(0)
 } else if args.contains("--look") {
     // What Wren gathers before planning a day, on real data. Reads only (the class chat summary is cached).
     _ = NSApplication.shared

@@ -76,8 +76,8 @@ struct MailPage: View {
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(P.ink1))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(P.rule))
+        .background(RoundedRectangle(cornerRadius: P.r(12), style: .continuous).fill(P.ink1))
+        .overlay(RoundedRectangle(cornerRadius: P.r(12), style: .continuous).strokeBorder(P.rule))
         .padding(.bottom, 30)
     }
 
@@ -96,8 +96,8 @@ struct MailPage: View {
                 if i < items.count - 1 { SDivider() }
             }
         }
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(P.ink1))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(P.rule))
+        .background(RoundedRectangle(cornerRadius: P.r(12), style: .continuous).fill(P.ink1))
+        .overlay(RoundedRectangle(cornerRadius: P.r(12), style: .continuous).strokeBorder(P.rule))
         .padding(.bottom, 30)
     }
 }
@@ -204,8 +204,8 @@ struct MailReplyCard: View {
                         .frame(minHeight: compact ? 80 : 96)
                         .padding(.horizontal, 8).padding(.bottom, 8).padding(.top, 2)
                 }
-                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(P.ink2))
-                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(P.rule2))
+                .background(RoundedRectangle(cornerRadius: P.r(9), style: .continuous).fill(P.ink2))
+                .overlay(RoundedRectangle(cornerRadius: P.r(9), style: .continuous).strokeBorder(P.rule2))
                 .opacity(rewriting.value ? 0.5 : 1)
                 // Tell the agent what to change instead of editing it yourself.
                 HStack(spacing: 8) {
@@ -216,8 +216,8 @@ struct MailReplyCard: View {
                     if rewriting.value { Spinner() }
                 }
                 .padding(.horizontal, 10).frame(height: 32)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(P.ink2))
-                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(P.lamp.opacity(0.3)))
+                .background(RoundedRectangle(cornerRadius: P.r(8), style: .continuous).fill(P.ink2))
+                .overlay(RoundedRectangle(cornerRadius: P.r(8), style: .continuous).strokeBorder(P.lamp.opacity(0.3)))
                 .disabled(rewriting.value)
                 HStack(spacing: 6) {
                     ForEach(quick, id: \.0) { q in
@@ -250,8 +250,8 @@ struct MailReplyCard: View {
             }
         }
         .padding(compact ? 14 : 16)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(P.ink1))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(live.urgent && live.state == .open ? P.lamp.opacity(0.35) : P.rule))
+        .background(RoundedRectangle(cornerRadius: P.r(12), style: .continuous).fill(P.ink1))
+        .overlay(RoundedRectangle(cornerRadius: P.r(12), style: .continuous).strokeBorder(live.urgent && live.state == .open ? P.lamp.opacity(0.35) : P.rule))
         .onChange(of: live.why) { w in if w.hasPrefix("Didn't send") { sending.value = false } }
     }
 }

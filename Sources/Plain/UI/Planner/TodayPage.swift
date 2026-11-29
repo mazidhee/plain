@@ -131,7 +131,7 @@ struct LayoutSwitch: View {
             option("calendar.day.timeline.left", "calendar", "Day as a calendar")
         }
         .padding(2)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(P.ink2))
+        .background(RoundedRectangle(cornerRadius: P.r(8), style: .continuous).fill(P.ink2))
     }
 
     private func option(_ symbol: String, _ value: String, _ help: String) -> some View {
@@ -139,7 +139,7 @@ struct LayoutSwitch: View {
             Image(systemName: symbol).font(.system(size: 12, weight: .medium))
                 .foregroundStyle(layout == value ? P.cream : P.dim)
                 .frame(width: 30, height: 24)
-                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(layout == value ? P.ink3 : .clear))
+                .background(RoundedRectangle(cornerRadius: P.r(6), style: .continuous).fill(layout == value ? P.ink3 : .clear))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain).help(help)
@@ -161,8 +161,8 @@ struct DraftBar: View {
             PButton("Apply", .primary) { planner.applyPending() }
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(P.ink2))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(P.lamp.opacity(0.35)))
+        .background(RoundedRectangle(cornerRadius: P.r(10), style: .continuous).fill(P.ink2))
+        .overlay(RoundedRectangle(cornerRadius: P.r(10), style: .continuous).strokeBorder(P.lamp.opacity(0.35)))
     }
 }
 
@@ -372,8 +372,8 @@ struct RibbonBlock: View {
         .padding(.horizontal, isNow ? 16 : 12)
         .padding(.vertical, isNow ? 14 : 10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(isNow ? P.ink2 : hover ? P.ink1 : .clear))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+        .background(RoundedRectangle(cornerRadius: P.r(12), style: .continuous).fill(isNow ? P.ink2 : hover ? P.ink1 : .clear))
+        .overlay(RoundedRectangle(cornerRadius: P.r(12), style: .continuous)
             .strokeBorder(isNow ? P.lamp.opacity(0.45) : suggested ? P.lamp.opacity(0.4) : .clear, style: StrokeStyle(lineWidth: 1, dash: suggested && !isNow ? [4, 3] : [])))
         .shadow(color: .black.opacity(isNow ? 0.28 : 0), radius: 14, y: 6)
         .contentShape(Rectangle())

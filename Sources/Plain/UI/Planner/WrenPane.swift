@@ -11,7 +11,7 @@ struct HeaderIcon: View {
         Button(action: action) {
             Image(systemName: symbol).font(.system(size: 13, weight: .medium)).foregroundStyle(enabled ? (hover.value ? P.cream : P.dust) : P.dim.opacity(0.5))
                 .frame(width: 28, height: 28)
-                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(hover.value && enabled ? P.ink3 : .clear))
+                .background(RoundedRectangle(cornerRadius: P.r(7), style: .continuous).fill(hover.value && enabled ? P.ink3 : .clear))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -96,7 +96,7 @@ struct WrenThread: View {
                 Image(systemName: "arrow.up.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(P.dim)
             }
             .padding(.horizontal, 12).frame(height: 36)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(P.ink2))
+            .background(RoundedRectangle(cornerRadius: P.r(10), style: .continuous).fill(P.ink2))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -151,8 +151,8 @@ struct WrenThread: View {
             }
             .padding(.horizontal, 8).padding(.bottom, 8).padding(.top, 2)
         }
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(P.ink2))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(P.rule2))
+        .background(RoundedRectangle(cornerRadius: P.r(14), style: .continuous).fill(P.ink2))
+        .overlay(RoundedRectangle(cornerRadius: P.r(14), style: .continuous).strokeBorder(P.rule2))
         .shadow(color: .black.opacity(P.current.dark ? 0.25 : 0.06), radius: 10, y: 3)
         .padding(.horizontal, 14).padding(.bottom, 14).padding(.top, 6)
     }
@@ -274,7 +274,7 @@ struct MessageView: View {
                         .lineLimit(message.text.count > 400 ? 8 : nil)
                         .textSelection(.enabled)
                         .padding(.horizontal, 13).padding(.vertical, 9)
-                        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(P.ink3))
+                        .background(RoundedRectangle(cornerRadius: P.r(16), style: .continuous).fill(P.ink3))
                     if let via = message.via {
                         Label("from \(via)", systemImage: "iphone").font(.system(size: 10.5)).foregroundStyle(P.dim)
                     }
@@ -343,7 +343,7 @@ struct TimetableCard: View {
                     if i < classes.count - 1 { Rectangle().fill(P.rule).frame(height: 1) }
                 }
             }
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(P.rule2))
+            .overlay(RoundedRectangle(cornerRadius: P.r(10)).strokeBorder(P.rule2))
             if message.timetableAdded {
                 StepList(steps: ["Added \(classes.count) weekly classes"])
             } else {
@@ -366,8 +366,8 @@ struct PendingCard: View {
             }
         }
         .padding(14)
-        .background(RoundedRectangle(cornerRadius: 12).fill(P.ink2))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(P.lamp.opacity(0.35)))
+        .background(RoundedRectangle(cornerRadius: P.r(12)).fill(P.ink2))
+        .overlay(RoundedRectangle(cornerRadius: P.r(12)).strokeBorder(P.lamp.opacity(0.35)))
     }
 }
 
@@ -423,8 +423,8 @@ struct EmailCard: View {
                 .padding(.horizontal, 12).padding(.bottom, 12).padding(.top, 2)
             }
         }
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(P.ink1))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(P.rule2))
+        .background(RoundedRectangle(cornerRadius: P.r(12), style: .continuous).fill(P.ink1))
+        .overlay(RoundedRectangle(cornerRadius: P.r(12), style: .continuous).strokeBorder(P.rule2))
     }
 
     private var edited: EmailDraft {
@@ -481,7 +481,7 @@ struct TidyCard: View {
                     if i < groups.count - 1 { Rectangle().fill(P.rule).frame(height: 1) }
                 }
             }
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(P.rule2))
+            .overlay(RoundedRectangle(cornerRadius: P.r(10)).strokeBorder(P.rule2))
             if plan.undone == true {
                 StepList(steps: ["Put everything back"])
             } else if let done = plan.done {
@@ -533,7 +533,7 @@ struct HandsCard: View {
             }
             if harness.driving == Harness.handsID, let shot = harness.screens[Harness.handsID], let img = NSImage(contentsOfFile: shot) {
                 Image(nsImage: img).resizable().aspectRatio(contentMode: .fit).frame(maxHeight: 150)
-                    .clipShape(RoundedRectangle(cornerRadius: 8)).overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(P.rule2))
+                    .clipShape(RoundedRectangle(cornerRadius: P.r(8))).overlay(RoundedRectangle(cornerRadius: P.r(8)).strokeBorder(P.rule2))
                     .padding(.leading, 34)
             }
             ForEach(asks) { a in ApprovalCard(harness: harness, event: a).padding(.leading, 34) }
@@ -563,7 +563,7 @@ struct TeachStart: View {
                 .font(.system(size: 12)).foregroundStyle(P.dust).fixedSize(horizontal: false, vertical: true)
             TextField("", text: $goal.value, prompt: Text("What will you show? e.g. export last week's Mixpanel events").foregroundColor(P.dim))
                 .textFieldStyle(.plain).font(.system(size: 12.5)).foregroundStyle(P.cream)
-                .padding(.horizontal, 10).frame(height: 30).background(RoundedRectangle(cornerRadius: 8).fill(P.ink2))
+                .padding(.horizontal, 10).frame(height: 30).background(RoundedRectangle(cornerRadius: P.r(8)).fill(P.ink2))
             HStack(spacing: 8) {
                 if count.value > 0 {
                     Text("\(count.value)").font(.system(size: 18, weight: .semibold).monospacedDigit()).foregroundStyle(P.lamp)
@@ -605,8 +605,8 @@ struct TeachReview: View {
                 .font(.system(size: 12)).foregroundStyle(P.cream)
                 .padding(.horizontal, 10).padding(.vertical, 8)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 8).fill(P.lamp.opacity(0.12)))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(P.lamp.opacity(0.3)))
+                .background(RoundedRectangle(cornerRadius: P.r(8)).fill(P.lamp.opacity(0.12)))
+                .overlay(RoundedRectangle(cornerRadius: P.r(8)).strokeBorder(P.lamp.opacity(0.3)))
             VStack(spacing: 0) {
                 ForEach(Array(record.steps.prefix(12).enumerated()), id: \.offset) { i, step in
                     let parts = step.split(separator: "]", maxSplits: 1)
@@ -614,7 +614,7 @@ struct TeachReview: View {
                     HStack(spacing: 10) {
                         Text("\(i + 1)").font(.system(size: 12, weight: .bold).monospacedDigit()).foregroundStyle(P.lamp).frame(width: 18, alignment: .leading)
                         if let img = NSImage(contentsOfFile: (record.dir as NSString).appendingPathComponent("shot-\(i + 1).png")) {
-                            Image(nsImage: img).resizable().aspectRatio(contentMode: .fill).frame(width: 54, height: 34).clipShape(RoundedRectangle(cornerRadius: 5))
+                            Image(nsImage: img).resizable().aspectRatio(contentMode: .fill).frame(width: 54, height: 34).clipShape(RoundedRectangle(cornerRadius: P.r(5)))
                         }
                         Text(text).font(.system(size: 12.5)).foregroundStyle(P.cream).lineLimit(2)
                         Spacer(minLength: 0)
@@ -709,8 +709,8 @@ struct QuestionsCard: View {
             }
         }
         .padding(14)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(P.ink2))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(P.rule2))
+        .background(RoundedRectangle(cornerRadius: P.r(12), style: .continuous).fill(P.ink2))
+        .overlay(RoundedRectangle(cornerRadius: P.r(12), style: .continuous).strokeBorder(P.rule2))
     }
 
     private func option(_ i: Int, _ q: WrenQuestion, _ o: WrenQuestion.Option) -> some View {
@@ -740,8 +740,8 @@ struct QuestionsCard: View {
             }
             .padding(.horizontal, 11).padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(on ? P.lamp.opacity(0.10) : P.ink3.opacity(0.5)))
-            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(on ? P.lamp.opacity(0.55) : P.rule))
+            .background(RoundedRectangle(cornerRadius: P.r(9), style: .continuous).fill(on ? P.lamp.opacity(0.10) : P.ink3.opacity(0.5)))
+            .overlay(RoundedRectangle(cornerRadius: P.r(9), style: .continuous).strokeBorder(on ? P.lamp.opacity(0.55) : P.rule))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

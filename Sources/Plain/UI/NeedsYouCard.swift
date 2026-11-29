@@ -50,7 +50,7 @@ struct NeedsYouCard: View {
                             Button(action: a.2) {
                                 Text(a.0).font(Theme.rounded(11.5, .semibold)).foregroundStyle(a.1 ? Theme.onAccent : Theme.text)
                                     .padding(.horizontal, 9).frame(height: 24)
-                                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(a.1 ? Theme.accent : Theme.cardHi))
+                                    .background(RoundedRectangle(cornerRadius: P.r(7), style: .continuous).fill(a.1 ? Theme.accent : Theme.cardHi))
                             }
                             .buttonStyle(.plain)
                         }

@@ -46,7 +46,7 @@ struct AgentSettings: View {
                 SRow(title: "Start a timer from anywhere", detail: "Quick start for a focus session. Change it in the timer's settings, from the menu bar.") {
                     Text(AppModel.shared.settings.hotkeyEnabled ? HotKeyPreset.named(AppModel.shared.settings.hotkey).label : "Off")
                         .font(.system(size: 12.5, weight: .semibold, design: .rounded)).foregroundStyle(P.dust)
-                        .padding(.horizontal, 10).frame(minWidth: 84).frame(height: 26).background(RoundedRectangle(cornerRadius: 6).fill(P.ink2))
+                        .padding(.horizontal, 10).frame(minWidth: 84).frame(height: 26).background(RoundedRectangle(cornerRadius: P.r(6)).fill(P.ink2))
                 }
                 SDivider()
                 SRow(title: "Talk from anywhere", detail: "Press your shortcut in any app and say what you want: \"play some Burna Boy on Spotify\", \"what's next today?\", \"open my bank recon folder\". It answers out loud. Click the shortcut to change it.") {
@@ -88,7 +88,7 @@ struct AgentSettings: View {
         .menuStyle(.borderlessButton)
         .fixedSize()
         .padding(.horizontal, 10).frame(height: 28)
-        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(P.ink3))
+        .background(RoundedRectangle(cornerRadius: P.r(7), style: .continuous).fill(P.ink3))
     }
 
     @ViewBuilder private var mailCard: some View {
@@ -141,7 +141,7 @@ struct AgentSettings: View {
         TextField(placeholder, text: value).textFieldStyle(.plain)
             .font(.system(size: 12.5)).foregroundStyle(P.cream)
             .padding(.horizontal, 10).frame(width: width, height: 28)
-            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(P.ink3))
+            .background(RoundedRectangle(cornerRadius: P.r(7), style: .continuous).fill(P.ink3))
     }
 }
 
@@ -171,7 +171,7 @@ struct PhoneSection: View {
                     TextField("+44 7…", text: $bridge.handle).textFieldStyle(.plain)
                         .font(.system(size: 12.5)).foregroundStyle(P.cream).multilineTextAlignment(.trailing)
                         .padding(.horizontal, 10).frame(width: 200, height: 28)
-                        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(P.ink3))
+                        .background(RoundedRectangle(cornerRadius: P.r(7), style: .continuous).fill(P.ink3))
                 }
             }
             SDivider()
@@ -218,8 +218,8 @@ struct PhoneSection: View {
             Text("This turns green when the relay is running.").font(.system(size: 12)).foregroundStyle(P.dim)
         }
         .padding(16)
-        .background(RoundedRectangle(cornerRadius: 12).fill(P.ink2))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(P.rule2))
+        .background(RoundedRectangle(cornerRadius: P.r(12)).fill(P.ink2))
+        .overlay(RoundedRectangle(cornerRadius: P.r(12)).strokeBorder(P.rule2))
         .padding(.bottom, 16)
     }
 
@@ -238,46 +238,203 @@ private struct VoiceShortcutField: View {
     var body: some View { ShortcutRecorder(current: voice.shortcut) { voice.setShortcut($0) } }
 }
 
-/// Pick the planner's look: each theme shown as a small window in its own colours.
+/// Pick the look: a theme (built in or your own), an accent over it, how sharp the corners are and how
+/// section labels read; or make a theme from a few colours, with a live preview.
 struct AppearanceSettings: View {
     @ObservedObject var store = ThemeStore.shared
-    private let columns = [GridItem(.adaptive(minimum: 200), spacing: 14)]
+    @StateObject private var editing = Box<ThemeSeeds?>(nil)
+    private let columns = [GridItem(.adaptive(minimum: 190), spacing: 14)]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("THEME").font(.system(size: 11, weight: .semibold)).tracking(0.7).foregroundStyle(P.dim).padding(.leading, 2)
-            LazyVGrid(columns: columns, alignment: .leading, spacing: 14) {
-                ForEach(PTheme.allCases) { t in
-                    Button { withAnimation(.easeOut(duration: 0.2)) { store.theme = t } } label: { ThemeCard(theme: t, on: store.theme == t) }
+        VStack(alignment: .leading, spacing: 22) {
+            section("Theme") {
+                LazyVGrid(columns: columns, alignment: .leading, spacing: 14) {
+                    ForEach(PTheme.allCases) { t in
+                        Button { withAnimation(.easeOut(duration: 0.2)) { store.theme = t; store.custom = nil } } label: {
+                            ThemeCard(colors: t.palette, name: t.name, blurb: t.blurb, on: store.custom == nil && store.theme == t)
+                        }
                         .buttonStyle(.plain)
+                    }
+                    ForEach(store.customs) { c in
+                        Button { withAnimation(.easeOut(duration: 0.2)) { store.custom = c.id } } label: {
+                            ThemeCard(colors: c.derive(), name: c.name, blurb: "Yours", on: store.custom == c.id)
+                        }
+                        .buttonStyle(.plain)
+                        .contextMenu {
+                            Button("Edit…") { editing.value = c }
+                            Button("Delete", role: .destructive) { store.delete(c.id) }
+                        }
+                    }
+                    Button { var s = store.currentSeeds; s.id = UUID().uuidString; s.name = "My theme"; editing.value = s } label: {
+                        VStack(spacing: 8) {
+                            Image(systemName: "plus").font(.system(size: 18, weight: .medium)).foregroundStyle(P.lamp)
+                            Text("Make your own").font(.system(size: 13, weight: .semibold)).foregroundStyle(P.cream)
+                            Text("From the current one").font(.system(size: 11.5)).foregroundStyle(P.dust)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 150)
+                        .background(RoundedRectangle(cornerRadius: P.r(12), style: .continuous).strokeBorder(P.rule2, style: StrokeStyle(lineWidth: 1, dash: [4, 4])))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
             }
-            Text("The planner window, the voice panel and the reminders follow it. The menu bar timer keeps its own look.")
-                .font(.system(size: 12)).foregroundStyle(P.dim).padding(.top, 6)
+            if let e = editing.value {
+                ThemeEditor(seeds: e, onSave: { store.save($0); editing.value = nil }, onCancel: { editing.value = nil })
+            }
+            section("Accent") {
+                HStack(spacing: 10) {
+                    swatch(nil, "Theme's own", color: Color(hex: store.custom == nil ? store.theme.palette.lamp : store.currentSeeds.accent))
+                    ForEach(Accents.all, id: \.1) { name, hex in swatch(hex, name, color: Color(hex: hex == 0 ? (P.current.dark ? 0xF2F2F2 : 0x111111) : hex)) }
+                }
+            }
+            section("Shape") {
+                HStack(spacing: 18) {
+                    Picker("Corners", selection: Binding(get: { store.style.radius }, set: { store.style.radius = $0 })) {
+                        Text("Crisp").tag(CGFloat(0.35)); Text("Balanced").tag(CGFloat(0.6)); Text("Soft").tag(CGFloat(1.0))
+                    }
+                    .pickerStyle(.segmented).frame(width: 260)
+                    Toggle("Section labels in small caps", isOn: Binding(get: { store.style.capsLabels }, set: { store.style.capsLabels = $0 }))
+                        .toggleStyle(.switch).tint(P.lamp).font(.system(size: 12.5)).foregroundStyle(P.cream)
+                }
+            }
+            Text("The planner window, the menu bar dropdown, the voice panel and reminders all follow it.")
+                .font(.system(size: 12)).foregroundStyle(P.dim)
+        }
+    }
+
+    private func section<C: View>(_ title: String, @ViewBuilder _ c: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionLabel(title)
+            c()
+        }
+    }
+
+    private func swatch(_ hex: UInt32?, _ name: String, color: Color) -> some View {
+        let on = store.accent == hex
+        return Button { store.accent = hex } label: {
+            Circle().fill(color).frame(width: 22, height: 22)
+                .overlay(Circle().strokeBorder(P.cream.opacity(0.15)))
+                .padding(3)
+                .overlay(Circle().strokeBorder(on ? P.cream : .clear, lineWidth: 1.5))
+        }
+        .buttonStyle(.plain)
+        .help(name)
+    }
+}
+
+/// Make or change a theme from six colours, seeing it as you go.
+struct ThemeEditor: View {
+    @StateObject private var box: Box<ThemeSeeds>
+    var onSave: (ThemeSeeds) -> Void
+    var onCancel: () -> Void
+
+    init(seeds: ThemeSeeds, onSave: @escaping (ThemeSeeds) -> Void, onCancel: @escaping () -> Void) {
+        _box = StateObject(wrappedValue: Box(seeds)); self.onSave = onSave; self.onCancel = onCancel
+    }
+    private var seeds: ThemeSeeds { get { box.value } nonmutating set { box.value = newValue } }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 22) {
+            VStack(alignment: .leading, spacing: 10) {
+                TextField("Name", text: $box.value.name).textFieldStyle(.roundedBorder).frame(width: 240)
+                pick("Background", \.background)
+                pick("Sidebar", Binding(get: { seeds.sidebar ?? seeds.derive().ink1 }, set: { seeds.sidebar = $0 }))
+                pick("Text", \.text)
+                pick("Accent", \.accent)
+                pick("Warnings", \.danger)
+                pick("Done and good", \.success)
+                Toggle("Dark theme", isOn: $box.value.dark).toggleStyle(.switch).tint(P.lamp).font(.system(size: 12.5)).foregroundStyle(P.cream)
+                HStack(spacing: 8) {
+                    PButton("Save and use", .primary) { onSave(seeds) }
+                    PButton("Cancel", .quiet) { onCancel() }
+                }
+                .padding(.top, 4)
+            }
+            ThemeCard(colors: seeds.derive(), name: seeds.name, blurb: "Preview", on: true).frame(width: 240)
+        }
+        .padding(16)
+        .background(RoundedRectangle(cornerRadius: P.r(12), style: .continuous).fill(P.ink2))
+        .overlay(RoundedRectangle(cornerRadius: P.r(12), style: .continuous).strokeBorder(P.rule))
+    }
+
+    private func pick(_ label: String, _ key: WritableKeyPath<ThemeSeeds, UInt32>) -> some View {
+        pick(label, Binding(get: { seeds[keyPath: key] }, set: { seeds[keyPath: key] = $0 }))
+    }
+
+    private func pick(_ label: String, _ value: Binding<UInt32>) -> some View {
+        HStack(spacing: 10) {
+            ColorPicker("", selection: Binding(get: { Color(hex: value.wrappedValue) }, set: { value.wrappedValue = $0.hex32 }), supportsOpacity: false).labelsHidden()
+            Text(label).font(.system(size: 12.5)).foregroundStyle(P.cream).frame(width: 110, alignment: .leading)
+            TextField("", text: Binding(get: { value.wrappedValue.hexString }, set: { if let v = UInt32(hexString: $0) { value.wrappedValue = v } }))
+                .font(.system(size: 12, design: .monospaced)).textFieldStyle(.roundedBorder).frame(width: 90)
         }
     }
 }
 
+extension Color {
+    /// The colour as 0xRRGGBB (sRGB).
+    var hex32: UInt32 {
+        guard let c = NSColor(self).usingColorSpace(.sRGB) else { return 0 }
+        func b(_ v: CGFloat) -> UInt32 { UInt32(max(0, min(255, (v * 255).rounded()))) }
+        return (b(c.redComponent) << 16) | (b(c.greenComponent) << 8) | b(c.blueComponent)
+    }
+}
+
+/// A section heading in the chosen label style: Hermes' small caps in the accent with a dithered
+/// square, or quiet sentence case.
+struct SectionLabel: View {
+    var text: String
+    var count: String? = nil
+    init(_ text: String, count: String? = nil) { self.text = text; self.count = count }
+    var body: some View {
+        HStack(spacing: 7) {
+            if P.style.capsLabels {
+                Dither().frame(width: 8, height: 8).foregroundStyle(P.lamp)
+                Text(text.uppercased()).font(.system(size: 10.2, weight: .semibold)).tracking(1.6).foregroundStyle(P.lamp)
+            } else {
+                Text(text).font(.system(size: 12, weight: .semibold)).foregroundStyle(P.dust)
+            }
+            if let count { Text(count).font(.system(size: 11, weight: .medium)).foregroundStyle(P.dim) }
+        }
+    }
+}
+
+/// An 8×8 square checkered in 2px cells (Hermes' section mark).
+struct Dither: View {
+    var body: some View {
+        Canvas { ctx, size in
+            let cell = max(1, size.width / 4)
+            for y in 0..<4 { for x in 0..<4 where (x + y) % 2 == 0 {
+                ctx.fill(Path(CGRect(x: CGFloat(x) * cell, y: CGFloat(y) * cell, width: cell, height: cell)), with: .foreground)
+            } }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: P.r(1)))
+    }
+}
+
 private struct ThemeCard: View {
-    var theme: PTheme
+    var colors: ThemeColors
+    var name: String
+    var blurb: String
     var on: Bool
 
     var body: some View {
-        let c = theme.palette
+        let c = colors
         VStack(alignment: .leading, spacing: 10) {
             // A tiny window: sidebar, page with lines, and an accent button.
             HStack(spacing: 0) {
                 VStack(alignment: .leading, spacing: 5) {
-                    ForEach(0..<4) { i in RoundedRectangle(cornerRadius: 2).fill(Color(hex: i == 1 ? c.ink3 : c.ink1)).frame(height: 7) }
+                    RoundedRectangle(cornerRadius: P.r(1)).fill(Color(hex: c.lamp)).frame(width: 22, height: 4)
+                    ForEach(0..<4) { i in RoundedRectangle(cornerRadius: P.r(2)).fill(Color(hex: i == 1 ? c.ink3 : c.rule)).frame(height: 7) }
                 }
                 .padding(6).frame(width: 52).frame(maxHeight: .infinity, alignment: .top).background(Color(hex: c.ink1))
                 VStack(alignment: .leading, spacing: 6) {
-                    RoundedRectangle(cornerRadius: 2).fill(Color(hex: c.cream)).frame(width: 70, height: 7)
-                    RoundedRectangle(cornerRadius: 2).fill(Color(hex: c.dust)).frame(width: 100, height: 5)
-                    RoundedRectangle(cornerRadius: 6).fill(Color(hex: c.ink2)).frame(height: 26)
-                        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color(hex: c.rule2)))
+                    RoundedRectangle(cornerRadius: P.r(2)).fill(Color(hex: c.cream)).frame(width: 70, height: 7)
+                    RoundedRectangle(cornerRadius: P.r(2)).fill(Color(hex: c.dust)).frame(width: 100, height: 5)
+                    RoundedRectangle(cornerRadius: P.r(6)).fill(Color(hex: c.ink2)).frame(height: 26)
+                        .overlay(RoundedRectangle(cornerRadius: P.r(6)).strokeBorder(Color(hex: c.rule2)))
                     HStack(spacing: 5) {
-                        RoundedRectangle(cornerRadius: 4).fill(Color(hex: c.lamp)).frame(width: 34, height: 12)
+                        RoundedRectangle(cornerRadius: P.r(4)).fill(Color(hex: c.lamp)).frame(width: 34, height: 12)
                         Circle().fill(Color(hex: c.free)).frame(width: 7, height: 7)
                         Circle().fill(Color(hex: c.busy)).frame(width: 7, height: 7)
                     }
@@ -285,20 +442,20 @@ private struct ThemeCard: View {
                 .padding(8).frame(maxWidth: .infinity, alignment: .leading).background(Color(hex: c.ink0))
             }
             .frame(height: 96)
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color(hex: c.rule2)))
+            .clipShape(RoundedRectangle(cornerRadius: P.r(8), style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: P.r(8), style: .continuous).strokeBorder(Color(hex: c.rule2)))
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(theme.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(P.cream)
-                    Text(theme.blurb).font(.system(size: 11.5)).foregroundStyle(P.dust).lineLimit(2)
+                    Text(name).font(.system(size: 13, weight: .semibold)).foregroundStyle(P.cream)
+                    Text(blurb).font(.system(size: 11.5)).foregroundStyle(P.dust).lineLimit(2)
                 }
                 Spacer(minLength: 4)
                 if on { Image(systemName: "checkmark.circle.fill").foregroundStyle(P.lamp) }
             }
         }
         .padding(10)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(P.ink1))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(on ? P.lamp : P.rule, lineWidth: on ? 2 : 1))
+        .background(RoundedRectangle(cornerRadius: P.r(12), style: .continuous).fill(P.ink1))
+        .overlay(RoundedRectangle(cornerRadius: P.r(12), style: .continuous).strokeBorder(on ? P.lamp : P.rule, lineWidth: on ? 2 : 1))
         .contentShape(Rectangle())
     }
 }

@@ -80,14 +80,14 @@ struct GroupChat: View {
                 Spacer()
                 Button(action: send) {
                     Image(systemName: "arrow.up").font(.system(size: 12, weight: .bold)).foregroundStyle(P.lampInk)
-                        .frame(width: 28, height: 28).background(RoundedRectangle(cornerRadius: 8).fill(draft.value.isEmpty ? P.dim : P.lamp))
+                        .frame(width: 28, height: 28).background(RoundedRectangle(cornerRadius: P.r(8)).fill(draft.value.isEmpty ? P.dim : P.lamp))
                 }
                 .buttonStyle(.plain).disabled(draft.value.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
         .padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 10)
-        .background(RoundedRectangle(cornerRadius: 12).fill(P.ink2))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(P.rule2))
+        .background(RoundedRectangle(cornerRadius: P.r(12)).fill(P.ink2))
+        .overlay(RoundedRectangle(cornerRadius: P.r(12)).strokeBorder(P.rule2))
         .padding(.horizontal, 14).padding(.bottom, 14)
     }
 
@@ -118,7 +118,7 @@ struct GroupDetails: View {
                 Text("GROUP").font(.system(size: 10.5, weight: .semibold)).tracking(0.7).foregroundStyle(P.dim)
                 TextField("Name", text: Binding(get: { harness.group(group.id)?.name ?? "" }, set: { v in harness.updateGroup(group.id) { $0.name = v } }))
                     .textFieldStyle(.plain).font(.system(size: 12.5)).foregroundStyle(P.cream).padding(.horizontal, 8).frame(height: 26)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(P.ink2))
+                    .background(RoundedRectangle(cornerRadius: P.r(6)).fill(P.ink2))
                 Text("MEMBERS").font(.system(size: 10.5, weight: .semibold)).tracking(0.7).foregroundStyle(P.dim).padding(.top, 8)
                 ForEach(harness.listed) { b in
                     let on = harness.group(group.id)?.members.contains(b.id) ?? false

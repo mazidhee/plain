@@ -197,6 +197,12 @@ enum DayLook {
         }
         out.append("## To-dos (Things), most pressing first\n" + shown.joined(separator: "\n"))
 
+        // Signs they've already worked on these, so a done task isn't planned or nagged again.
+        await status("Checking what you've already worked on")
+        let titles = order.prefix(14).compactMap { $0.components(separatedBy: "\"").dropFirst().first }
+        let signs = titles.compactMap { t in WorkEvidence.summary(t).map { "- \"\(t)\": \($0)" } }
+        if !signs.isEmpty { out.append("## Signs of work already done (last 7 days)\n" + signs.joined(separator: "\n")) }
+
         await status("Checking work")
         let mail = await MainActor.run { p.mailContext() }.trimmingCharacters(in: .whitespacesAndNewlines)
         let accounts = await MainActor.run { p.mailAccounts }
@@ -278,7 +284,7 @@ extension Planner {
             let viewed = Calendar.current.startOfDay(for: now)
             var prompt = await MainActor.run { self.chatPrompt(now: now, viewed: viewed) }
             prompt += "\n\nNo new message from the user. It's \(Day.hhmm(now)) and you set yourself a check-back: \"\(note)\". "
-                + "Look at what really happened (get_day; mac_context if it helps) and decide. If something needs them, send ONE short message: "
+                + "Look at what really happened (get_day; mac_context if it helps; worked_on before nudging about a task) and decide. If something needs them, send ONE short message: "
                 + "a nudge, a question with \"ask\", or a fix to the plan with set_day. If all is on track, answer with an empty \"reply\" and nothing else."
             await MainActor.run { self.working = "Checking in" }
             do {

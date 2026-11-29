@@ -325,9 +325,9 @@ struct DashboardView: View {
             VStack(alignment: .leading, spacing: Space.s) {
                 GeometryReader { g in
                     HStack(spacing: 2) {
-                        if today == 0 { RoundedRectangle(cornerRadius: 3).fill(Theme.line) }
-                        if tideToday > 0 { RoundedRectangle(cornerRadius: 3).fill(ChartColor.tide).frame(width: (g.size.width - 2) * CGFloat(tideToday) / CGFloat(max(1, today))) }
-                        if plainToday > 0 { RoundedRectangle(cornerRadius: 3).fill(ChartColor.plain) }
+                        if today == 0 { RoundedRectangle(cornerRadius: P.r(3)).fill(Theme.line) }
+                        if tideToday > 0 { RoundedRectangle(cornerRadius: P.r(3)).fill(ChartColor.tide).frame(width: (g.size.width - 2) * CGFloat(tideToday) / CGFloat(max(1, today))) }
+                        if plainToday > 0 { RoundedRectangle(cornerRadius: P.r(3)).fill(ChartColor.plain) }
                     }
                 }
                 .frame(height: 8)
@@ -340,7 +340,7 @@ struct DashboardView: View {
             HStack(alignment: .bottom, spacing: 6) {
                 ForEach(Array(week.enumerated()), id: \.offset) { i, d in
                     VStack(spacing: 4) {
-                        RoundedRectangle(cornerRadius: 2)
+                        RoundedRectangle(cornerRadius: P.r(2))
                             .fill(d.1 == 0 ? Theme.line : (i == week.count - 1 ? Theme.accent : Theme.accent.opacity(0.55)))
                             .frame(height: d.1 == 0 ? 3 : max(4, 44 * CGFloat(d.1) / CGFloat(peak)))
                         Text(d.0.formatted(.dateTime.weekday(.narrow))).font(Theme.rounded(9, i == week.count - 1 ? .bold : .regular))
@@ -366,7 +366,7 @@ struct DashboardView: View {
 
     private func legend(_ label: String, _ color: Color) -> some View {
         HStack(spacing: 6) {
-            RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 8, height: 8)
+            RoundedRectangle(cornerRadius: P.r(2)).fill(color).frame(width: 8, height: 8)
             Text(label).font(TypeScale.meta).foregroundStyle(Theme.muted)
         }
     }
@@ -515,7 +515,7 @@ enum Heat {
         HStack(spacing: 4) {
             Text("Less").font(Theme.rounded(10)).foregroundStyle(Theme.faint)
             ForEach([0.0, 0.3, 0.5, 0.75, 1.0], id: \.self) { o in
-                RoundedRectangle(cornerRadius: 2).fill(o == 0 ? Theme.line : Theme.accent.opacity(o)).frame(width: 10, height: 10)
+                RoundedRectangle(cornerRadius: P.r(2)).fill(o == 0 ? Theme.line : Theme.accent.opacity(o)).frame(width: 10, height: 10)
             }
             Text("More").font(Theme.rounded(10)).foregroundStyle(Theme.faint)
         }
@@ -585,7 +585,7 @@ extension CalendarHeat {
                     Text(names[i]).font(Theme.rounded(11, i == best && totals[i] > 0 ? .bold : .regular))
                         .foregroundStyle(i == best && totals[i] > 0 ? Theme.text : Theme.muted).frame(width: 30, alignment: .leading)
                     GeometryReader { g in
-                        RoundedRectangle(cornerRadius: 2).fill(totals[i] == 0 ? Theme.line : Theme.accent.opacity(i == best ? 1 : 0.55))
+                        RoundedRectangle(cornerRadius: P.r(2)).fill(totals[i] == 0 ? Theme.line : Theme.accent.opacity(i == best ? 1 : 0.55))
                             .frame(width: max(3, g.size.width * CGFloat(totals[i]) / CGFloat(peak)), height: 8).frame(maxHeight: .infinity)
                     }
                     .frame(height: 14)
@@ -610,7 +610,7 @@ struct WeekHourHeat: View {
                     HStack(spacing: 3) {
                         Text(days[d]).font(Theme.rounded(9)).foregroundStyle(Theme.faint).frame(width: 26, alignment: .leading)
                         ForEach(0..<24, id: \.self) { h in
-                            RoundedRectangle(cornerRadius: 2).fill(Heat.color(cells[d][h], peak: peak))
+                            RoundedRectangle(cornerRadius: P.r(2)).fill(Heat.color(cells[d][h], peak: peak))
                                 .frame(maxWidth: .infinity).frame(height: 26)
                                 .help("\(days[d]) \(h):00 · \(Duration.short(cells[d][h]))")
                         }
@@ -645,7 +645,7 @@ struct AppRows: View {
                 HStack(spacing: Space.m) {
                     Text(r.name).font(TypeScale.body).foregroundStyle(Theme.text).lineLimit(1).frame(width: 140, alignment: .leading)
                     GeometryReader { g in
-                        RoundedRectangle(cornerRadius: 3).fill(tide ? ChartColor.tide : Theme.muted.opacity(0.6))
+                        RoundedRectangle(cornerRadius: P.r(3)).fill(tide ? ChartColor.tide : Theme.muted.opacity(0.6))
                             .frame(width: max(4, g.size.width * CGFloat(r.minutes) / CGFloat(peak)), height: 10).frame(maxHeight: .infinity)
                     }
                     .frame(height: 16)
@@ -666,7 +666,7 @@ struct Tile: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xs) {
             HStack(spacing: 6) {
-                if let dot { RoundedRectangle(cornerRadius: 2).fill(dot).frame(width: 8, height: 8) }
+                if let dot { RoundedRectangle(cornerRadius: P.r(2)).fill(dot).frame(width: 8, height: 8) }
                 Text(title.uppercased()).font(Theme.rounded(10, .bold)).foregroundStyle(Theme.faint).kerning(0.5)
             }
             HStack(spacing: 6) {
@@ -746,7 +746,7 @@ struct DayChart: View {
 
     private func legend(_ label: String, _ color: Color) -> some View {
         HStack(spacing: 6) {
-            RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 10, height: 10)
+            RoundedRectangle(cornerRadius: P.r(2)).fill(color).frame(width: 10, height: 10)
             Text(label).font(TypeScale.meta).foregroundStyle(Theme.muted)
         }
     }
@@ -801,7 +801,7 @@ struct KindBars: View {
                 HStack(spacing: Space.m) {
                     Text(TideAPI.label(r.activity)).font(TypeScale.body).foregroundStyle(Theme.text).frame(width: 78, alignment: .leading)
                     GeometryReader { g in
-                        RoundedRectangle(cornerRadius: 3).fill(ChartColor.activity(r.activity))
+                        RoundedRectangle(cornerRadius: P.r(3)).fill(ChartColor.activity(r.activity))
                             .frame(width: max(4, g.size.width * CGFloat(r.minutes) / CGFloat(peak)), height: 12)
                             .frame(maxHeight: .infinity)
                     }
@@ -831,7 +831,7 @@ struct RankedList: View {
                 HStack(spacing: Space.m) {
                     Text(r.0).font(TypeScale.body).foregroundStyle(Theme.text).lineLimit(1).frame(width: 170, alignment: .leading)
                     GeometryReader { g in
-                        RoundedRectangle(cornerRadius: 3).fill(colors[r.0] ?? color)
+                        RoundedRectangle(cornerRadius: P.r(3)).fill(colors[r.0] ?? color)
                             .frame(width: max(4, g.size.width * CGFloat(r.1) / CGFloat(peak)), height: 10)
                             .frame(maxHeight: .infinity)
                     }
@@ -877,13 +877,13 @@ struct PerformanceCard: View {
         return VStack(alignment: .leading, spacing: Space.xs) {
             Text(title).font(TypeScale.meta).foregroundStyle(Theme.muted)
             if total == 0 {
-                RoundedRectangle(cornerRadius: 3).fill(Theme.line).frame(height: 10)
+                RoundedRectangle(cornerRadius: P.r(3)).fill(Theme.line).frame(height: 10)
             } else {
                 GeometryReader { g in
                     HStack(spacing: 2) {
                         ForEach(Array(parts.enumerated()), id: \.offset) { i, p in
                             if p.1 > 0 {
-                                RoundedRectangle(cornerRadius: 3).fill(p.2)
+                                RoundedRectangle(cornerRadius: P.r(3)).fill(p.2)
                                     .frame(width: max(3, (g.size.width - CGFloat(parts.count * 2)) * CGFloat(p.1) / CGFloat(total)))
                                     .help("\(p.0): \(p.1)")
                             }
@@ -895,7 +895,7 @@ struct PerformanceCard: View {
             HStack(spacing: Space.m) {
                 ForEach(Array(parts.enumerated()), id: \.offset) { i, p in
                     HStack(spacing: 4) {
-                        RoundedRectangle(cornerRadius: 2).fill(p.2).frame(width: 8, height: 8)
+                        RoundedRectangle(cornerRadius: P.r(2)).fill(p.2).frame(width: 8, height: 8)
                         Text("\(p.0) \(p.1)").font(TypeScale.meta).foregroundStyle(Theme.muted)
                     }
                 }
@@ -959,7 +959,7 @@ struct SessionLog: View {
                     Text(r.start.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute()))
                         .frame(width: 150, alignment: .leading).foregroundStyle(Theme.muted)
                     HStack(spacing: 5) {
-                        RoundedRectangle(cornerRadius: 2).fill(r.color).frame(width: 8, height: 8)
+                        RoundedRectangle(cornerRadius: P.r(2)).fill(r.color).frame(width: 8, height: 8)
                         Text(r.source).foregroundStyle(Theme.text)
                     }
                     .frame(width: 60, alignment: .leading)

@@ -75,9 +75,9 @@ struct MorningSheet: View {
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(P.ink2))
-        .overlay(alignment: .leading) { RoundedRectangle(cornerRadius: 2).fill(tint).frame(width: 3).padding(.vertical, 12) }
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(P.rule))
+        .background(RoundedRectangle(cornerRadius: P.r(12), style: .continuous).fill(P.ink2))
+        .overlay(alignment: .leading) { RoundedRectangle(cornerRadius: P.r(2)).fill(tint).frame(width: 3).padding(.vertical, 12) }
+        .overlay(RoundedRectangle(cornerRadius: P.r(12), style: .continuous).strokeBorder(P.rule))
     }
 
     // MARK: What needs you
@@ -106,8 +106,8 @@ struct MorningSheet: View {
             }
         }
         .padding(16)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(P.busy.opacity(0.07)))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(P.busy.opacity(0.3)))
+        .background(RoundedRectangle(cornerRadius: P.r(14), style: .continuous).fill(P.busy.opacity(0.07)))
+        .overlay(RoundedRectangle(cornerRadius: P.r(14), style: .continuous).strokeBorder(P.busy.opacity(0.3)))
     }
 
     // MARK: Sections
@@ -147,8 +147,8 @@ struct MorningSheet: View {
             }
         }
         .padding(16)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(P.ink2))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(P.rule))
+        .background(RoundedRectangle(cornerRadius: P.r(14), style: .continuous).fill(P.ink2))
+        .overlay(RoundedRectangle(cornerRadius: P.r(14), style: .continuous).strokeBorder(P.rule))
     }
 
     private func dreamCard(_ d: DreamRecord) -> some View {
@@ -170,8 +170,8 @@ struct MorningSheet: View {
             }
         }
         .padding(16)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(P.ink2))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(P.lamp.opacity(0.25)))
+        .background(RoundedRectangle(cornerRadius: P.r(14), style: .continuous).fill(P.ink2))
+        .overlay(RoundedRectangle(cornerRadius: P.r(14), style: .continuous).strokeBorder(P.lamp.opacity(0.25)))
     }
 }
 
@@ -215,11 +215,11 @@ struct DayStrip: View {
                 let w = g.size.width
                 let x: (Date) -> CGFloat = { d in CGFloat(max(0, min(1, d.timeIntervalSince(lo) / span))) * w }
                 ZStack(alignment: .topLeading) {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous).fill(P.ink2).frame(height: 44)
+                    RoundedRectangle(cornerRadius: P.r(8), style: .continuous).fill(P.ink2).frame(height: 44)
                     ForEach(segs) { s in
                         let sx = x(s.start), ex = x(s.end)
-                        RoundedRectangle(cornerRadius: 5, style: .continuous).fill(s.skipped ? Color.clear : s.color.opacity(0.85))
-                            .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(s.skipped ? s.color.opacity(0.7) : .clear, style: StrokeStyle(lineWidth: 1.2, dash: [3, 3])))
+                        RoundedRectangle(cornerRadius: P.r(5), style: .continuous).fill(s.skipped ? Color.clear : s.color.opacity(0.85))
+                            .overlay(RoundedRectangle(cornerRadius: P.r(5), style: .continuous).strokeBorder(s.skipped ? s.color.opacity(0.7) : .clear, style: StrokeStyle(lineWidth: 1.2, dash: [3, 3])))
                             .frame(width: max(3, ex - sx - 2), height: 32)
                             .overlay(alignment: .leading) {
                                 if ex - sx > 54 { Text(s.label).font(.system(size: 10.5, weight: .medium)).foregroundStyle(s.skipped ? s.color : .black.opacity(0.72)).strikethrough(s.skipped).lineLimit(1).padding(.horizontal, 6) }
@@ -271,8 +271,8 @@ struct ClassesCard: View {
             }
             .id(tick.value)
             .padding(16)
-            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(P.ink2))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(P.rule))
+            .background(RoundedRectangle(cornerRadius: P.r(14), style: .continuous).fill(P.ink2))
+            .overlay(RoundedRectangle(cornerRadius: P.r(14), style: .continuous).strokeBorder(P.rule))
         }
     }
 
@@ -306,13 +306,13 @@ struct ClassesCard: View {
                     Text(v ? "Going" : "Not going").font(.system(size: 11.5, weight: on == v ? .semibold : .regular))
                         .foregroundStyle(on == v ? P.cream : P.dim)
                         .padding(.horizontal, 10).frame(height: 24)
-                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(on == v ? P.ink3 : .clear))
+                        .background(RoundedRectangle(cornerRadius: P.r(6), style: .continuous).fill(on == v ? P.ink3 : .clear))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
         }
         .padding(2)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(P.ink0))
+        .background(RoundedRectangle(cornerRadius: P.r(8), style: .continuous).fill(P.ink0))
     }
 }

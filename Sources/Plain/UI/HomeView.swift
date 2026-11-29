@@ -2,13 +2,20 @@ import SwiftUI
 
 // Layout tokens: one spacing scale (4/8/12/16/24), three radii, one type scale.
 enum Space { static let xs: CGFloat = 4, s: CGFloat = 8, m: CGFloat = 12, l: CGFloat = 16, xl: CGFloat = 24 }
-enum Radius { static let card: CGFloat = 14, control: CGFloat = 10, button: CGFloat = 12 }
+/// Corners in the theme's shape (crisp for Nous and Console, soft for Hearth and Vibrancy).
+enum Radius {
+    static var card: CGFloat { P.r(14) }
+    static var control: CGFloat { P.r(10) }
+    static var button: CGFloat { P.r(12) }
+    /// Pills stay pills only in a soft theme.
+    static var pill: CGFloat { P.style.radius >= 0.9 ? 999 : P.r(10) }
+}
 enum TypeScale {
-    static let title = Theme.rounded(20, .semibold)
-    static let heading = Theme.rounded(15, .semibold)
-    static let body = Theme.rounded(13)
-    static let bodyStrong = Theme.rounded(13, .semibold)
-    static let meta = Theme.rounded(11)
+    static var title = Theme.rounded(20, .semibold)
+    static var heading = Theme.rounded(15, .semibold)
+    static var body = Theme.rounded(13)
+    static var bodyStrong = Theme.rounded(13, .semibold)
+    static var meta = Theme.rounded(11)
 }
 
 extension Category {
@@ -48,7 +55,8 @@ struct PopoverView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.l) {
-            RoomView(model: model, height: model.phase == .idle && route == .home ? 136 : 168)
+            RoomView(model: model, height: model.phase == .idle && route == .home ? 120 : 168)
+            if route == .home && model.phase == .idle { WrenStrip(planner: Planner.shared) { model.onOpenDashboard?() } }
             ZStack(alignment: .topLeading) {
                 Group {
                     switch route {
@@ -159,7 +167,8 @@ struct HomePane: View {
     @StateObject private var customBox = Box(false)
     private var custom: Bool { get { customBox.value } nonmutating set { customBox.value = newValue } }
 
-    private var accent: Color { Theme.color(model.draftCategory) }
+    /// The theme's accent leads; Ember keeps each mode's own colour.
+    private var accent: Color { P.current == PTheme.ember.palette ? Theme.color(model.draftCategory) : P.lamp }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.l) {
@@ -220,7 +229,7 @@ struct HomePane: View {
                 Spacer(minLength: 0)
                 Text("↩").font(TypeScale.meta).opacity(0.55)
             }
-            .foregroundStyle(Theme.onAccent)
+            .foregroundStyle((P.current == PTheme.ember.palette ? Theme.onAccent : P.lampInk))
             .padding(.horizontal, Space.l)
             .frame(height: 44)
             .background(RoundedRectangle(cornerRadius: Radius.button, style: .continuous).fill(accent))
@@ -258,7 +267,7 @@ struct HomePane: View {
                     .help("Custom length")
                 }
                 .padding(2)
-                .background(Capsule().fill(Theme.card))
+                .background(RoundedRectangle(cornerRadius: Radius.pill, style: .continuous).fill(Theme.card))
                 Text("min").font(TypeScale.meta).foregroundStyle(Theme.muted)
                 Spacer(minLength: 0)
                 OptionChip(label: "Up", symbol: "arrow.up", selected: model.draftCountUp, accent: accent) {
@@ -311,7 +320,7 @@ struct HomePane: View {
                 }
             }
             .padding(2)
-            .background(Capsule().fill(Theme.card))
+            .background(RoundedRectangle(cornerRadius: Radius.pill, style: .continuous).fill(Theme.card))
             .help("Pomodoro rounds: each block is followed by a \(model.settings.shortBreak)-minute break, then the next starts by itself")
             Text(roundsCaption).font(TypeScale.meta).foregroundStyle(Theme.muted).lineLimit(1)
             Spacer(minLength: 0)
@@ -373,7 +382,7 @@ struct NextUpRow: View {
 
     var body: some View {
         let tasks = model.draftArea != nil && !model.pickerShowsToday ? model.areaTasks : model.todayTasks
-        let accent = Theme.color(model.draftCategory)
+        let accent = P.current == PTheme.ember.palette ? Theme.color(model.draftCategory) : P.lamp
         if let picked = model.selectedTask {
             row(picked, index: nil, count: nil, selected: true, accent: accent)
         } else if !tasks.isEmpty {
@@ -429,7 +438,7 @@ struct SearchBox: View {
         VStack(alignment: .leading, spacing: Space.xs) {
             HStack(spacing: Space.s) {
                 Image(systemName: "magnifyingglass").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.muted)
-                TextField("", text: $model.draftTitle, prompt: Text("Search Things, or type a new task").foregroundColor(Theme.muted.opacity(0.8)))
+                TextField("", text: $model.draftTitle, prompt: Text("Search Things, or type a new task").foregroundColor(P.dim))
                     .textFieldStyle(.plain).font(TypeScale.body).foregroundStyle(Theme.text)
                     .focused($focused)
                     .onChange(of: model.draftTitle) { _, q in model.search(q) }
@@ -443,8 +452,8 @@ struct SearchBox: View {
             }
             .padding(.horizontal, Space.m)
             .frame(height: 36)
-            .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(Theme.card))
-            .overlay(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).strokeBorder(focused ? Theme.color(model.draftCategory).opacity(0.6) : .clear))
+            .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(P.ink0))
+            .overlay(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).strokeBorder(focused ? Theme.color(model.draftCategory).opacity(0.6) : P.rule2))
             if typing {
                 if model.searchResults.isEmpty {
                     Text("No to-do matches. Press return to focus on “\(model.draftTitle)”.")
@@ -525,7 +534,7 @@ struct ModeMenuRow: View {
             HStack(spacing: Space.m) {
                 Image(systemName: category.symbol).font(.system(size: 13, weight: .semibold)).foregroundStyle(accent)
                     .frame(width: 28, height: 28)
-                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(accent.opacity(0.16)))
+                    .background(RoundedRectangle(cornerRadius: P.r(8), style: .continuous).fill(accent.opacity(0.16)))
                 VStack(alignment: .leading, spacing: 1) {
                     Text(category.label).font(TypeScale.bodyStrong).foregroundStyle(Theme.text)
                     Text(subtitle).font(TypeScale.meta).foregroundStyle(Theme.muted).lineLimit(1)
@@ -535,7 +544,7 @@ struct ModeMenuRow: View {
             }
             .padding(.horizontal, Space.s)
             .frame(height: 44)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hover ? Color.white.opacity(0.06) : .clear))
+            .background(RoundedRectangle(cornerRadius: P.r(8), style: .continuous).fill(hover ? Color.white.opacity(0.06) : .clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(PressableStyle(scale: 0.99))
@@ -607,8 +616,8 @@ struct OptionChip: View {
             .foregroundStyle(selected ? accent : (hover ? Theme.text : Theme.muted))
             .padding(.horizontal, Space.m)
             .frame(height: 28)
-            .background(Capsule().fill(selected ? accent.opacity(0.16) : (hover ? Theme.cardHi : Theme.card)))
-            .overlay(Capsule().strokeBorder(selected ? accent.opacity(0.45) : .clear))
+            .background(RoundedRectangle(cornerRadius: Radius.pill, style: .continuous).fill(selected ? accent.opacity(0.16) : (hover ? Theme.cardHi : Theme.card)))
+            .overlay(RoundedRectangle(cornerRadius: Radius.pill, style: .continuous).strokeBorder(selected ? accent.opacity(0.45) : .clear))
         }
         .buttonStyle(PressableStyle())
         .onHover { hover = $0 }
@@ -628,9 +637,9 @@ struct Segment: View {
     var body: some View {
         Button(action: action) {
             Text(label).font(Theme.rounded(12, selected ? .bold : .medium)).monospacedDigit()
-                .foregroundStyle(selected ? Theme.onAccent : (hover ? Theme.text : Theme.muted))
+                .foregroundStyle(selected ? (P.current == PTheme.ember.palette ? Theme.onAccent : P.lampInk) : (hover ? Theme.text : Theme.muted))
                 .frame(width: 36, height: 26)
-                .background(Capsule().fill(selected ? accent : (hover ? Theme.cardHi : .clear)))
+                .background(RoundedRectangle(cornerRadius: Radius.pill, style: .continuous).fill(selected ? accent : (hover ? Theme.cardHi : .clear)))
         }
         .buttonStyle(PressableStyle())
         .onHover { hover = $0 }
@@ -652,7 +661,7 @@ struct PrimaryButton: View {
                 Image(systemName: symbol).font(.system(size: 13, weight: .bold))
                 Text(label).font(Theme.rounded(15, .bold))
             }
-            .foregroundStyle(Theme.onAccent)
+            .foregroundStyle((P.current == PTheme.ember.palette ? Theme.onAccent : P.lampInk))
             .frame(width: width, height: 44)
             .frame(maxWidth: width == nil ? .infinity : nil)
             .padding(.horizontal, width == nil ? 0 : Space.l)

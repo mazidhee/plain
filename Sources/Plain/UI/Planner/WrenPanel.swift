@@ -150,7 +150,7 @@ struct NowStrip: View {
                         .contentTransition(.numericText(countsDown: true))
                 }
                 .padding(.horizontal, 12).padding(.vertical, 8)
-                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(hover.value ? P.ink3 : P.ink2))
+                .background(RoundedRectangle(cornerRadius: P.r(10), style: .continuous).fill(hover.value ? P.ink3 : P.ink2))
                 .overlay(alignment: .bottom) {
                     if let f = line.fraction {
                         GeometryReader { g in

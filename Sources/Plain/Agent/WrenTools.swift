@@ -76,6 +76,9 @@ enum WrenTools {
     static func run(_ name: String, _ raw: [String: Any], planner: Planner) async -> ToolResult {
         guard let t = named(name) else { return .fail("There's no tool called \(name).") }
         if let why = t.unavailable(planner) { return .fail(why) }
+        if Planner.testRun, t.effect == .write, ["add_event", "move_event", "delete_event", "add_todo", "tick_todo", "set_alarm", "cancel_alarm", "carry_over", "keep_awake"].contains(name) {
+            return .done("(test run) would \(name): \(Planner.argText(raw))")
+        }
         let r = await t.run(planner, Args(raw: raw))
         ClaudeCLI.log("tool \(name) \(r.ok ? "ok" : "failed"): \(r.text.prefix(160).replacingOccurrences(of: "\n", with: " "))")
         return r
@@ -393,6 +396,12 @@ enum WrenTools {
             let warn = going ? nil : School.attendanceWarning(c)
             return .done(what, what + (warn.map { ". Careful, the notes say: \($0) Tell them once, then respect it." } ?? "."))
         },
+        WrenTool(name: "worked_on", summary: "Whether the user has already worked on something, and when: their Claude Code sessions, git commits, terminal, pages visited (Metabase, docs) and files changed in the last days. Check before planning or reminding a task.",
+                 args: [("task", "the task in a few words"), ("days?", "how far back, default 7")]) { _, a in
+            let hits = WorkEvidence.find(a.s("task"), days: a.int("days") ?? 7)
+            guard !hits.isEmpty else { return .read("No sign of work on \"\(a.s("task"))\" in the last \(a.int("days") ?? 7) days.") }
+            return .read(hits.prefix(12).map { "- \(Day.dayLabel($0.when)) \(Day.hhmm($0.when)) · \($0.source): \(ClaudeSessions.clean($0.text, 140))" }.joined(separator: "\n"))
+        },
         WrenTool(name: "class_schedule", summary: "The user's classes on a day, from the school class channel on WhatsApp and the calendar.",
                  args: [("day?", "default today")]) { p, a in
             guard let d = day(a.s("day")) else { return .fail("I couldn't read the day.") }
@@ -474,6 +483,7 @@ extension WrenTools {
         case "look_at_day": return "Looking at everything for your day"
         case "check_back", "cancel_check_back": return "Setting a check-in"
         case "recall": return "Looking through your notes"
+        case "worked_on": return "Checking what you've already done"
         case "school", "school_file", "set_course", "skip_class": return "Checking your courses"
         case "list_todos", "tick_todo", "add_todo": return "Checking Things"
         case "add_event", "move_event", "delete_event": return "Updating your calendar"

@@ -76,6 +76,7 @@ struct PlannerView: View {
                 }
             }
             .background(P.ink0)
+            .safeAreaInset(edge: .bottom, spacing: 0) { PlainStatusBar(planner: planner, open: { page.value = $0 }) }
             if narrow && wrenHere && narrowOpen.value {
                 wren(collapsed: false, narrow: true)
                     .frame(width: min(360, width - 120))
@@ -101,7 +102,7 @@ struct PlannerView: View {
         .onAppear { planner.pageRequest = { [weak page] p in page?.value = p } }
         .preferredColorScheme(P.scheme)
         // A new theme redraws the whole window with its colours.
-        .id(theme.theme.rawValue + (P.current.dark ? "d" : "l"))
+        .id(theme.key)
         .onReceive(DistributedNotificationCenter.default().publisher(for: Notification.Name("AppleInterfaceThemeChangedNotification"))) { _ in
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { theme.refresh() }
         }
@@ -182,7 +183,7 @@ struct ActionRow: View {
                 Spacer()
             }
             .padding(.horizontal, 8).padding(.vertical, 7)
-            .background(RoundedRectangle(cornerRadius: 7).fill(hover.value ? P.ink3 : .clear))
+            .background(RoundedRectangle(cornerRadius: P.r(7)).fill(hover.value ? P.ink3 : .clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

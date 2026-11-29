@@ -54,7 +54,7 @@ struct WorkspaceSidebar: View {
                 Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(P.dim)
             }
             .padding(.horizontal, 10).padding(.vertical, 8)
-            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(P.ink2))
+            .background(RoundedRectangle(cornerRadius: P.r(9), style: .continuous).fill(P.ink2))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -85,7 +85,7 @@ struct WorkspaceSidebar: View {
                         else if harness.unread.contains(b.id) { Circle().fill(P.cream.opacity(0.7)).frame(width: 6, height: 6) }
                     }
                     .padding(.horizontal, 10).padding(.vertical, 5)
-                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(on ? P.ink3 : .clear))
+                    .background(RoundedRectangle(cornerRadius: P.r(7), style: .continuous).fill(on ? P.ink3 : .clear))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -100,7 +100,7 @@ struct WorkspaceSidebar: View {
                         if harness.groupWorking(g.id) { Spinner().scaleEffect(0.7).frame(width: 12, height: 12) }
                     }
                     .padding(.horizontal, 10).padding(.vertical, 5)
-                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(on ? P.ink3 : .clear))
+                    .background(RoundedRectangle(cornerRadius: P.r(7), style: .continuous).fill(on ? P.ink3 : .clear))
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -151,7 +151,7 @@ struct WorkspaceSidebar: View {
                     section("Due soon", soon, tint: P.lamp)
                     section("Anytime", rest, tint: P.dim)
                     if filter != "study", !planner.routines.isEmpty, query.value.count < 2 {
-                        SectionLabel(title: "Routines", count: planner.routines.count, tint: P.color(.personal))
+                        SidebarHeading(title: "Routines", count: planner.routines.count, tint: P.color(.personal))
                         ForEach(planner.routines) { r in LifeRoutineRow(routine: r) }
                     }
                 }
@@ -165,7 +165,7 @@ struct WorkspaceSidebar: View {
 
     @ViewBuilder private func section(_ title: String, _ list: [PlannerTodo], tint: Color) -> some View {
         if !list.isEmpty {
-            SectionLabel(title: title, count: list.count, tint: tint)
+            SidebarHeading(title: title, count: list.count, tint: tint)
             ForEach(list.prefix(30)) { t in BacklogRow(planner: planner, todo: t, day: planner.day) }
         }
     }
@@ -284,7 +284,7 @@ struct SideNavRow: View {
                 }
             }
             .padding(.horizontal, 10).frame(height: 30)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(on ? P.ink3 : hover.value ? P.ink2 : .clear))
+            .background(RoundedRectangle(cornerRadius: P.r(8), style: .continuous).fill(on ? P.ink3 : hover.value ? P.ink2 : .clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -306,7 +306,7 @@ struct RailIcon: View {
             Image(systemName: symbol).font(.system(size: 14, weight: on ? .semibold : .regular))
                 .foregroundStyle(on ? P.lamp : hover.value ? P.cream : P.dust)
                 .frame(width: 34, height: 32)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(on ? P.ink3 : hover.value ? P.ink2 : .clear))
+                .background(RoundedRectangle(cornerRadius: P.r(8), style: .continuous).fill(on ? P.ink3 : hover.value ? P.ink2 : .clear))
                 .overlay(alignment: .topTrailing) {
                     if let badge {
                         Text(badge).font(.system(size: 9.5, weight: .bold).monospacedDigit()).foregroundStyle(P.lampInk)
@@ -351,20 +351,28 @@ struct SearchField: View {
             }
         }
         .padding(.horizontal, 9).frame(height: 28)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(P.ink2))
+        .background(RoundedRectangle(cornerRadius: P.r(8), style: .continuous).fill(P.ink2))
     }
 }
 
-struct SectionLabel: View {
+/// A sidebar group heading: in the caps style, Hermes' dithered square and small capitals (the group's
+/// colour stays as a dot on the right), else a dot and the title.
+struct SidebarHeading: View {
     var title: String
     var count: Int
     var tint: Color
     var body: some View {
         HStack(spacing: 6) {
-            Circle().fill(tint).frame(width: 6, height: 6)
-            Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(P.dust)
-            Text("\(count)").font(.system(size: 11.5).monospacedDigit()).foregroundStyle(P.dim)
-            Spacer()
+            if P.style.capsLabels {
+                SectionLabel(title, count: "\(count)")
+                Spacer()
+                Circle().fill(tint).frame(width: 6, height: 6)
+            } else {
+                Circle().fill(tint).frame(width: 6, height: 6)
+                Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(P.dust)
+                Text("\(count)").font(.system(size: 11.5).monospacedDigit()).foregroundStyle(P.dim)
+                Spacer()
+            }
         }
         .padding(.horizontal, 10).padding(.top, 14).padding(.bottom, 4)
     }
@@ -414,7 +422,7 @@ struct BacklogRow: View {
             }
         }
         .padding(.horizontal, 10).padding(.vertical, 8)
-        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(hover.value || open.value ? P.ink2 : .clear))
+        .background(RoundedRectangle(cornerRadius: P.r(9), style: .continuous).fill(hover.value || open.value ? P.ink2 : .clear))
         .contentShape(Rectangle())
         .onHover { h in withAnimation(.snappy(duration: 0.15)) { hover.value = h } }
         .onTapGesture { open.value = true }
@@ -435,7 +443,7 @@ struct BacklogRow: View {
     private func mini(_ symbol: String, _ help: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol).font(.system(size: 11, weight: .semibold)).foregroundStyle(P.cream)
-                .frame(width: 24, height: 24).background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(P.ink3))
+                .frame(width: 24, height: 24).background(RoundedRectangle(cornerRadius: P.r(6), style: .continuous).fill(P.ink3))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain).help(help)

@@ -429,41 +429,47 @@ struct Hero: View {
     }
 }
 
-/// `Plain --make-icon <png>`: the app icon, Wren at his laptop on a warm tile, 1024 px.
+/// `Plain --make-icon <png>`: the app icon, 1024 px. Wren's pixel face, large, on a deep Nous-blue tile
+/// lit from the top left, with Hermes' dithered texture fading in toward the bottom. Full-bleed and opaque,
+/// so macOS applies its own rounded mask.
 enum AppIcon {
-    /// Full-bleed and opaque, so macOS applies its own rounded mask (an icon with its own tile and a
-    /// transparent margin gets shrunk into a grey tile in the Dock). Wren's head and shoulders, large,
-    /// in front of Plain's lamp light: a dark afro on warm amber stays readable down to 16 px.
     static func write(to url: URL) {
         let size = 1024
         let space = CGColorSpace(name: CGColorSpace.sRGB)!
         guard let ctx = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0, space: space,
                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
         ctx.interpolationQuality = .none
-        // Lamp light, bright behind the head and still light at the edges so the hoodie stands out.
-        ctx.setFillColor(RGBA(0xEFA94F).nsColor.cgColor)
-        ctx.fill(CGRect(x: 0, y: 0, width: size, height: size))
-        let glow = CGGradient(colorsSpace: space, colors: [RGBA(0xFFE7B0).nsColor.cgColor, RGBA(0xF6C46A).nsColor.cgColor, RGBA(0xEFA94F).nsColor.cgColor] as CFArray,
-                              locations: [0, 0.5, 1])!
-        ctx.drawRadialGradient(glow, startCenter: CGPoint(x: 512, y: 600), startRadius: 0, endCenter: CGPoint(x: 512, y: 600), endRadius: 760, options: [.drawsAfterEndLocation])
-
-        // Head (with pupils) over hoodie shoulders, 22 x 18 cells.
-        var g = PixelGrid(width: 22, height: 18)
+        // Deep blue, brighter toward the top left.
+        let field = CGGradient(colorsSpace: space, colors: [RGBA(0x3F7BFF).nsColor.cgColor, RGBA(0x0053FD).nsColor.cgColor, RGBA(0x0A2A9E).nsColor.cgColor] as CFArray,
+                               locations: [0, 0.45, 1])!
+        ctx.drawLinearGradient(field, start: CGPoint(x: 120, y: 1024), end: CGPoint(x: 900, y: 0), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+        // A soft light behind the face.
+        let glow = CGGradient(colorsSpace: space, colors: [RGBA(0xBFD4FF).nsColor.withAlphaComponent(0.55).cgColor, RGBA(0x0053FD).nsColor.withAlphaComponent(0).cgColor] as CFArray, locations: [0, 1])!
+        ctx.drawRadialGradient(glow, startCenter: CGPoint(x: 512, y: 560), startRadius: 0, endCenter: CGPoint(x: 512, y: 560), endRadius: 470, options: [])
+        // Dither: a checker of 16 px cells, stronger toward the bottom.
+        let cellD = 16
+        for row in 0..<(size / cellD) {
+            let y = row * cellD
+            let strength = max(0, 0.16 - Double(y) / Double(size) * 0.2)
+            guard strength > 0.01 else { continue }
+            ctx.setFillColor(NSColor.white.withAlphaComponent(strength).cgColor)
+            for col in 0..<(size / cellD) where (row + col) % 2 == 0 {
+                ctx.fill(CGRect(x: col * cellD, y: y, width: cellD, height: cellD))
+            }
+        }
+        // Wren's head with pupils, centred and large.
         var head = PixelGrid(rows: Wren.head)
         head.set(5, 8, "p")
         head.set(12, 8, "p")
-        g.blit(head, x: 2, y: 0)
-        let shoulders: [(Int, Int)] = [(5, 16), (3, 18), (2, 19), (1, 20), (1, 20)]
-        for (row, span) in shoulders.enumerated() {
-            let y = 13 + row
-            for x in span.0...span.1 { g.set(x, y, x == span.0 || x == span.1 ? "C" : "c") }
-        }
-        for y in 13...15 { g.set(9, y, "d"); g.set(12, y, "d") }          // hoodie strings
-        g.set(8, 13, "C"); g.set(13, 13, "C")                           // collar shade
-        let cell = 42
-        if let cg = PixelRenderer.cgImage(g, palette: Wren.palette, scale: cell) {
-            let w = CGFloat(g.width * cell), h = CGFloat(g.height * cell)
-            ctx.draw(cg, in: CGRect(x: (CGFloat(size) - w) / 2, y: 0, width: w, height: h))
+        let cell = 40
+        if let cg = PixelRenderer.cgImage(head, palette: Wren.palette, scale: cell) {
+            let w = CGFloat(head.width * cell), h = CGFloat(head.height * cell)
+            let rect = CGRect(x: (CGFloat(size) - w) / 2, y: (CGFloat(size) - h) / 2 - 20, width: w, height: h)
+            // A crisp shadow one cell down, so the face sits on the tile.
+            ctx.saveGState()
+            ctx.setShadow(offset: CGSize(width: 0, height: -24), blur: 0, color: RGBA(0x061A66).nsColor.withAlphaComponent(0.55).cgColor)
+            ctx.draw(cg, in: rect)
+            ctx.restoreGState()
         }
         guard let image = ctx.makeImage() else { return }
         let rep = NSBitmapImageRep(cgImage: image)

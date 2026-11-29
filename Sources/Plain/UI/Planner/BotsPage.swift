@@ -85,7 +85,7 @@ struct NewBotView: View {
                     SRow(title: "Name") {
                         TextField("Name", text: $name.value).textFieldStyle(.plain).font(.system(size: 12.5)).foregroundStyle(P.cream)
                             .padding(.horizontal, 10).frame(width: 220, height: 28)
-                            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(P.ink3))
+                            .background(RoundedRectangle(cornerRadius: P.r(7), style: .continuous).fill(P.ink3))
                     }
                     SDivider()
                     SRow(title: "Look") { look }
@@ -94,7 +94,7 @@ struct NewBotView: View {
                         Text("What it's for").font(.system(size: 13, weight: .medium)).foregroundStyle(P.cream)
                         TextEditor(text: $job.value).font(.system(size: 13)).foregroundStyle(P.cream).scrollContentBackground(.hidden)
                             .frame(height: 70).padding(6)
-                            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(P.ink2))
+                            .background(RoundedRectangle(cornerRadius: P.r(8), style: .continuous).fill(P.ink2))
                     }
                     .padding(16)
                     HStack { Spacer(); PButton("Make bot", .primary) { make(name.value, "", job.value, color.value, symbol.value) }.disabled(name.value.trimmingCharacters(in: .whitespaces).isEmpty) }
@@ -194,7 +194,7 @@ struct BotChat: View {
             HStack(spacing: 8) {
                 TextField("What will you show it? e.g. \"export last week's Mixpanel events\"", text: $goal.value).textFieldStyle(.plain)
                     .font(.system(size: 13)).foregroundStyle(P.cream).padding(.horizontal, 10).frame(height: 30)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(P.ink2))
+                    .background(RoundedRectangle(cornerRadius: P.r(8)).fill(P.ink2))
                 if countdown.value > 0 {
                     Text("\(countdown.value)").font(.system(size: 18, weight: .semibold).monospacedDigit()).foregroundStyle(P.lamp).frame(width: 60)
                 } else {
@@ -275,15 +275,15 @@ struct BotChat: View {
                 Spacer()
                 Button(action: send) {
                     Image(systemName: "arrow.up").font(.system(size: 12, weight: .bold)).foregroundStyle(P.lampInk)
-                        .frame(width: 28, height: 28).background(RoundedRectangle(cornerRadius: 8).fill(draft.value.isEmpty ? P.dim : P.lamp))
+                        .frame(width: 28, height: 28).background(RoundedRectangle(cornerRadius: P.r(8)).fill(draft.value.isEmpty ? P.dim : P.lamp))
                 }
                 .buttonStyle(.plain)
                 .disabled(draft.value.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
         .padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 10)
-        .background(RoundedRectangle(cornerRadius: 12).fill(P.ink2))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(P.rule2))
+        .background(RoundedRectangle(cornerRadius: P.r(12)).fill(P.ink2))
+        .overlay(RoundedRectangle(cornerRadius: P.r(12)).strokeBorder(P.rule2))
         .padding(.horizontal, 14).padding(.bottom, 14)
     }
 
@@ -316,7 +316,7 @@ struct BotEventView: View {
                     .onTapGesture { open.value.toggle() }
             }
             .padding(12)
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(P.rule2, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+            .overlay(RoundedRectangle(cornerRadius: P.r(10)).strokeBorder(P.rule2, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
         case .text:
             HStack(alignment: .top, spacing: 10) {
                 BotAvatar(bot: bot, size: 22)
@@ -340,11 +340,11 @@ struct BotEventView: View {
                 if open.value, let d = event.detail {
                     Text(d).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(P.dust).textSelection(.enabled)
                         .padding(10).frame(maxWidth: .infinity, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(P.ink2))
+                        .background(RoundedRectangle(cornerRadius: P.r(8)).fill(P.ink2))
                 }
                 if open.value, let path = event.image, let img = NSImage(contentsOfFile: path) {
                     Image(nsImage: img).resizable().aspectRatio(contentMode: .fit).frame(maxHeight: 260)
-                        .clipShape(RoundedRectangle(cornerRadius: 8)).overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(P.rule2))
+                        .clipShape(RoundedRectangle(cornerRadius: P.r(8))).overlay(RoundedRectangle(cornerRadius: P.r(8)).strokeBorder(P.rule2))
                 }
             }
             .padding(.leading, 32).padding(.vertical, -5)
@@ -377,8 +377,8 @@ struct BotEventView: View {
                 Text(.init(event.text)).font(.system(size: 13)).foregroundStyle(P.cream).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             }
             .padding(14)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(P.ink1))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(P.rule2))
+            .background(RoundedRectangle(cornerRadius: P.r(12), style: .continuous).fill(P.ink1))
+            .overlay(RoundedRectangle(cornerRadius: P.r(12), style: .continuous).strokeBorder(P.rule2))
         }
     }
 
@@ -424,7 +424,7 @@ struct ApprovalCard: View {
             if let d = event.detail, !d.isEmpty {
                 Text(d).font(.system(size: 12, design: .monospaced)).foregroundStyle(P.cream).textSelection(.enabled)
                     .lineLimit(12).padding(10).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(P.ink0))
+                    .background(RoundedRectangle(cornerRadius: P.r(8)).fill(P.ink0))
             }
             if let r = event.reason, !r.isEmpty { Text(r).font(.system(size: 12)).foregroundStyle(P.dust) }
             if let d = event.decision {
@@ -449,8 +449,8 @@ struct ApprovalCard: View {
             }
         }
         .padding(14)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(P.ink2))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(event.decision == nil ? P.lamp.opacity(0.45) : P.rule2))
+        .background(RoundedRectangle(cornerRadius: P.r(12), style: .continuous).fill(P.ink2))
+        .overlay(RoundedRectangle(cornerRadius: P.r(12), style: .continuous).strokeBorder(event.decision == nil ? P.lamp.opacity(0.45) : P.rule2))
     }
 }
 
@@ -477,8 +477,8 @@ struct BotEmailCard: View {
             }
         }
         .padding(14)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(P.ink1))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(P.rule2))
+        .background(RoundedRectangle(cornerRadius: P.r(12), style: .continuous).fill(P.ink1))
+        .overlay(RoundedRectangle(cornerRadius: P.r(12), style: .continuous).strokeBorder(P.rule2))
     }
 }
 
@@ -491,7 +491,7 @@ struct LiveScreen: View {
         HStack(alignment: .top, spacing: 14) {
             if let img = NSImage(contentsOfFile: path) {
                 Image(nsImage: img).resizable().aspectRatio(contentMode: .fit).frame(height: 150)
-                    .clipShape(RoundedRectangle(cornerRadius: 8)).overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(P.rule2))
+                    .clipShape(RoundedRectangle(cornerRadius: P.r(8))).overlay(RoundedRectangle(cornerRadius: P.r(8)).strokeBorder(P.rule2))
             }
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
@@ -518,7 +518,7 @@ struct Replay: View {
         VStack(alignment: .leading, spacing: 8) {
             if let path = steps[i].image, let img = NSImage(contentsOfFile: path) {
                 Image(nsImage: img).resizable().aspectRatio(contentMode: .fit).frame(maxHeight: 300)
-                    .clipShape(RoundedRectangle(cornerRadius: 8)).overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(P.rule2))
+                    .clipShape(RoundedRectangle(cornerRadius: P.r(8))).overlay(RoundedRectangle(cornerRadius: P.r(8)).strokeBorder(P.rule2))
             }
             HStack(spacing: 10) {
                 Text("\(i + 1)/\(steps.count)").font(.system(size: 11.5).monospacedDigit()).foregroundStyle(P.dim)
@@ -532,7 +532,7 @@ struct Replay: View {
         .onKeyPress(.leftArrow) { index.value = max(0, index.value - 1); return .handled }
         .onKeyPress(.rightArrow) { index.value = min(Double(steps.count - 1), index.value + 1); return .handled }
         .padding(12)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(P.ink1))
+        .background(RoundedRectangle(cornerRadius: P.r(12), style: .continuous).fill(P.ink1))
     }
 }
 

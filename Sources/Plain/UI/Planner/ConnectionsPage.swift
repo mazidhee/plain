@@ -192,7 +192,7 @@ struct ConnectionsPage: View {
                 Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(P.dim)
             }
             .padding(.horizontal, 11).frame(height: 30)
-            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(P.ink3))
+            .background(RoundedRectangle(cornerRadius: P.r(7), style: .continuous).fill(P.ink3))
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
@@ -216,9 +216,9 @@ struct ConnectionsPage: View {
                         let on = !hidden.contains(c.calendarIdentifier)
                         Button { planner.showMacCalendar(c, !on) } label: {
                             HStack(spacing: 10) {
-                                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                RoundedRectangle(cornerRadius: P.r(4), style: .continuous)
                                     .fill(on ? Color(cgColor: c.cgColor) : .clear)
-                                    .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Color(cgColor: c.cgColor), lineWidth: 1.5))
+                                    .overlay(RoundedRectangle(cornerRadius: P.r(4), style: .continuous).strokeBorder(Color(cgColor: c.cgColor), lineWidth: 1.5))
                                     .overlay(Image(systemName: "checkmark").font(.system(size: 8, weight: .heavy)).foregroundStyle(.white).opacity(on ? 1 : 0))
                                     .frame(width: 14, height: 14)
                                 Text(c.title).font(.system(size: 13)).foregroundStyle(on ? P.cream : P.dust)
@@ -262,7 +262,7 @@ struct ConnectionsPage: View {
                     Text("Copied. Paste it on the Microsoft page that just opened, then sign in with your work account.")
                         .font(.system(size: 12.5)).foregroundStyle(P.dust).fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(14).background(RoundedRectangle(cornerRadius: 10).fill(P.ink2)).padding(.horizontal, 16).padding(.bottom, 14)
+                .padding(14).background(RoundedRectangle(cornerRadius: P.r(10)).fill(P.ink2)).padding(.horizontal, 16).padding(.bottom, 14)
             }
             if showOutlookSetup.value {
                 SetupBox(steps: [
@@ -415,8 +415,8 @@ struct SCard<Content: View>: View {
                 Text(title.uppercased()).font(.system(size: 11, weight: .semibold)).tracking(0.7).foregroundStyle(P.dim).padding(.leading, 2)
             }
             VStack(alignment: .leading, spacing: 0) { content }
-                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(P.ink1))
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(P.rule))
+                .background(RoundedRectangle(cornerRadius: P.r(12), style: .continuous).fill(P.ink1))
+                .overlay(RoundedRectangle(cornerRadius: P.r(12), style: .continuous).strokeBorder(P.rule))
             if let footer {
                 Text(footer).font(.system(size: 12)).foregroundStyle(P.dim).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 2)
             }
@@ -453,7 +453,7 @@ struct SRow<Trailing: View>: View {
                 }
                 .foregroundStyle(.white)
                 .frame(width: 30, height: 30)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(hex: icon.bg)))
+                .background(RoundedRectangle(cornerRadius: P.r(8), style: .continuous).fill(Color(hex: icon.bg)))
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(P.cream).fixedSize(horizontal: false, vertical: true)
@@ -495,8 +495,8 @@ struct Notice: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 14).padding(.vertical, 11)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(tone.opacity(0.1)))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(tone.opacity(0.25)))
+        .background(RoundedRectangle(cornerRadius: P.r(10), style: .continuous).fill(tone.opacity(0.1)))
+        .overlay(RoundedRectangle(cornerRadius: P.r(10), style: .continuous).strokeBorder(tone.opacity(0.25)))
     }
 }
 
@@ -514,7 +514,7 @@ struct MinuteStepper: View {
             button("plus", value + step <= range.upperBound) { value += step }
         }
         .frame(height: 28)
-        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(P.ink3))
+        .background(RoundedRectangle(cornerRadius: P.r(7), style: .continuous).fill(P.ink3))
     }
 
     private func button(_ s: String, _ ok: Bool, _ act: @escaping () -> Void) -> some View {
@@ -583,8 +583,8 @@ struct YouSection: View {
                 PButton(p.isEmpty ? "Set up with \(name)" : "Tell \(name) more", p.isEmpty ? .primary : .normal) { planner.startProfileSetup() }
             }
             .padding(16)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(P.ink2))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(P.rule2))
+            .background(RoundedRectangle(cornerRadius: P.r(12), style: .continuous).fill(P.ink2))
+            .overlay(RoundedRectangle(cornerRadius: P.r(12), style: .continuous).strokeBorder(P.rule2))
             .padding(.bottom, 28)
 
             SCard(title: "Sleep") {
@@ -689,15 +689,15 @@ struct SetupBox: View {
                     Text(f.0).font(.system(size: 12.5)).foregroundStyle(P.dim).frame(width: 90, alignment: .leading)
                     TextField("", text: f.1).textFieldStyle(.plain).font(.system(size: 12.5, design: .monospaced)).foregroundStyle(P.cream)
                         .padding(.horizontal, 10).padding(.vertical, 6)
-                        .background(RoundedRectangle(cornerRadius: 7).fill(P.ink3))
+                        .background(RoundedRectangle(cornerRadius: P.r(7)).fill(P.ink3))
                 }
             }
             Text(note).font(.system(size: 12)).foregroundStyle(P.dim).fixedSize(horizontal: false, vertical: true)
             HStack { Spacer(); PButton(done, .primary, action: onDone).disabled(fields.contains { $0.1.wrappedValue.trimmingCharacters(in: .whitespaces).isEmpty }) }
         }
         .padding(16)
-        .background(RoundedRectangle(cornerRadius: 12).fill(P.ink2))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(P.rule2))
+        .background(RoundedRectangle(cornerRadius: P.r(12)).fill(P.ink2))
+        .overlay(RoundedRectangle(cornerRadius: P.r(12)).strokeBorder(P.rule2))
         .padding(.bottom, 16)
     }
 }
@@ -725,14 +725,14 @@ struct Segmented: View {
                 Button { value = o.0 } label: {
                     Text(o.1).font(.system(size: 12.5)).foregroundStyle(value == o.0 ? P.cream : P.dust)
                         .padding(.horizontal, 10).padding(.vertical, 4)
-                        .background(RoundedRectangle(cornerRadius: 6).fill(value == o.0 ? P.ink3 : .clear))
+                        .background(RoundedRectangle(cornerRadius: P.r(6)).fill(value == o.0 ? P.ink3 : .clear))
                 }
                 .buttonStyle(.plain)
             }
         }
         .padding(2)
-        .background(RoundedRectangle(cornerRadius: 8).fill(P.ink2))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(P.rule2))
+        .background(RoundedRectangle(cornerRadius: P.r(8)).fill(P.ink2))
+        .overlay(RoundedRectangle(cornerRadius: P.r(8)).strokeBorder(P.rule2))
     }
 }
 

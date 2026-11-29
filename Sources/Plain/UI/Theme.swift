@@ -31,8 +31,9 @@ enum Theme {
         }
     }
 
+    /// The menu bar's type: rounded in soft themes, the plain system face in crisp ones.
     static func rounded(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
-        .system(size: size, weight: weight, design: .rounded)
+        .system(size: size, weight: weight, design: P.style.radius >= 0.9 || P.current == PTheme.ember.palette ? .rounded : .default)
     }
 }
 

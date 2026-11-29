@@ -1,0 +1,80 @@
+<!doctype html>
+<!-- Five design directions for Plain. Tokens drawn from open-source agent apps: Hermes Agent (MIT), Goose (Apache-2.0),
+     Jan (Apache-2.0), lobe-ui (MIT); Zed, Cherry Studio, Khoj and Open WebUI were studied for ideas only. -->
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plain design directions</title>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;1,6..72,400&family=JetBrains+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500&family=Big+Shoulders+Stencil+Display:wght@800&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0b0b0c;color:#eee;font-family:-apple-system,system-ui,sans-serif}
+header{padding:36px 40px 10px}h1{margin:0;font-size:26px}header p{color:#999;margin:6px 0 0;max-width:760px;line-height:1.5}
+nav{position:sticky;top:0;z-index:9;background:#0b0b0cee;padding:12px 40px;display:flex;gap:18px;border-bottom:1px solid #222}nav a{color:#9db4ff;text-decoration:none;font-size:14px}
+section.dir{padding:34px 40px}
+.dir h2{margin:0;font-size:20px}.dir .mood{color:#aaa;margin:4px 0 4px}.dir .from{color:#777;font-size:12px;margin-bottom:16px}
+.win{display:grid;grid-template-columns:200px 1fr 300px;height:600px;border-radius:12px;overflow:hidden;box-shadow:0 30px 80px rgba(0,0,0,.55);max-width:1240px}
+.sb{padding:44px 12px 12px;display:flex;flex-direction:column;gap:2px;font-size:13px}
+.sb .it{padding:6px 10px}.sb .lbl{margin:14px 10px 4px;font-size:11px}
+.main{padding:28px 32px;overflow:hidden}
+.side{padding:20px 16px;display:flex;flex-direction:column;gap:10px;font-size:13px}
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:14px 0}
+.tile{padding:10px 12px}.tile b{display:block;font-size:20px}.tile span{font-size:11px;opacity:.7}
+.strip{height:30px;position:relative;margin:4px 0 16px}.strip i{position:absolute;top:4px;height:22px}
+.card{padding:12px 14px;margin-bottom:10px;font-size:13px;line-height:1.5}
+.card .h{font-size:11px;margin-bottom:6px}
+.composer{margin-top:auto;display:flex;align-items:center;gap:8px;padding:8px 10px}
+.composer span{flex:1;opacity:.5}
+.send{width:24px;height:24px;display:grid;place-items:center;font-size:12px}
+.chip{display:inline-block;padding:2px 8px;font-size:11px;margin:2px 4px 2px 0}
+</style>
+</head>
+<body>
+<header><h1>Plain: five design directions</h1><p>The same day in five looks. Every one of these is already a theme you can pick in Plain (Settings → Appearance), and you can change any colour, the accent and the corner shape there.</p></header>
+<nav><a href="#nous">Nous (Hermes)</a><a href="#hearth">Hearth</a><a href="#console">Console</a><a href="#almanac">Almanac</a><a href="#vibrancy">Vibrancy</a></nav>
+<div id="dirs"></div>
+<script>
+const D=[
+{id:'nous',name:'Nous',mood:'Airy and precise, like Hermes Agent: one blue, tiny corners, small-caps labels.',from:'Hermes Agent desktop (MIT): nous-alt theme, dithered labels, status bar.',
+ bg:'#F8FAFF',side:'#F3F7FF',card:'#FFFFFF',line:'rgba(0,83,253,.12)',t1:'#17171A',t2:'#666678',acc:'#0053FD',ink:'#fff',r:3,font:'-apple-system,system-ui',head:'"Big Shoulders Stencil Display"',headSize:34,caps:true,user:'rgba(0,83,253,.06)'},
+{id:'hearth',name:'Hearth',mood:'Soft, warm and kind: a morning paper planner that talks back.',from:'Jan (Apache-2.0) coral and 10px radius; Open WebUI shimmer status; Khoj step icons.',
+ bg:'#FBF7F2',side:'#F4EDE4',card:'#FFFFFF',line:'#EADFD3',t1:'#2B2420',t2:'#6E625A',acc:'#E8694A',ink:'#fff',r:16,font:'Figtree',head:'Fraunces',headSize:34,caps:false,user:'#FCE6DE'},
+{id:'console',name:'Console',mood:'Dense, mono and honest: Wren as a well-kept log.',from:'Goose (Apache-2.0) mono theme and flat tool rows; Zed One Dark palette and plan checklist (ideas).',
+ bg:'#1A1C21',side:'#16181C',card:'#22252B',line:'#3B414D',t1:'#DCE0E5',t2:'#A9AFBC',acc:'#A1C181',ink:'#14170F',r:2,font:'"JetBrains Mono"',head:'"JetBrains Mono"',headSize:20,caps:true,user:'transparent'},
+{id:'almanac',name:'Almanac',mood:'A printed daybook: paper, ink and one oxblood mark.',from:'lobe-ui (MIT) monochrome scale; thinking as quiet prose; serif reading face.',
+ bg:'#F7F5F0',side:'#EFECE5',card:'#FFFFFF',line:'#DDD8CE',t1:'#1A1918',t2:'#5C5850',acc:'#9E2B25',ink:'#fff',r:4,font:'"IBM Plex Sans"',head:'Newsreader',headSize:38,caps:false,user:'transparent'},
+{id:'vibrancy',name:'Vibrancy',mood:'Glassy and alive, part of macOS: colour from the wallpaper, violet for Wren.',from:'Cherry Studio translucent surfaces and "Thought for Ns" (ideas); Goose violet (Apache-2.0).',
+ bg:'linear-gradient(135deg,#2b1d4a,#16213a 55%,#0f2a33)',side:'rgba(255,255,255,.05)',card:'rgba(255,255,255,.08)',line:'rgba(255,255,255,.10)',t1:'#F5F5F7',t2:'#A1A1AA',acc:'#A277FF',ink:'#140A2E',r:18,font:'-apple-system,system-ui',head:'-apple-system,system-ui',headSize:30,caps:false,user:'linear-gradient(135deg,#7C5CFF,#A277FF)'}];
+const el=document.getElementById('dirs');
+for(const d of D){
+ const lbl=(t)=>d.caps?`<div class="lbl" style="color:${d.acc};letter-spacing:.16em;text-transform:uppercase;font-weight:600;font-size:10px">▦ ${t}</div>`:`<div class="lbl" style="color:${d.t2};font-weight:600">${t}</div>`;
+ const card=(h,b)=>`<div class="card" style="background:${d.card};border:1px solid ${d.line};border-radius:${d.r}px;color:${d.t1}">${d.caps?`<div class="h" style="color:${d.acc};letter-spacing:.14em;text-transform:uppercase;font-weight:600;font-size:10px">${h}</div>`:`<div class="h" style="color:${d.t2};font-weight:600;font-size:12px">${h}</div>`}${b}</div>`;
+ const tile=(b,s)=>`<div class="tile" style="background:${d.card};border:1px solid ${d.line};border-radius:${d.r}px;color:${d.t1}"><b>${b}</b><span>${s}</span></div>`;
+ el.insertAdjacentHTML('beforeend',`<section class="dir" id="${d.id}"><h2>${d.name}</h2><p class="mood">${d.mood}</p><p class="from">${d.from}</p>
+ <div class="win" style="background:${d.bg};font-family:${d.font};color:${d.t1}">
+  <aside class="sb" style="background:${d.side};border-right:1px solid ${d.line}">
+   <div class="it" style="background:${d.card};border-radius:${Math.min(d.r,8)}px;font-weight:600">Today</div><div class="it" style="color:${d.t2}">Brief</div><div class="it" style="color:${d.t2}">Schedule</div><div class="it" style="color:${d.t2}">School</div><div class="it" style="color:${d.t2}">Chat</div>
+   ${lbl('Due soon')}<div class="it" style="color:${d.t2}">ECN 451 past questions</div><div class="it" style="color:${d.t2}">Leke's report</div>
+  </aside>
+  <main class="main">
+   <div style="font-size:11px;letter-spacing:.12em;color:${d.acc};font-weight:600">MONDAY 30 NOVEMBER</div>
+   <div style="font-family:${d.head};font-size:${d.headSize}px;line-height:1.15;margin:6px 0 4px;${d.id==='nous'?`text-transform:uppercase;letter-spacing:.05em;color:${d.acc}`:''}">${d.id==='console'?'> morning. 3 classes, 451 to practise.':'Morning, Divine.'}</div>
+   <div style="color:${d.t2};font-size:14px">${d.id==='almanac'?'<i>Three classes, an hour and three quarters of study, and one thing that needs you before nine.</i>':'Three classes, ECN 451 to practise, one thing needs you before 9.'}</div>
+   <div class="tiles">${tile('56','days to exams')}${tile('2 of 3','classes')}${tile('1h 45m','study')}${tile('06:35','first: Tide')}</div>
+   <div class="strip" style="background:${d.card};border-radius:${Math.min(d.r,8)}px;border:1px solid ${d.line}">
+    <i style="left:4%;width:14%;background:#7DB7DA;border-radius:${Math.min(d.r,6)}px"></i><i style="left:20%;width:12%;background:#E39A62;border-radius:${Math.min(d.r,6)}px"></i><i style="left:34%;width:8%;background:#7DB7DA;border-radius:${Math.min(d.r,6)}px"></i><i style="left:44%;width:10%;border:1px dashed #B8A0E3;border-radius:${Math.min(d.r,6)}px"></i><i style="left:56%;width:12%;background:#B8A0E3;border-radius:${Math.min(d.r,6)}px"></i><i style="left:70%;width:12%;background:#B8A0E3;border-radius:${Math.min(d.r,6)}px"></i><i style="left:30%;top:-3px;width:2px;height:36px;background:${d.acc}"></i>
+   </div>
+   ${card('Needs you',`Lunch is between the 451 block and the 12:30 Zoom. Cook or keep it quick?<div style="margin-top:8px"><span class="chip" style="background:${d.acc};color:${d.ink};border-radius:${Math.min(d.r,99)}px">Plantain and eggs · my pick</span><span class="chip" style="border:1px solid ${d.line};border-radius:${Math.min(d.r,99)}px">Pasta</span></div>`)}
+   ${card('While you were away','14 messages in Economics set 2k27: ECN 459 holds 4pm in R002 · Leke wants the demographics report')}
+  </main>
+  <aside class="side" style="border-left:1px solid ${d.line};background:${d.id==='vibrancy'?'rgba(255,255,255,.04)':'transparent'}">
+   <div style="font-weight:600">Wren</div>
+   <div style="align-self:flex-end;background:${d.user};${d.id==='console'||d.id==='almanac'?'':'padding:7px 11px;'}border-radius:${d.r}px;${d.id==='vibrancy'?'color:#fff':''}${d.id==='almanac'?'font-style:italic;text-align:right':''}">${d.id==='console'?'> plan tomorrow properly':'Plan tomorrow properly'}</div>
+   <div style="color:${d.t2};font-size:12px">${d.id==='console'?'● look_at_day · 8 sources · 14s':d.id==='almanac'?'<i>Checked calendar, class chat, Tide and food ¹</i>':'✓ Looked at your calendar, class chat, Tide and food'}</div>
+   <div style="line-height:1.5">${d.id==='almanac'?'<span style="font-family:Newsreader;font-size:16px">Monday is saved. The free 457 slot went to Leke\'s report.</span>':'Monday is saved. The free 457 slot went to Leke\'s report, and I\'ll check in at 12:15.'}</div>
+   <div class="composer" style="background:${d.card};border:1px solid ${d.line};border-radius:${d.r}px"><span>${d.id==='console'?'wren> ':''}Tell Wren anything…</span><div class="send" style="background:${d.acc};color:${d.ink};border-radius:50%">↑</div></div>
+  </aside>
+ </div></section>`);
+}
+</script>
+</body>
+</html>

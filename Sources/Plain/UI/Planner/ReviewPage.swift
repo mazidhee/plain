@@ -151,7 +151,7 @@ struct ReviewPage: View {
     }
 
     private var card: some View {
-        RoundedRectangle(cornerRadius: 12, style: .continuous).fill(P.ink1).overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(P.rule))
+        RoundedRectangle(cornerRadius: P.r(12), style: .continuous).fill(P.ink1).overlay(RoundedRectangle(cornerRadius: P.r(12), style: .continuous).strokeBorder(P.rule))
     }
 
     private func header(_ t: String) -> some View {

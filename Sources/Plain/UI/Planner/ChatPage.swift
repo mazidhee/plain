@@ -50,8 +50,8 @@ struct ChatHistory: View {
                 }
             }
             .padding(.horizontal, 10).frame(height: 30)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(P.ink2))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(P.rule2))
+            .background(RoundedRectangle(cornerRadius: P.r(8), style: .continuous).fill(P.ink2))
+            .overlay(RoundedRectangle(cornerRadius: P.r(8), style: .continuous).strokeBorder(P.rule2))
             .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 8)
 
             ScrollView {
@@ -94,8 +94,8 @@ struct ChatHistory: View {
             TextField("", text: $renameText.value, onCommit: { planner.renameChat(c.id, renameText.value); renaming.value = nil })
                 .textFieldStyle(.plain).font(.system(size: 13, weight: .medium)).foregroundStyle(P.cream)
                 .padding(.horizontal, 10).frame(height: 34)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(P.ink3))
-                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(P.lamp.opacity(0.6)))
+                .background(RoundedRectangle(cornerRadius: P.r(8), style: .continuous).fill(P.ink3))
+                .overlay(RoundedRectangle(cornerRadius: P.r(8), style: .continuous).strokeBorder(P.lamp.opacity(0.6)))
                 .onExitCommand { renaming.value = nil }
         } else if confirmDelete.value == c.id {
             HStack(spacing: 8) {
@@ -105,7 +105,7 @@ struct ChatHistory: View {
                 PButton("Delete") { planner.deleteChat(c.id); confirmDelete.value = nil }
             }
             .padding(.horizontal, 10).padding(.vertical, 6)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(P.busy.opacity(0.12)))
+            .background(RoundedRectangle(cornerRadius: P.r(8), style: .continuous).fill(P.busy.opacity(0.12)))
         } else {
             ChatRow(chat: c, on: on) { planner.openChat(c.id) }
                 .onTapGesture(count: 2) { startRename(c) }
@@ -147,7 +147,7 @@ struct ChatRow: View {
             }
             .padding(.horizontal, 10).padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(on ? P.ink3 : hover.value ? P.ink2 : .clear))
+            .background(RoundedRectangle(cornerRadius: P.r(8), style: .continuous).fill(on ? P.ink3 : hover.value ? P.ink2 : .clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

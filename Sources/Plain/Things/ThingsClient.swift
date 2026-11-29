@@ -97,6 +97,12 @@ final class ThingsClient {
     }
 
     private func send(_ method: String, _ path: String, query: [String: String], body: Any?) async throws -> Any? {
+        // Test runs (PLAIN_NO_SEND=1, or a scratch PLAIN_DATA_DIR) read the real Things but never change it.
+        if method != "GET", Outbound.dryRun || ProcessInfo.processInfo.environment["PLAIN_DATA_DIR"] != nil, Self.configOverride == nil,
+           ProcessInfo.processInfo.environment["PLAIN_THINGS_CONFIG"] == nil {
+            ClaudeCLI.log("dry run: Things \(method) \(path) not sent")
+            throw ThingsError.unreachable("test run: Things isn't changed")
+        }
         guard let config = Self.loadConfig() else { throw ThingsError.notConfigured }
         var comps = URLComponents(url: config.baseURL.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
         if !query.isEmpty { comps.queryItems = query.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) } }

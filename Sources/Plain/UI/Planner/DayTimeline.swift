@@ -58,7 +58,7 @@ struct DayTimeline: View {
                             }
                             // Teams status lane
                             ForEach(blocks.filter { $0.state != .removed && $0.source == .wren || $0.isFixed && $0.state != .removed }) { b in
-                                RoundedRectangle(cornerRadius: 1.5)
+                                RoundedRectangle(cornerRadius: P.r(1.5))
                                     .fill(b.busy ? P.busy : P.free)
                                     .opacity(b.kind == .rest ? 0.35 : 0.9)
                                     .frame(width: 3, height: max(4, CGFloat(b.minutes) / 60 * Self.hour - 3))
@@ -168,7 +168,7 @@ struct SkyRail: View {
         f.setLocalizedDateFormatFromTemplate("j:mm")
         return GeometryReader { geo in
             ZStack(alignment: .top) {
-                RoundedRectangle(cornerRadius: 5).fill(LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom))
+                RoundedRectangle(cornerRadius: P.r(5)).fill(LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom))
                 PixelDisc(lit: 1, sun: true)
                     .frame(width: 14, height: 14)
                     .offset(y: at(set) * geo.size.height - 7)
@@ -263,13 +263,13 @@ struct BlockView: View {
                 .padding(.vertical, 6)
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: P.r(8), style: .continuous))
         .onHover { hover.value = $0 }
         .help("\(block.title), \(Day.range(block.start, block.end))")
     }
 
     @ViewBuilder private func background(_ c: Color, rest: Bool, removed: Bool) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: P.r(8), style: .continuous)
         if rest {
             shape.fill(Color.clear)
                 .overlay(Hatch().stroke(P.rule, lineWidth: 1).clipShape(shape))

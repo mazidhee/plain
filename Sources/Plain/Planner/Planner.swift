@@ -198,6 +198,8 @@ final class Planner: ObservableObject {
     @Published var working: String?
     /// A check-back turn is running.
     var checkingBack = false
+    /// Something sent from the phone is being read.
+    var capturing = false
     @Published private(set) var problem: String?
     @Published private(set) var claudeProblem: String?
     @Published private(set) var thingsOK = false
@@ -237,6 +239,9 @@ final class Planner: ObservableObject {
 
     /// The calendar Wren writes to: a direct Outlook sign-in when there is one, else the calendar
     /// picked from this Mac, else Google.
+    /// A test run against a scratch data folder or with PLAIN_NO_SEND: reads real sources, changes nothing.
+    static var testRun: Bool { Outbound.dryRun || ProcessInfo.processInfo.environment["PLAIN_DATA_DIR"] != nil }
+
     var writeAccount: CalendarAccount? {
         if outlook.isConnected { return outlook }
         if mac.isConnected, mac.writeCalendar != nil { return mac }
@@ -276,6 +281,7 @@ final class Planner: ObservableObject {
         checkMailIfDue(now)
         Heartbeat.tick(self, now: now)
         checkBacksDue(now)
+        captureTick()
         Dream.runIfDue(self, now: now)
         Briefs.tick(self, now: now)
         dailyReviewIfDue(now)
@@ -866,7 +872,8 @@ final class Planner: ObservableObject {
         let finalChecks = checks
         await MainActor.run { self.planChecks[p.day] = finalChecks }
         p.approvedAt = Date()
-        let acct = writeAccount
+        // Test runs never write the calendar.
+        let acct = Self.testRun ? nil : writeAccount
         var written = 0, steps: [String] = [], failures: [String] = []
         // Remove what an earlier approval of this day wrote, so a replan moves instead of doubling.
         if let old, let acct {
@@ -1721,6 +1728,10 @@ final class Planner: ObservableObject {
          attendance rules are in the notes). For course details read school or school_file; record exam dates \
          and changes with set_course. When they say they're not going to a class ("skipping 455 Thursday", \
          "I never go to the 457 Zoom"), call skip_class and plan over that time; mention an attendance rule once.
+      Done already? look_at_day lists "Signs of work already done" (Claude Code, git, terminal, pages, files). If a \
+         to-do looks finished, don't plan it: ask once with "ask" ("Looks like you finished the engagement dashboard \
+         in Claude Code yesterday. Tick it off?" options: Done / Still going / Not this one). If it's partly done, plan \
+         only what's left and say so. Never remind them of work they've clearly done; check worked_on first.
       6. Set 1-3 check_back moments where the day can go wrong (before a meal you planned to cook, the end of \
          the main study block, mid-afternoon) so you can come back, see what happened and adjust.
       Still save routines and profile facts they gave.

@@ -42,8 +42,8 @@ struct CheckInSheet: View {
             }
             .frame(width: 760)
             .background(P.ink1)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(P.rule2))
+            .clipShape(RoundedRectangle(cornerRadius: P.r(18), style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: P.r(18), style: .continuous).strokeBorder(P.rule2))
             .shadow(color: .black.opacity(0.6), radius: 60, y: 30)
             .animation(.easeOut(duration: 0.25), value: c.phase)
         }
@@ -160,8 +160,8 @@ struct QuestionStep: View {
                         .font(.system(size: 13.5))
                         .frame(height: 64)
                         .padding(12)
-                        .background(RoundedRectangle(cornerRadius: 10).fill(P.ink2))
-                        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(P.rule2))
+                        .background(RoundedRectangle(cornerRadius: P.r(10)).fill(P.ink2))
+                        .overlay(RoundedRectangle(cornerRadius: P.r(10)).strokeBorder(P.rule2))
                         .onAppear { note.value = checkIn.note }
                     } else {
                         VStack(spacing: 8) {
@@ -228,14 +228,14 @@ struct BlocksEditor: View {
                             .font(.system(size: 12.5)).foregroundStyle(P.dust)
                     }
                     Spacer()
-                    RoundedRectangle(cornerRadius: 5).fill(checkIn.wrenDecides ? P.lamp : .clear)
-                        .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(checkIn.wrenDecides ? P.lamp : P.rule2, lineWidth: 1.5))
+                    RoundedRectangle(cornerRadius: P.r(5)).fill(checkIn.wrenDecides ? P.lamp : .clear)
+                        .overlay(RoundedRectangle(cornerRadius: P.r(5)).strokeBorder(checkIn.wrenDecides ? P.lamp : P.rule2, lineWidth: 1.5))
                         .overlay(Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(P.lampInk).opacity(checkIn.wrenDecides ? 1 : 0))
                         .frame(width: 16, height: 16)
                 }
                 .padding(.horizontal, 14).padding(.vertical, 12)
-                .background(RoundedRectangle(cornerRadius: 10).fill(checkIn.wrenDecides ? P.lamp.opacity(0.08) : P.ink2))
-                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(checkIn.wrenDecides ? P.lamp : P.rule2))
+                .background(RoundedRectangle(cornerRadius: P.r(10)).fill(checkIn.wrenDecides ? P.lamp.opacity(0.08) : P.ink2))
+                .overlay(RoundedRectangle(cornerRadius: P.r(10)).strokeBorder(checkIn.wrenDecides ? P.lamp : P.rule2))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -273,8 +273,8 @@ struct BlocksEditor: View {
                     .buttonStyle(.plain).help("Remove this block")
                 }
                 .padding(.horizontal, 12).padding(.vertical, 8)
-                .background(RoundedRectangle(cornerRadius: 10).fill(P.ink2))
-                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(bad.contains(i) ? P.busy.opacity(0.8) : P.rule2))
+                .background(RoundedRectangle(cornerRadius: P.r(10)).fill(P.ink2))
+                .overlay(RoundedRectangle(cornerRadius: P.r(10)).strokeBorder(bad.contains(i) ? P.busy.opacity(0.8) : P.rule2))
             }
         }
     }
@@ -300,13 +300,13 @@ struct KindToggle: View {
                     }
                     .foregroundStyle(kind == k ? P.cream : P.dim)
                     .padding(.horizontal, 10).padding(.vertical, 4)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(kind == k ? P.ink3 : .clear))
+                    .background(RoundedRectangle(cornerRadius: P.r(6)).fill(kind == k ? P.ink3 : .clear))
                 }
                 .buttonStyle(.plain)
             }
         }
         .padding(2)
-        .background(RoundedRectangle(cornerRadius: 8).fill(P.ink1))
+        .background(RoundedRectangle(cornerRadius: P.r(8)).fill(P.ink1))
     }
 }
 
@@ -328,19 +328,19 @@ struct ChoiceRow: View {
                 }
                 Spacer()
                 if multi {
-                    RoundedRectangle(cornerRadius: 5).fill(on ? P.lamp : .clear)
-                        .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(on ? P.lamp : P.rule2, lineWidth: 1.5))
+                    RoundedRectangle(cornerRadius: P.r(5)).fill(on ? P.lamp : .clear)
+                        .overlay(RoundedRectangle(cornerRadius: P.r(5)).strokeBorder(on ? P.lamp : P.rule2, lineWidth: 1.5))
                         .overlay(Text(order.map(String.init) ?? "").font(.system(size: 10, weight: .bold)).foregroundStyle(P.lampInk))
                         .frame(width: 16, height: 16)
                 } else if index < 9 {
                     Text("\(index + 1)").font(.system(size: 11.5)).foregroundStyle(P.dim)
                         .padding(.horizontal, 6).padding(.vertical, 1)
-                        .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(P.rule2))
+                        .overlay(RoundedRectangle(cornerRadius: P.r(5)).strokeBorder(P.rule2))
                 }
             }
             .padding(.horizontal, 14).padding(.vertical, 12)
-            .background(RoundedRectangle(cornerRadius: 10).fill(on ? P.lamp.opacity(0.08) : P.ink2))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(on ? P.lamp : hover.value ? Color(hex: 0x5a4a3d) : P.rule2))
+            .background(RoundedRectangle(cornerRadius: P.r(10)).fill(on ? P.lamp.opacity(0.08) : P.ink2))
+            .overlay(RoundedRectangle(cornerRadius: P.r(10)).strokeBorder(on ? P.lamp : hover.value ? Color(hex: 0x5a4a3d) : P.rule2))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -466,7 +466,7 @@ struct MiniBlock: View {
     var block: PlanBlock
     var body: some View {
         let c = P.color(block.kind)
-        let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: P.r(5), style: .continuous)
         let tall = CGFloat(block.minutes) >= 26
         ZStack(alignment: .leading) {
             if block.kind == .rest {

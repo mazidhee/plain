@@ -660,7 +660,12 @@ enum SelfTest {
         let wl = WakeListener { _ in }
         check(wl.after("Hey Wren play some music") == "play some music" && wl.after("hey ren, what's next") == "what's next" && wl.after("hey Rin") == "" && wl.after("hello there") == nil && wl.after("hey friend") == nil, "wake phrase")
         check(Shortcut.voiceDefault.label == "⌃⌥W", "voice shortcut default")
-        check(PTheme.allCases.count == 7 && !PTheme.paper.palette.dark && PTheme.midnight.palette.dark, "themes")
+        check(PTheme.allCases.count == 15 && !PTheme.paper.palette.dark && PTheme.midnight.palette.dark && !PTheme.nous.palette.dark && PTheme.nousDark.palette.dark, "themes")
+        let seeds = ThemeSeeds(id: "t", name: "T", background: 0xFFFFFF, sidebar: nil, text: 0x000000, accent: 0x0053FD, danger: 0xFF0000, success: 0x00AA00, dark: false)
+        let d = seeds.derive()
+        check(d.ink0 == 0xFFFFFF && d.cream == 0 && d.lamp == 0x0053FD && d.lampInk == 0xFFFFFF && luminance(d.dust) < luminance(d.dim) && luminance(d.rule2) < luminance(d.rule), "themes: derived from seeds (quiet text and lines step toward the background)")
+        check(mix(0x000000, 0xFFFFFF, 0.5) == 0x808080 && UInt32(hexString: "#0053FD") == 0x0053FD && UInt32(0x0053FD).hexString == "#0053FD", "themes: colour mixing and hex")
+        check(WorkEvidence.keywords("Create practice metabase dashbaords") == ["practice", "metabase", "dashbaords"] && WorkEvidence.keywords("do the work") == [], "work evidence: distinctive words only")
                 let lday = Day.date("2031-11-17")!
         func lb(_ id: String, _ a: String, _ e: String) -> PlanBlock { var x = PlanBlock(kind: .work, title: id, start: Day.at(lday, a)!, end: Day.at(lday, e)!, busy: true); x.id = id; return x }
         let ln = DayTimeline.lanes([lb("a", "11:00", "11:30"), lb("b", "11:15", "11:45"), lb("c", "11:50", "12:00"), lb("d", "11:30", "11:40")])

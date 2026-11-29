@@ -65,7 +65,7 @@ struct AgendaCard: View {
 
     private func title(_ b: PlanBlock) -> some View {
         HStack(spacing: Space.s) {
-            RoundedRectangle(cornerRadius: 2).fill(P.color(b.kind)).frame(width: 3, height: 16)
+            RoundedRectangle(cornerRadius: P.r(2)).fill(P.color(b.kind)).frame(width: 3, height: 16)
             Text(b.title).font(TypeScale.bodyStrong).foregroundStyle(Theme.text).lineLimit(2)
             if let n = b.note, !n.isEmpty, !b.isFocusable { Text(n).font(TypeScale.meta).foregroundStyle(Theme.faint).lineLimit(1) }
         }
