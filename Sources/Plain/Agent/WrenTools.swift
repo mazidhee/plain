@@ -442,6 +442,23 @@ enum WrenTools {
             let s = WorkContext.summary(hours: a.int("hours") ?? 24)
             return .read(s.isEmpty ? "Nothing recorded in that time." : s)
         },
+        WrenTool(name: "browser_tabs", summary: "The tabs open in the user's browser (Ardia, signed in to their accounts), with ids.",
+                 unavailable: { _ in ArdiaBrowser.installed ? nil : "Ardia isn't installed" }) { _, _ in .read(ArdiaBrowser.tabs()) },
+        WrenTool(name: "browser_open", summary: "Open a page in a new tab of the user's own browser (Ardia, already signed in) and read it: its text and numbered controls.",
+                 args: [("url", "the address")], unavailable: { _ in ArdiaBrowser.installed ? nil : "Ardia isn't installed" }) { _, a in
+            let r = ArdiaBrowser.open(a.s("url"))
+            return r.ok ? .read("Opened (tab id \(r.id)).\n\n" + r.text, step: "Opened \(a.s("url")) in Ardia") : .fail(r.text)
+        },
+        WrenTool(name: "browser_read", summary: "Read a tab of the user's browser again: text and numbered controls. tab: an id, or empty for the one in front.",
+                 args: [("tab?", "tab id")], unavailable: { _ in ArdiaBrowser.installed ? nil : "Ardia isn't installed" }) { _, a in
+            .read(ArdiaBrowser.read(a.s("tab")))
+        },
+        WrenTool(name: "browser_do", summary: "Act on a control in the user's browser by its number from browser_read: click, type (text), select (option text) or enter. Clicks that submit, pay, register, send or delete need the user's yes first: then pass confirmed=true.",
+                 args: [("index", "the control's number"), ("action", "click, type, select or enter"), ("text?", "what to type or which option"), ("tab?", "tab id, empty for the front one"), ("confirmed?", "true only after the user said yes to a committing click")],
+                 effect: .write, unavailable: { _ in ArdiaBrowser.installed ? nil : "Ardia isn't installed" }) { _, a in
+            let r = ArdiaBrowser.act(a.s("tab"), index: a.int("index") ?? -1, action: a.s("action").lowercased(), text: a.s("text"), confirmed: a.bool("confirmed", default: false))
+            return r.ok ? .done("\(a.s("action").capitalized) in Ardia", r.text) : .fail(r.text)
+        },
         WrenTool(name: "class_schedule", summary: "The user's classes on a day, from the school class channel on WhatsApp and the calendar.",
                  args: [("day?", "default today")]) { p, a in
             guard let d = day(a.s("day")) else { return .fail("I couldn't read the day.") }
@@ -523,6 +540,9 @@ extension WrenTools {
         case "look_at_day": return "Looking at everything for your day"
         case "check_back", "cancel_check_back": return "Setting a check-in"
         case "recall": return "Looking through your notes"
+        case "browser_tabs", "browser_open", "browser_read", "browser_do": return "Using your browser"
+        case "search_code_sessions", "my_work": return "Looking at your work"
+        case "who_is", "remember_person": return "Checking who that is"
         case "worked_on": return "Checking what you've already done"
         case "create_ritual", "list_rituals": return "Setting up a ritual"
         case "school", "school_file", "set_course", "skip_class": return "Checking your courses"

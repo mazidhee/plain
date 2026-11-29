@@ -217,3 +217,49 @@ enum PlanCheck {
         return out.filter { $0.1 > $0.0 }
     }
 }
+
+extension PlanCheck {
+    /// Classes are fixed, like meetings: every class you're going to that day goes on the plan as a locked
+    /// block (with time to get there before an in-person one), and anything planned on top of it moves off.
+    /// Returns notes for the reply.
+    static func lockClasses(_ p: inout DayPlan, on date: Date, travel: Int = UserDefaults.standard.object(forKey: "classTravelMinutes") as? Int ?? 30) -> [String] {
+        guard let t = School.load() else { return [] }
+        var notes: [String] = []
+        let slots = School.slots(t, on: date).filter { !School.skipping(t, $0.course.code, on: date) }
+        var lastInPersonEnd: Date?
+        for (c, s) in slots {
+            guard let start = Day.at(date, s.start), let end = Day.at(date, s.end) else { continue }
+            let title = "\(c.code) \(c.title)"
+            let already = p.blocks.contains { $0.state != .removed && $0.kind == .class && School.names($0.title, c.code) && abs($0.start.timeIntervalSince(start)) < 1800 }
+            let inPerson = s.online != true
+            var hard: [(Date, Date)] = [(start, end)]
+            if inPerson, travel > 0, lastInPersonEnd.map({ start.timeIntervalSince($0) > Double(travel) * 60 }) ?? true {
+                let leave = start.addingTimeInterval(-Double(travel) * 60)
+                if !p.blocks.contains(where: { $0.title.hasPrefix("Head to \(c.code)") && $0.state != .removed }) {
+                    var b = PlanBlock(kind: .class, title: "Head to \(c.code)\(s.room.map { ", \($0)" } ?? "")", start: leave, end: start, note: "Time to get there", source: .wren, busy: true, state: .kept)
+                    b.state = .kept
+                    hard.append((leave, start))
+                    clearAndNote(&p, leave, start, because: c.code, into: &notes)
+                    p.blocks.append(b)
+                }
+            }
+            if !already {
+                clearAndNote(&p, start, end, because: c.code, into: &notes)
+                let note = [s.room, s.online == true ? "online" : nil, School.attendanceWarning(c)].compactMap { $0 }.joined(separator: " · ")
+                p.blocks.append(PlanBlock(kind: .class, title: title, start: start, end: end, note: note.isEmpty ? nil : note, source: .wren, busy: true, state: .kept))
+                notes.append("Class: \(title), \(Day.range(start, end))")
+            }
+            if inPerson { lastInPersonEnd = end }
+        }
+        p.blocks.sort { $0.start < $1.start }
+        return notes
+    }
+
+    private static func clearAndNote(_ p: inout DayPlan, _ s: Date, _ e: Date, because code: String, into notes: inout [String]) {
+        let before = Set(p.blocks.filter { $0.state != .removed }.map(\.id))
+        let titles = Dictionary(p.blocks.map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a })
+        clear(&p, s, e)
+        let gone = before.subtracting(p.blocks.filter { $0.state != .removed }.map(\.id))
+        for id in gone { if let t = titles[id] { notes.append("✗ \(t) was on top of \(code), so it's off; place it elsewhere") } }
+    }
+}

@@ -183,23 +183,42 @@ enum DayLook {
         out.append("## Study (Tide)\n" + (await tide(day)))
 
         await status("Checking Things")
-        let todos = (await WrenTools.run("list_todos", [:], planner: p)).text.split(separator: "\n").map(String.init)
-        // Repeats ("Morning drills" five times) read as one line with a count.
-        var seen: [String: Int] = [:], order: [String] = []
-        for line in todos {
-            let title = line.components(separatedBy: "\"").dropFirst().first ?? line
-            if seen[title] == nil { order.append(line) }
-            seen[title, default: 0] += 1
+        // Not everything in Things is today's work: sort it the way a good planner would.
+        let all = (await p.loadTodos()) ?? []
+        let todayIDs = Set(((try? await p.things.today()) ?? []).map(\.id))
+        let weekOut = Calendar.current.date(byAdding: .day, value: 7, to: day)!
+        var seenTitles = Set<String>()
+        let unique = all.filter { seenTitles.insert($0.title.lowercased()).inserted }
+        func isIdea(_ t: PlannerTodo) -> Bool {
+            let ctx = ((t.context ?? "") + " " + (t.area ?? "")).lowercased()
+            return ["writing", "ideas", "someday", "reading list", "blog", "essay"].contains { ctx.contains($0) }
         }
-        let shown = order.prefix(25).map { line -> String in
-            let title = line.components(separatedBy: "\"").dropFirst().first ?? line
-            return (seen[title] ?? 1) > 1 ? line + " (×\(seen[title]!), repeating)" : line
+        func isProject(_ t: PlannerTodo) -> Bool {
+            let w = t.title.lowercased()
+            return ["site", "system", "agent", "dashboard", "app", "tool", "build ", "project", "platform", "faq", "pipeline"].contains { w.contains($0) } && t.deadline == nil
         }
-        out.append("## To-dos (Things), most pressing first\n" + shown.joined(separator: "\n"))
+        func line(_ t: PlannerTodo) -> String {
+            var b = ["- thingsId=\(t.id) \"\(t.title)\""]
+            if let c = t.context { b.append("in \(c)") }
+            if let d = t.deadline { b.append(t.overdue(on: day) ? "OVERDUE since \(Day.key(d))" : "due \(Day.key(d))") }
+            if t.isUrgent { b.append("URGENT") }
+            if todayIDs.contains(t.id) { b.append("in Things Today") }
+            if t.trackedMinutes > 0 { b.append("\(t.trackedMinutes) min so far") }
+            return b.joined(separator: ", ")
+        }
+        let candidates = unique.filter { t in !isIdea(t) && (todayIDs.contains(t.id) || t.isUrgent || (t.deadline.map { $0 <= weekOut } ?? false)) }
+        let projects = unique.filter { t in !isIdea(t) && !candidates.contains(t) && isProject(t) }
+        let ideas = unique.filter(isIdea)
+        let rest = unique.filter { t in !candidates.contains(t) && !projects.contains(t) && !ideas.contains(t) }
+        out.append("## To-dos for this day (in Things Today, due within a week, or urgent)\n" + (candidates.isEmpty ? "(none)" : candidates.prefix(15).map(line).joined(separator: "\n")))
+        if !projects.isEmpty { out.append("## Long-running projects (never finished in a day: offer a time-boxed session on the next step, only if they want to push it)\n" + projects.prefix(10).map(line).joined(separator: "\n")) }
+        if !rest.isEmpty { out.append("## Other open to-dos (not for this day unless they pick them)\n" + rest.prefix(12).map { "- \"\($0.title)\"" + ($0.context.map { " in \($0)" } ?? "") }.joined(separator: "\n")) }
+        if !ideas.isEmpty { out.append("## Writing ideas and someday (never plan these unless asked): " + ideas.prefix(12).map(\.title).joined(separator: "; ")) }
+        let order = (candidates + projects).map(line)
 
         // Signs they've already worked on these, so a done task isn't planned or nagged again.
         await status("Checking what you've already worked on")
-        let titles = order.prefix(14).compactMap { $0.components(separatedBy: "\"").dropFirst().first }
+        let titles = (candidates + projects).prefix(14).map(\.title)
         let signs = titles.compactMap { t in WorkEvidence.summary(t).map { "- \"\(t)\": \($0)" } }
         if !signs.isEmpty { out.append("## Signs of work already done (last 7 days)\n" + signs.joined(separator: "\n")) }
 

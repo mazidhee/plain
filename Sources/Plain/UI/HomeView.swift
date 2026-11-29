@@ -166,15 +166,16 @@ struct HomePane: View {
     var openSettings: () -> Void
     @StateObject private var customBox = Box(false)
     private var custom: Bool { get { customBox.value } nonmutating set { customBox.value = newValue } }
+    /// Rounds, count-up and time blocks stay folded until asked for.
+    @StateObject private var more = Box(false)
 
     /// The theme's accent leads; Ember keeps each mode's own colour.
     private var accent: Color { P.current == PTheme.ember.palette ? Theme.color(model.draftCategory) : P.lamp }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Space.l) {
+        VStack(alignment: .leading, spacing: Space.m) {
             header
             NeedsYouCard()
-            AgendaCard(model: model)
             BedtimeRow(bedtime: Planner.shared.bedtime)
             if let prompt = model.prompt { PromptCard(model: model, prompt: prompt) }
             if let mood = model.tideMood { tideBanner(mood) }
@@ -194,8 +195,8 @@ struct HomePane: View {
             HStack(spacing: Space.s) {
                 Button { menuOpen.toggle() } label: {
                     HStack(spacing: Space.s) {
-                        Image(systemName: model.draftCategory.symbol).font(.system(size: 15, weight: .semibold)).foregroundStyle(accent)
-                        Text(model.draftCategory.label).font(TypeScale.title).foregroundStyle(Theme.text)
+                        Image(systemName: model.draftCategory.symbol).font(.system(size: 13, weight: .semibold)).foregroundStyle(accent)
+                        Text(model.draftCategory.label).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text)
                         Image(systemName: "chevron.down").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.muted)
                             .rotationEffect(.degrees(menuOpen ? 180 : 0))
                     }
@@ -209,8 +210,8 @@ struct HomePane: View {
                 IconButton(symbol: model.sound.isPlaying ? "speaker.wave.2.fill" : "music.note", tint: model.sound.isPlaying ? accent : nil, help: "Sound") { go(.sound) }
                 IconButton(symbol: "gearshape.fill", help: "Settings", action: openSettings)
             }
-            Text(todayLine).font(TypeScale.meta).foregroundStyle(Theme.muted)
         }
+        .help(todayLine)
     }
 
     private var todayLine: String {
@@ -231,7 +232,7 @@ struct HomePane: View {
             }
             .foregroundStyle((P.current == PTheme.ember.palette ? Theme.onAccent : P.lampInk))
             .padding(.horizontal, Space.l)
-            .frame(height: 44)
+            .frame(height: 36)
             .background(RoundedRectangle(cornerRadius: Radius.button, style: .continuous).fill(accent))
         }
         .buttonStyle(PressableStyle(scale: 0.98))
@@ -270,6 +271,10 @@ struct HomePane: View {
                 .background(RoundedRectangle(cornerRadius: Radius.pill, style: .continuous).fill(Theme.card))
                 Text("min").font(TypeScale.meta).foregroundStyle(Theme.muted)
                 Spacer(minLength: 0)
+                Button(more.value ? "Less" : "More") { withAnimation(.snappy(duration: 0.2)) { more.value.toggle() } }
+                    .buttonStyle(.plain).font(.system(size: 11.5, weight: .medium)).foregroundStyle(Theme.muted)
+            }
+            if more.value || model.draftCountUp || model.draftUseRange { HStack(spacing: Space.s) {
                 OptionChip(label: "Up", symbol: "arrow.up", selected: model.draftCountUp, accent: accent) {
                     model.draftCountUp.toggle(); if model.draftCountUp { model.draftUseRange = false; custom = false }
                 }
@@ -282,8 +287,9 @@ struct HomePane: View {
                     }
                 }
                 .help("Time block: from one time to another")
-            }
-            if !model.draftCountUp && !model.draftUseRange { roundsRow }
+                Spacer(minLength: 0)
+            } }
+            if more.value && !model.draftCountUp && !model.draftUseRange { roundsRow }
             if custom && !model.draftCountUp && !model.draftUseRange {
                 HStack(spacing: Space.s) {
                     Text("Length").font(TypeScale.body).foregroundStyle(Theme.muted)

@@ -272,6 +272,8 @@ final class Planner: ObservableObject {
         Harness.shared.start(planner: self)
         bedtime.start()
         Task { await journalBackfill(days: 14) }
+        Rituals.ensureDefaults()
+        Task.detached { People.refresh(mail: await MainActor.run { self.mail }) }
     }
 
     func tick(now: Date = Date()) {
@@ -863,6 +865,8 @@ final class Planner: ObservableObject {
             let now = Date()
             let lo = max(Day.at(date, dayStart) ?? Day.at(date, 7), Calendar.current.isDateInToday(date) ? now : .distantPast)
             let hi = Day.at(date, dayEnd) ?? Day.at(date, 22)
+            // Classes first: they don't move, and nothing sits on top of them.
+            checks += PlanCheck.lockClasses(&p, on: date)
             let rules = await MainActor.run { self.planRules.removeValue(forKey: p.day) ?? [] }
             if !rules.isEmpty { checks += PlanCheck.enforce(&p, rules, from: lo, to: hi) }
             // Nothing but the wind-down runs into bedtime: late blocks move into free time earlier, or say so.
@@ -1715,15 +1719,16 @@ final class Planner: ObservableObject {
       tomorrow", "I need 1.5h prep before the demo", "fill the free hour"):
       1. Call look_at_day first: calendar, classes from their class chat, Tide study, to-dos, work waiting, food, \
          sleep and how the last days went. Don't plan from memory.
-      2. Think it through: what's fixed (classes, meetings), what's due soonest, what Tide says needs study (weak \
-         recall, topics neglected, their usual amount), the work that matters today, when and what they'll eat \
-         (what's at home and can be cooked in the time between things, never too long without food), energy \
-         (late night, heavy yesterday), and their bedtime.
-      3. If something only they can decide would change the plan (which deadline first when both can't fit, \
-         cook or buy, whether a class is on, how long they have tonight), ask with "ask" BEFORE saving: up to 4 \
-         questions in one go, each with a short "header", 2-4 "options" and your pick marked "recommended": true. \
-         Save nothing in that turn. Never ask what a tool can tell you, never ask more than once about the same \
-         thing, and if they said "you decide" or "just plan it", choose and say what you chose.
+      2. Think it through: what's fixed (classes are locked in for you, with travel time, by Plain; meetings; meals), \
+         what's actually due, what Tide says needs study, and energy. Only "To-dos for this day" are candidates. Long-running \
+         projects are never "done" in a day: if they want to push one, it gets a time-boxed session on a named next step \
+         ("Job site: 90 min on the sign-up flow"). Writing ideas and someday items are never planned unless they ask.
+      3. Check in BEFORE laying out a new day, like a good assistant: one "ask" with 2-4 short questions, each with \
+         options and your pick marked "recommended". Always cover: which projects or tasks to move forward (multi \
+         select from the real candidates and projects), anything fixed you don't know (gym or training, plans, a class \
+         they might skip), and meals if it matters (cook or buy). Save nothing in that turn. Skip the check-in only \
+         when this conversation already answered it, or they said "you decide" or "just plan it" (then choose and say \
+         what you chose). Never ask what a tool can tell you.
       4. Lay the day out YOURSELF with set_day: every block from now (or from waking, for another day) to the \
          wind-down, in long blocks with no gaps, around their calendar events, with real meals (the dish, \
          from what they have), study named by topic, work named by the actual task, honouring everything they've \
@@ -1767,6 +1772,10 @@ final class Planner: ObservableObject {
       "mailReply": {"id", "text"}: the whole reply, in their voice, signed with their first name if you know it.
     - To email or follow up with someone, return "email": {"to": [names or addresses], "subject", "body", \
       "from": "work" or "personal"}. Work matters go from work; friends, family and their own life from personal.
+    - Web tasks (registering courses, a form, checking a portal, booking): use the user's own browser with browser_open, \
+      browser_read and browser_do; they're already signed in there. Read before you act, go step by step, and before any \
+      click that submits, pays, registers or sends, ask them with "ask" and only then pass confirmed=true. If a page \
+      needs a login or a code, ask them to do that part.
     - To answer someone on Teams (they asked the user something), return "teamsReply": {"to", "question", "text"}; \
       it's shown with one-click Send. Find the answer in the user's own work first (search_code_sessions, worked_on).
     - People: "Mom", "my manager" and the like are in the People list; use who_is to find them before messaging.

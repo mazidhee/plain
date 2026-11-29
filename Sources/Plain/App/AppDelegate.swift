@@ -198,8 +198,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         guard key != lastIconKey else { return }
         lastIconKey = key
         // The classical bust, as a silhouette that follows the menu bar's colour.
-        _ = (activity, tick, color)
-        button.image = BustArt.template
+        _ = (activity, color)
+        // A dot that comes and goes while Wren is working; steady bust otherwise.
+        let busy = planner.working != nil || Harness.shared.isWorking(Harness.handsID)
+        button.image = busy && tick % 6 < 3 ? BustArt.templateBusy : BustArt.templatePadded
         if button.title != title {
             button.attributedTitle = NSAttributedString(string: title, attributes: [
                 .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold),
@@ -217,7 +219,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     /// The editor nudge has been seen once the popover closes; a session started from it clears it sooner.
     func popoverDidClose(_ notification: Notification) {
         if case .editor? = model.prompt { model.prompt = nil }
+        // Back to the app you were in, as if the dropdown had never taken focus.
+        if let back = cameFrom, back.processIdentifier != ProcessInfo.processInfo.processIdentifier, !back.isTerminated {
+            back.activate()
+        }
+        cameFrom = nil
     }
+
+    /// The app in front when the dropdown opened.
+    private var cameFrom: NSRunningApplication?
 
     @objc func togglePopover(_ sender: Any?) {
         if popover.isShown { popover.performClose(sender) } else { showPopover() }
@@ -238,7 +248,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         drop.dismiss()
         if let button = statusItem.button {
             model.refreshTasks()
-            if activate { NSApp.activate(ignoringOtherApps: true) }
+            if activate {
+                // Plain's own windows stay where they were: only the dropdown comes forward.
+                let front = NSWorkspace.shared.frontmostApplication
+                cameFrom = front?.processIdentifier == ProcessInfo.processInfo.processIdentifier ? nil : front
+                let behind = cameFrom == nil ? [] : NSApp.windows.filter { $0.isVisible && !($0 is NSPanel) && $0.className != "NSStatusBarWindow" }
+                NSApp.activate(ignoringOtherApps: true)
+                for w in behind { w.orderBack(nil) }
+            }
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             if activate { popover.contentViewController?.view.window?.makeKey() }
         }

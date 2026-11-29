@@ -40,6 +40,32 @@ enum BustArt {
     }()
 }
 
+extension BustArt {
+    /// The silhouette with a small dot at its shoulder: shown on and off while Wren is working.
+    static let templateBusy: NSImage = {
+        let base = template
+        let size = NSSize(width: base.size.width + 5, height: base.size.height)
+        let img = NSImage(size: size, flipped: false) { r in
+            base.draw(in: NSRect(x: 0, y: 0, width: base.size.width, height: base.size.height))
+            NSColor.black.setFill()
+            NSBezierPath(ovalIn: NSRect(x: size.width - 5, y: 1, width: 5, height: 5)).fill()
+            return true
+        }
+        img.isTemplate = true
+        return img
+    }()
+
+    /// The same width as the busy one, so the menu bar doesn't jump.
+    static let templatePadded: NSImage = {
+        let base = template
+        let img = NSImage(size: NSSize(width: base.size.width + 5, height: base.size.height), flipped: false) { _ in
+            base.draw(in: NSRect(x: 0, y: 0, width: base.size.width, height: base.size.height)); return true
+        }
+        img.isTemplate = true
+        return img
+    }()
+}
+
 /// The bust as a round medallion.
 struct BustMedallion: View {
     var size: CGFloat = 36
@@ -55,19 +81,17 @@ struct ClassicalHeader: View {
     @ObservedObject var model: AppModel
     var body: some View {
         let f = DateFormatter()
-        f.setLocalizedDateFormatFromTemplate("EEEE d MMMM")
+        f.setLocalizedDateFormatFromTemplate("EEE d MMM")
         let h = Calendar.current.component(.hour, from: Date())
-        return HStack(spacing: 12) {
-            BustMedallion(size: 46)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(f.string(from: Date()).uppercased()).font(.system(size: 10, weight: .semibold)).tracking(1.4).foregroundStyle(P.lamp)
-                Text(h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening")
-                    .font(.system(size: 19, weight: .semibold, design: .serif)).foregroundStyle(P.cream)
-            }
+        return HStack(spacing: 10) {
+            BustMedallion(size: 28)
+            Text(h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening")
+                .font(.system(size: 14, weight: .semibold, design: .serif)).foregroundStyle(P.cream)
+            Text(f.string(from: Date())).font(.system(size: 11.5)).foregroundStyle(P.dim).lineLimit(1)
             Spacer()
             if model.isRunning {
                 Text(model.isTracker ? "↑ \(Int(model.elapsed / model.machine.secondsPerMinute))m" : "\(Int((model.remaining / model.machine.secondsPerMinute).rounded(.up)))m left")
-                    .font(.system(size: 13, weight: .semibold).monospacedDigit()).foregroundStyle(P.lamp)
+                    .font(.system(size: 12.5, weight: .semibold).monospacedDigit()).foregroundStyle(P.lamp)
             }
         }
         .padding(.vertical, 4)

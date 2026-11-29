@@ -25,6 +25,22 @@ enum Rituals {
 
     static func delete(_ id: String) { save(load().filter { $0.id != id }) }
 
+    /// The rituals Plain starts you with, once.
+    static func ensureDefaults() {
+        let d = UserDefaults.standard
+        guard !d.bool(forKey: "ritualsSeededMacCheck") else { return }
+        d.set(true, forKey: "ritualsSeededMacCheck")
+        guard !load().contains(where: { $0.title == "Weekly Mac check" }), let s = BotRoutine.Schedule.parse("sun 18:00") else { return }
+        _ = add(title: "Weekly Mac check", instruction: """
+        Look over the Mac and tell me what's worth cleaning, without deleting anything. Use handoff to have your hands \
+        measure: free disk space; the biggest files and folders in Downloads, Desktop, Documents and Movies; old \
+        installers (.dmg, .pkg, .zip) in Downloads; caches over 1 GB in ~/Library/Caches; Xcode or simulator data; \
+        duplicate downloads; and anything untouched for 6 months that's over 500 MB. Then reply in 4-6 lines: how much \
+        space is free, the top things taking space, and what you'd clean, with how much it frees. Offer to tidy \
+        Downloads (moves only, undoable) and to delete the rest only after I say yes.
+        """, schedule: s)
+    }
+
     /// Marks a run started now so it isn't picked twice.
     static func start(_ id: String, now: Date) -> String {
         let run = BotRoutine.Run(start: now)
