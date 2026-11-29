@@ -323,24 +323,38 @@ struct MemoryPage: View {
 }
 
 
-/// The tab strip across the top of the window (Hermes): the other views, and the one you're on.
+/// The clear strip along the top of the window: room for the traffic lights and somewhere to drag it.
 struct TopTabs: View {
     @ObservedObject var page: Box<PlannerPage>
-    private let tabs: [(PlannerPage, String)] = [(.chat, "Chat"), (.brief, "Brief"), (.mail, "Mail"), (.review, "Review"), (.stats, "Stats")]
+    var body: some View { Color.clear.frame(maxWidth: .infinity).frame(height: 30) }
+}
+
+/// The other views as one compact row in the sidebar: Brief, Mail, Review, Stats, each an icon over its name.
+struct SidebarViews: View {
+    @ObservedObject var planner: Planner
+    @ObservedObject var page: Box<PlannerPage>
     var body: some View {
-        HStack(spacing: 2) {
-            ForEach(tabs, id: \.0) { p, title in
+        let items: [(PlannerPage, String, String, Int)] = [(.brief, "newspaper", "Brief", 0), (.mail, "tray", "Mail", planner.mailToAnswer.count),
+                                                           (.review, "chart.pie", "Review", 0), (.stats, "chart.bar", "Stats", 0)]
+        HStack(spacing: 4) {
+            ForEach(items, id: \.0) { p, icon, title, badge in
                 let on = page.value == p
                 Button { page.value = p } label: {
-                    Text(title).font(.system(size: 12, weight: .medium)).foregroundStyle(on ? P.cream : P.dust)
-                        .padding(.horizontal, 10).frame(height: 24)
-                        .background(RoundedRectangle(cornerRadius: P.r(4), style: .continuous).fill(on ? P.ink3 : .clear))
-                        .contentShape(Rectangle())
+                    VStack(spacing: 3) {
+                        Image(systemName: icon).font(.system(size: 13)).foregroundStyle(on ? P.lamp : P.dust)
+                            .overlay(alignment: .topTrailing) {
+                                if badge > 0 { Circle().fill(P.lamp).frame(width: 6, height: 6).offset(x: 5, y: -2) }
+                            }
+                        Text(title).font(.system(size: 10.5, weight: .medium)).foregroundStyle(on ? P.cream : P.dim)
+                    }
+                    .frame(maxWidth: .infinity).frame(height: 42)
+                    .background(RoundedRectangle(cornerRadius: P.r(6), style: .continuous).fill(on ? P.ink3 : P.ink2.opacity(0.6)))
+                    .overlay(RoundedRectangle(cornerRadius: P.r(6), style: .continuous).strokeBorder(on ? P.rule2 : .clear))
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .help(badge > 0 ? "\(title): \(badge) waiting" : title)
             }
         }
-        .frame(maxWidth: .infinity).frame(height: 38)
-        .overlay(alignment: .bottom) { Rectangle().fill(P.rule).frame(height: 1) }
     }
 }

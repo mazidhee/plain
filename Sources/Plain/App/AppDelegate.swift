@@ -307,6 +307,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             w.title = "Plain"
             w.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
             w.titlebarAppearsTransparent = true
+            // The name stays in the Dock and the Window menu; the strip itself stays clear.
+            w.titleVisibility = .hidden
             w.appearance = NSAppearance(named: P.current.dark ? .darkAqua : .aqua)
             w.backgroundColor = NSColor(Color(hex: P.current.ink0))
             w.isReleasedWhenClosed = false

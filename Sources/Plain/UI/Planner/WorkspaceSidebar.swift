@@ -31,6 +31,7 @@ struct WorkspaceSidebar: View {
                 }
             }
             .padding(.horizontal, 10)
+            SidebarViews(planner: planner, page: page).padding(.horizontal, 10).padding(.top, 8)
             Button("", action: { planner.newChat(); page.value = .chat }).keyboardShortcut("n", modifiers: .command).opacity(0).frame(width: 0, height: 0)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {

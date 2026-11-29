@@ -8,21 +8,33 @@ enum BustArt {
 
     static let image: NSImage = NSImage(data: png) ?? NSImage()
 
-    /// The cream bust alone, as a template image for the menu bar: the light pixels become the shape.
+    /// The cream bust alone, as a template image for the menu bar: the light pixels become the shape,
+    /// cropped to the bust so it fills the slot.
     static let template: NSImage = {
-        guard let rep = NSBitmapImageRep(data: png) else { return NSImage() }
-        let w = rep.pixelsWide, h = rep.pixelsHigh
-        // The circle crops to the bust's bounds, with a little margin.
-        let out = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: h, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-                                   colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        guard let src = NSImage(data: png)?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return NSImage() }
+        let w = src.width, h = src.height
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        let space = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: space,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return NSImage() }
+        ctx.draw(src, in: CGRect(x: 0, y: 0, width: w, height: h))
+        var minX = w, minY = h, maxX = 0, maxY = 0
+        var mask = [UInt8](repeating: 0, count: w * h * 4)
         for y in 0..<h { for x in 0..<w {
-            guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
-            let light = (c.redComponent + c.greenComponent + c.blueComponent) / 3
-            let a = c.alphaComponent > 0.5 && light > 0.6 ? 1.0 : 0.0
-            out.setColor(NSColor(srgbRed: 0, green: 0, blue: 0, alpha: a), atX: x, y: y)
+            let i = (y * w + x) * 4
+            let a = Int(px[i + 3]), light = (Int(px[i]) + Int(px[i + 1]) + Int(px[i + 2])) / 3
+            if a > 128 && light > 150 {
+                mask[i + 3] = 255
+                minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y)
+            }
         } }
-        let img = NSImage(size: NSSize(width: 18, height: 18))
-        img.addRepresentation(out)
+        guard maxX > minX, let mctx = CGContext(data: &mask, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: space,
+                                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let full = mctx.makeImage(),
+              let crop = full.cropping(to: CGRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1)) else { return NSImage() }
+        let side: CGFloat = 18
+        let aspect = CGFloat(crop.width) / CGFloat(crop.height)
+        let img = NSImage(cgImage: crop, size: NSSize(width: side * aspect, height: side))
         img.isTemplate = true
         return img
     }()

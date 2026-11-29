@@ -108,6 +108,21 @@ if let bot = argument(after: "--mcp") {
     // Who a name means in WhatsApp (numbers shortened). Read-only.
     for (n, d) in WhatsAppSend.find(name).prefix(5) { print("\(n) +\(d.prefix(4))…\(d.suffix(2))") }
     exit(0)
+} else if let out = argument(after: "--menubar-icon") {
+    // The menu bar image, drawn large on white and dark, to check it reads.
+    let img = BustArt.template
+    let big = NSImage(size: NSSize(width: 200, height: 100))
+    big.lockFocus()
+    NSColor.white.setFill(); NSRect(x: 0, y: 0, width: 100, height: 100).fill()
+    NSColor(white: 0.15, alpha: 1).setFill(); NSRect(x: 100, y: 0, width: 100, height: 100).fill()
+    img.draw(in: NSRect(x: 10, y: 10, width: 80, height: 80))
+    let tinted = img.copy() as! NSImage
+    tinted.lockFocus(); NSColor.white.set(); NSRect(origin: .zero, size: tinted.size).fill(using: .sourceAtop); tinted.unlockFocus()
+    tinted.draw(in: NSRect(x: 110, y: 10, width: 80, height: 80))
+    big.unlockFocus()
+    try? NSBitmapImageRep(data: big.tiffRepresentation!)!.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: out))
+    print("size \(img.size), reps \(img.representations.map { "\($0.pixelsWide)x\($0.pixelsHigh)" })")
+    exit(0)
 } else if args.contains("--look") {
     // What Wren gathers before planning a day, on real data. Reads only (the class chat summary is cached).
     _ = NSApplication.shared
