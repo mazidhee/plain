@@ -221,6 +221,11 @@ struct WrenMessage: Codable, Identifiable, Equatable {
     var tidy: TidyPlan?
     /// A task the user showed by doing it, to check as a skill.
     var teach: TeachRecord?
+    /// Questions Wren asked, answered with a tap.
+    var questions: [WrenQuestion]?
+    var answered: Bool?
+    /// How Wren decided, shown under "Why".
+    var why: String?
 }
 
 /// What Teach a task recorded: the goal, each step, and the folder with a screenshot per click.

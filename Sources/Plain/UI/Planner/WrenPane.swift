@@ -292,6 +292,8 @@ struct MessageView: View {
                 Text(shown).font(.system(size: 13.5)).foregroundStyle(P.cream).textSelection(.enabled)
                     .lineSpacing(2)
                     .fixedSize(horizontal: false, vertical: true)
+                if let why = message.why { WhyDisclosure(text: why) }
+                if let qs = message.questions, !qs.isEmpty { QuestionsCard(planner: planner, message: message, questions: qs) }
                 if let classes = message.timetable { TimetableCard(planner: planner, message: message, classes: classes) }
                 if let e = message.email { EmailCard(planner: planner, message: message, draft: e) }
                 if let id = message.mailID, let item = planner.mail.first(where: { $0.id == id }) { MailReplyCard(planner: planner, item: item, compact: true) }
@@ -629,5 +631,125 @@ struct TeachReview: View {
                 PButton("Open skills", .quiet) { NSWorkspace.shared.open(BotFiles.skills) }
             }
         }
+    }
+}
+
+
+/// How Wren decided: a quiet line that opens to its reasons.
+struct WhyDisclosure: View {
+    var text: String
+    @StateObject private var open = Box(false)
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button { withAnimation(.snappy(duration: 0.25)) { open.value.toggle() } } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "lightbulb").font(.system(size: 10.5)).foregroundStyle(P.lamp)
+                    Text("Why this").font(.system(size: 12)).foregroundStyle(P.dust)
+                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(P.dim)
+                        .rotationEffect(.degrees(open.value ? 90 : 0))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if open.value {
+                Text(text).font(.system(size: 12)).foregroundStyle(P.dust).lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                    .padding(.leading, 10)
+                    .overlay(alignment: .leading) { Rectangle().fill(P.rule2).frame(width: 1) }
+                    .transition(.opacity)
+            }
+        }
+    }
+}
+
+/// Wren's questions: tap an answer (the recommended one is first and marked), or let Wren decide.
+/// One single-choice question sends on tap; several are sent together.
+struct QuestionsCard: View {
+    @ObservedObject var planner: Planner
+    var message: WrenMessage
+    var questions: [WrenQuestion]
+    @StateObject private var picks = Box<[Int: [String]]>([:])
+
+    private var answered: Bool { message.answered == true }
+    private var instant: Bool { questions.count == 1 && !questions[0].multi }
+    private var complete: Bool { questions.indices.allSatisfy { !(picks.value[$0] ?? []).isEmpty || questions[$0].options.isEmpty } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            ForEach(Array(questions.enumerated()), id: \.offset) { i, q in
+                VStack(alignment: .leading, spacing: 7) {
+                    HStack(spacing: 6) {
+                        if !q.header.isEmpty {
+                            Text(q.header.uppercased()).font(.system(size: 9.5, weight: .semibold)).tracking(0.7).foregroundStyle(P.lamp)
+                        }
+                        if q.multi { Text("pick any").font(.system(size: 10.5)).foregroundStyle(P.dim) }
+                    }
+                    Text(q.question).font(.system(size: 13)).foregroundStyle(P.cream).fixedSize(horizontal: false, vertical: true)
+                    if q.options.isEmpty {
+                        Text("Answer below.").font(.system(size: 11.5)).foregroundStyle(P.dim)
+                    }
+                    VStack(spacing: 5) {
+                        ForEach(q.options) { o in option(i, q, o) }
+                    }
+                }
+            }
+            if answered {
+                StepList(steps: ["Answered"])
+            } else {
+                HStack(spacing: 8) {
+                    if !instant {
+                        PButton("Send answers", .primary) { send(WrenQuestion.answer(questions, picks.value)) }
+                            .disabled(!complete).opacity(complete ? 1 : 0.45)
+                    }
+                    PButton("You decide", .quiet) { send(WrenQuestion.youDecide) }
+                    Spacer(minLength: 0)
+                    Text("or type your own").font(.system(size: 11)).foregroundStyle(P.dim)
+                }
+            }
+        }
+        .padding(14)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(P.ink2))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(P.rule2))
+    }
+
+    private func option(_ i: Int, _ q: WrenQuestion, _ o: WrenQuestion.Option) -> some View {
+        let on = (picks.value[i] ?? []).contains(o.label)
+        return Button {
+            guard !answered else { return }
+            var cur = picks.value[i] ?? []
+            if q.multi { if on { cur.removeAll { $0 == o.label } } else { cur.append(o.label) } } else { cur = [o.label] }
+            picks.value[i] = cur
+            if instant { send(WrenQuestion.answer(questions, picks.value)) }
+        } label: {
+            HStack(alignment: .top, spacing: 9) {
+                Image(systemName: q.multi ? (on ? "checkmark.square.fill" : "square") : (on ? "largecircle.fill.circle" : "circle"))
+                    .font(.system(size: 12)).foregroundStyle(on ? P.lamp : P.dim).padding(.top, 1)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(o.label).font(.system(size: 12.5, weight: .medium)).foregroundStyle(P.cream)
+                    if let d = o.description, !d.isEmpty {
+                        Text(d).font(.system(size: 11.5)).foregroundStyle(P.dust).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer(minLength: 6)
+                if o.recommended == true {
+                    Text("My pick").font(.system(size: 10, weight: .semibold)).foregroundStyle(P.free)
+                        .padding(.horizontal, 7).padding(.vertical, 2)
+                        .background(Capsule().fill(P.free.opacity(0.14)))
+                }
+            }
+            .padding(.horizontal, 11).padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(on ? P.lamp.opacity(0.10) : P.ink3.opacity(0.5)))
+            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(on ? P.lamp.opacity(0.55) : P.rule))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .opacity(answered && !on ? 0.5 : 1)
+    }
+
+    private func send(_ text: String) {
+        guard !answered, !text.isEmpty else { return }
+        planner.answer(message.id, text)
     }
 }

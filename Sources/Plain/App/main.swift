@@ -60,6 +60,36 @@ if let bot = argument(after: "--mcp") {
     }
     done.wait()
     exit(ok ? 0 : 1)
+} else if args.contains("--dream") {
+    // Dreams about yesterday (or --dream YYYY-MM-DD): writes the daily note and memory changes. Use PLAIN_DATA_DIR on a copy.
+    _ = NSApplication.shared
+    let planner = Planner.shared
+    var finished = false
+    Task {
+        let d = argument(after: "--dream").flatMap(Day.date) ?? Calendar.current.date(byAdding: .day, value: -1, to: Calendar.current.startOfDay(for: Date()))!
+        let before = planner.memory.lines
+        if let a = await Dream.dream(about: d, planner: planner) {
+            print("NOTE:\n\(a.note)\n\nADD: \(a.add ?? [])\nDROP: \(a.drop ?? [])")
+            print("memory: \(before.count) → \(planner.memory.lines.count) lines")
+        } else { print("dream failed") }
+        finished = true
+    }
+    while !finished { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+    exit(0)
+} else if args.contains("--look") {
+    // What Wren gathers before planning a day, on real data. Reads only (the class chat summary is cached).
+    _ = NSApplication.shared
+    let planner = Planner.shared
+    planner.app = AppModel.shared
+    var finished = false
+    Task {
+        await planner.refresh()
+        let d = argument(after: "--look").flatMap(Planner.dayFrom) ?? Calendar.current.startOfDay(for: Date())
+        print(await DayLook.text(d, planner: planner))
+        finished = true
+    }
+    while !finished { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+    exit(0)
 } else if let question = argument(after: "--wren-ask") {
     // One turn of Wren's tool loop from the terminal: prints each tool call's result and the reply.
     // Use with PLAIN_DATA_DIR pointing at a copy, and PLAIN_NO_SEND=1.

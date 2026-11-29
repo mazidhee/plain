@@ -329,6 +329,28 @@ enum WrenTools {
             if r.notes.isEmpty { return .read("No Teams messages in that time." + (r.problem.map { " (\($0))" } ?? "")) }
             return .read(r.notes.prefix(25).map { "- \(Day.dayLabel($0.at)) \(Day.hhmm($0.at)) \($0.from): \($0.text)" }.joined(separator: "\n"))
         },
+        WrenTool(name: "look_at_day", summary: "Everything that shapes a day in one go, before planning it: calendar and plan, classes from the class chat, Tide study, to-dos, work waiting (mail, Teams), food at home and meals, sleep, how the last days went, and check-backs set.",
+                 args: [("day?", "today, tomorrow, a weekday or YYYY-MM-DD")]) { p, a in
+            guard let d = day(a.s("day")) else { return .fail("I couldn't read the day \"\(a.s("day"))\".") }
+            return .read(await DayLook.text(d, planner: p), step: "Looked at your calendar, classes, Tide, to-dos, work and food")
+        },
+        WrenTool(name: "check_back", summary: "Set a time to come back, look at how the day is really going, and nudge, ask or fix the plan. A check-back that finds all is well stays quiet.",
+                 args: [("at", "\"14:30\", \"2:30pm\" or \"in 90m\""), ("note", "what to check, written to yourself (\"did they cook the jollof or skip lunch?\")")], effect: .write) { _, a in
+            guard let at = CheckBacks.when(a.s("at")) else { return .fail("I couldn't read the time \"\(a.s("at"))\".") }
+            guard !a.s("note").isEmpty else { return .fail("Say what to check.") }
+            CheckBacks.add(at: at, note: a.s("note"))
+            return .done("I'll check back at \(Day.hhmm(at))", "Check-back set for \(Day.dayLabel(at)) \(Day.hhmm(at)): \(a.s("note"))")
+        },
+        WrenTool(name: "recall", summary: "Search your daily notes (one per past day: what was planned, what happened, what they ate, studied and said) for words.",
+                 args: [("query", "words to look for; empty for the latest days")]) { _, a in
+            let hits = DailyNotes.search(a.s("query"))
+            guard !hits.isEmpty else { return .read("No daily notes\(a.s("query").isEmpty ? " yet" : " mention \"\(a.s("query"))\"").") }
+            return .read(hits.map { "\($0.day):\n" + $0.lines.map { "  \($0)" }.joined(separator: "\n") }.joined(separator: "\n"))
+        },
+        WrenTool(name: "cancel_check_back", summary: "Drop a check-back you set (id from look_at_day).", args: [("id", "its id")], effect: .write) { _, a in
+            CheckBacks.cancel(a.s("id"))
+            return .done("Dropped a check-back")
+        },
         WrenTool(name: "class_schedule", summary: "The user's classes on a day, from the school class channel on WhatsApp and the calendar.",
                  args: [("day?", "default today")]) { p, a in
             guard let d = day(a.s("day")) else { return .fail("I couldn't read the day.") }
@@ -407,6 +429,9 @@ extension WrenTools {
     static func verb(_ tool: String) -> String {
         switch tool {
         case "get_day": return "Looking at your day"
+        case "look_at_day": return "Looking at everything for your day"
+        case "check_back", "cancel_check_back": return "Setting a check-in"
+        case "recall": return "Looking through your notes"
         case "list_todos", "tick_todo", "add_todo": return "Checking Things"
         case "add_event", "move_event", "delete_event": return "Updating your calendar"
         case "move_block", "remove_block": return "Moving blocks"

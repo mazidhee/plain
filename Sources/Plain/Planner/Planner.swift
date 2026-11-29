@@ -196,6 +196,8 @@ final class Planner: ObservableObject {
     /// A change Wren proposed from the chat, shown dashed until applied.
     @Published private(set) var pending: DayPlan?
     @Published var working: String?
+    /// A check-back turn is running.
+    var checkingBack = false
     @Published private(set) var problem: String?
     @Published private(set) var claudeProblem: String?
     @Published private(set) var thingsOK = false
@@ -272,6 +274,9 @@ final class Planner: ObservableObject {
         checkHeadsUp(now)
         checkNudge(now)
         checkMailIfDue(now)
+        Heartbeat.tick(self, now: now)
+        checkBacksDue(now)
+        Dream.runIfDue(self, now: now)
         Briefs.tick(self, now: now)
         dailyReviewIfDue(now)
         agentDuties(now)
@@ -1619,11 +1624,17 @@ final class Planner: ObservableObject {
         var planDay: String?
         var event: NewEvent?
         var bedtime: String?
+        /// Questions for the user, answered with a tap; nothing is saved until they answer.
+        var ask: [WrenQuestion]?
+        /// A few short lines on how Wren decided, shown under "Why".
+        var why: String?
+        /// Wren said nothing (a check-back with nothing to say).
+        var silent = false
         struct NewEvent: Decodable { var title: String; var day: String; var start: String; var end: String?; var notes: String?; var busy: Bool? }
         struct Email: Decodable { var to: [String]; var subject: String; var body: String; var from: String? }
         struct MailReply: Decodable { var id: String; var text: String }
 
-        enum K: String, CodingKey { case reply, timetable, until, routine, blocks, skip, remember, profile, email, mailReply, tidy, handoff, planDay, event, bedtime }
+        enum K: String, CodingKey { case reply, timetable, until, routine, blocks, skip, remember, profile, email, mailReply, tidy, handoff, planDay, event, bedtime, ask, questions, why, thinking }
 
         /// Forgiving: a field Claude shaped differently ("remember" as one sentence, a bad block) is taken as
         /// it can be or left out, instead of losing the whole answer.
@@ -1655,6 +1666,10 @@ final class Planner: ObservableObject {
             planDay = try? c.decode(String.self, forKey: .planDay)
             event = try? c.decode(NewEvent.self, forKey: .event)
             bedtime = try? c.decode(String.self, forKey: .bedtime)
+            ask = list(.ask, WrenQuestion.self) ?? list(.questions, WrenQuestion.self)
+            if let w = strings(.why) ?? strings(.thinking) { why = w.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines); if why!.isEmpty { why = nil } }
+            silent = reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            if ask != nil && reply.isEmpty { reply = "A couple of things first:" }
             if reply.isEmpty && blocks == nil && handoff == nil && email == nil && event == nil { reply = "Done." }
         }
         private struct EmailOne: Decodable { var to: String; var subject: String; var body: String; var from: String? }
@@ -1677,14 +1692,31 @@ final class Planner: ObservableObject {
       tools; never hand calendar work off.
     - If they want bedtime mode off tonight (work to do, a late night), return "bedtime": "skip"; to turn it back on \
       tonight, "bedtime": "on". It's back on by itself tomorrow.
-    - If they ask you to plan a day, or to fix or rework one ("plan tomorrow", "I need 1.5h prep before the demo", \
-      "fill the free hour"), lay the day out YOURSELF with the set_day tool: every block from now (or from waking, \
-      for another day) to the wind-down, in long blocks with no gaps, around their calendar events, honouring \
-      everything they've said in this conversation and what you remember. Leave out blocks already done or under \
-      way (they stay). Also list every time requirement in "must", one per line ("90m Daniel demo prep before \
-      12:00"); Plain checks them and the bedtime. Then answer ONLY from what the tool says was saved, including any \
-      ✗ or free time; if a check failed, call set_day again with it fixed first. Never describe a plan you didn't \
-      see saved. Still save routines and profile facts they gave.
+    - Planning is thinking, not guessing. When they ask you to plan a day, or to fix or rework one ("plan \
+      tomorrow", "I need 1.5h prep before the demo", "fill the free hour"):
+      1. Call look_at_day first: calendar, classes from their class chat, Tide study, to-dos, work waiting, food, \
+         sleep and how the last days went. Don't plan from memory.
+      2. Think it through: what's fixed (classes, meetings), what's due soonest, what Tide says needs study (weak \
+         recall, topics neglected, their usual amount), the work that matters today, when and what they'll eat \
+         (what's at home and can be cooked in the time between things, never too long without food), energy \
+         (late night, heavy yesterday), and their bedtime.
+      3. If something only they can decide would change the plan (which deadline first when both can't fit, \
+         cook or buy, whether a class is on, how long they have tonight), ask with "ask" BEFORE saving: up to 4 \
+         questions in one go, each with a short "header", 2-4 "options" and your pick marked "recommended": true. \
+         Save nothing in that turn. Never ask what a tool can tell you, never ask more than once about the same \
+         thing, and if they said "you decide" or "just plan it", choose and say what you chose.
+      4. Lay the day out YOURSELF with set_day: every block from now (or from waking, for another day) to the \
+         wind-down, in long blocks with no gaps, around their calendar events, with real meals (the dish, \
+         from what they have), study named by topic, work named by the actual task, honouring everything they've \
+         said in this conversation and what you remember. Leave out blocks already done or under way (they stay). \
+         List every time requirement in "must", one per line ("90m Daniel demo prep before 12:00"); Plain checks \
+         them and the bedtime. If a check failed, call set_day again with it fixed first.
+      5. Answer ONLY from what the tool says was saved, including any ✗ or free time: the day in a few lines. Put \
+         2-4 short lines in "why": the calls you made and the reason for each ("Organic chem first: lowest recall \
+         in Tide and the quiz is Thursday"). Never describe a plan you didn't see saved.
+      6. Set 1-3 check_back moments where the day can go wrong (before a meal you planned to cook, the end of \
+         the main study block, mid-afternoon) so you can come back, see what happened and adjust.
+      Still save routines and profile facts they gave.
     - If something came up (a friend is over, they're going out, a meeting appeared) or they ask to move things \
       on the viewed day, \
       return "blocks": the full new set of Wren's blocks for the rest of the viewed day from now on (same shape as \
@@ -1710,7 +1742,9 @@ final class Planner: ObservableObject {
       (a bot with the terminal, the web and the screen; not for calendar, mail or to-dos, which you do yourself) do it in the background and the answer comes back here. \
       Reading and looking run straight away; deleting, moving, installing or sending always ask them first. \
       In "reply" say you're on it, in a few words.
-    Answer with JSON only: {"reply","actions","timetable","until","routine","blocks","skip","remember","profile","email","mailReply","tidy","handoff","bedtime"} (omit what you don't use).
+    - Be proactive like a good assistant: notice what they haven't asked about (a deadline tomorrow with no time \
+      for it, no lunch planned, a class moved in the chat) and say it in one line, with what you'd do.
+    Answer with JSON only: {"reply","why","ask","actions","timetable","until","routine","blocks","skip","remember","profile","email","mailReply","tidy","handoff","bedtime"} (omit what you don't use).
     """
 
     private var remoteVia: String?
@@ -1729,15 +1763,7 @@ final class Planner: ObservableObject {
     func reply(to text: String) async {
         let now = Date()
         let viewed = day
-        var prompt = "Now: \(Day.key(now)) \(Day.hhmm(now)). Viewing: \(Day.key(viewed)).\n"
-        prompt += context(target: viewed, events: events, studyAvg: nil)
-        let mine = (pending ?? plan).blocks.filter { !$0.isFixed }
-        prompt += "\n\nWren's blocks on the viewed day:\n" + (mine.isEmpty ? "(none)" : mine.map { "- \(Day.hhmm($0.start))–\(Day.hhmm($0.end)) [\($0.kind.rawValue)] \($0.title)\($0.isDone ? " ✓done" : "")" }.joined(separator: "\n"))
-        prompt += mailContext()
-        let days = MacJournal.context(days: 3)
-        if !days.isEmpty { prompt += "\n\n" + days }
-        if settingUp { prompt += "\n\nSetting up the profile. Still to learn: " + (profile.missing.isEmpty ? "nothing; wrap up and say what you'll do with it." : profile.missing.joined(separator: "; ")) }
-        prompt += "\n\nConversation so far:\n" + messages.suffix(8).map { "\($0.role == .me ? "User" : "\(identity.displayName)"): \($0.text)" }.joined(separator: "\n")
+        let prompt = chatPrompt(now: now, viewed: viewed)
         do {
             let (answer, steps) = try await agentTurn(prompt)
             await MainActor.run { self.apply(answer, viewed: viewed, now: now, toolSteps: steps) }
@@ -1752,11 +1778,31 @@ final class Planner: ObservableObject {
         } catch {}
     }
 
+    /// What Wren reads each turn: the time, the day, its blocks, mail, recent days and the conversation.
+    func chatPrompt(now: Date, viewed: Date) -> String {
+        var prompt = "Now: \(Day.key(now)) \(Day.hhmm(now)). Viewing: \(Day.key(viewed)).\n"
+        prompt += context(target: viewed, events: events, studyAvg: nil)
+        let mine = (pending ?? plan).blocks.filter { !$0.isFixed }
+        prompt += "\n\nWren's blocks on the viewed day:\n" + (mine.isEmpty ? "(none)" : mine.map { "- \(Day.hhmm($0.start))–\(Day.hhmm($0.end)) [\($0.kind.rawValue)] \($0.title)\($0.isDone ? " ✓done" : "")" }.joined(separator: "\n"))
+        prompt += mailContext()
+        let days = MacJournal.context(days: 3)
+        if !days.isEmpty { prompt += "\n\n" + days }
+        if settingUp { prompt += "\n\nSetting up the profile. Still to learn: " + (profile.missing.isEmpty ? "nothing; wrap up and say what you'll do with it." : profile.missing.joined(separator: "; ")) }
+        let waiting = CheckBacks.pending.prefix(6)
+        if !waiting.isEmpty { prompt += "\n\nCheck-backs you've set: " + waiting.map { "\(Day.dayLabel($0.at)) \(Day.hhmm($0.at)) \($0.note)" }.joined(separator: "; ") }
+        prompt += "\n\nConversation so far:\n" + messages.suffix(16).map { m in
+            var line = "\(m.role == .me ? "User" : "\(identity.displayName)"): \(m.text)"
+            if let qs = m.questions { line += "\n  (you asked: " + qs.map(\.asText).joined(separator: " | ") + ")" }
+            return line
+        }.joined(separator: "\n")
+        return prompt
+    }
+
     struct TurnFailure: Error { var error: Error; var steps: [String] }
 
     /// One turn of the tool loop: Claude asks for tools, Plain runs them and hands back what happened,
     /// until Claude answers without asking for more. Returns the answer and the steps that really happened.
-    func agentTurn(_ prompt: String, rounds: Int = 5) async throws -> (ChatAnswer, [String]) {
+    func agentTurn(_ prompt: String, rounds: Int = 7) async throws -> (ChatAnswer, [String]) {
         let system = identity.system(Self.chatSystem + "\n" + Self.toolRules + WrenTools.catalog(self))
         var transcript = prompt
         var steps: [String] = []
@@ -1807,13 +1853,14 @@ final class Planner: ObservableObject {
     - Moving or removing an event: only one the user clearly means; if several match, ask which.
     - Say you did something only when a tool result said OK. Never claim an action you didn't take through a tool.
     - Sending email or messages is never yours to do: draft with "email" or "mailReply"; the user presses Send.
-    - To plan, replan or rework a day in the chat, use set_day with your own layout and "must" (not plan_day, \
-      "planDay" or "blocks"). For moving one block, move_block.
+    - To plan, replan or rework a day in the chat: look_at_day, then (after any questions) set_day with your own \
+      layout and "must" (not plan_day, "planDay" or "blocks"). For moving one block, move_block.
+    - check_back sets a time for you to come back and see how the day is going; use it after planning.
     Your tools:
 
     """
 
-    private func apply(_ a: ChatAnswer, viewed: Date, now: Date, toolSteps: [String] = []) {
+    func apply(_ a: ChatAnswer, viewed: Date, now: Date, toolSteps: [String] = []) {
         working = nil
         var steps: [String] = toolSteps
         var classes: [TimetableClass]?
@@ -1849,7 +1896,9 @@ final class Planner: ObservableObject {
             if let missed = next.didntFit { steps.append("No room for \(missed.joined(separator: ", "))") }
         }
         var m = WrenMessage(role: .wren, text: a.reply, steps: steps, timetable: classes, via: onRemoteReply != nil ? remoteVia : nil)
-        var extra = ""
+        m.questions = a.ask
+        m.why = a.why
+        var extra = a.ask.map { "\n\n" + $0.map(\.asText).joined(separator: "\n\n") + "\n\nAnswer in your own words, or \"you decide\"." } ?? ""
         if let e = a.email {
             let d = draftEmail(to: e.to, subject: e.subject, body: e.body, from: e.from)
             m.email = d
