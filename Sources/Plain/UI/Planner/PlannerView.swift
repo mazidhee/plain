@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum PlannerPage: String { case day, brief, schedule, chat, mail, review, bots, tasks, connections, stats }
+enum PlannerPage: String { case day, brief, schedule, school, memory, chat, mail, review, bots, tasks, connections, stats }
 
 /// The planner window: what still needs a home on the left, the day in the middle, Wren on the right.
 struct PlannerView: View {
@@ -44,11 +44,15 @@ struct PlannerView: View {
                     .frame(width: sidebar)
                     .clipped()
                 Rectangle().fill(P.rule).frame(width: 1)
+                VStack(spacing: 0) {
+                Butterbar(planner: planner).padding(.top, page.value == .day ? 0 : 0)
                 Group {
                     switch page.value {
                     case .day: TodayPage(planner: planner, model: model)
                     case .brief: BriefPage(planner: planner) { page.value = .day }
                     case .schedule: SchedulePage(planner: planner)
+                    case .school: SchoolPage()
+                    case .memory: MemoryPage(planner: planner)
                     case .chat: ChatPage(planner: planner)
                     case .mail: MailPage(planner: planner)
                     case .review: ReviewPage(planner: planner)
@@ -59,9 +63,9 @@ struct PlannerView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
                 if page.value == .chat {
-                    Rectangle().fill(P.rule).frame(width: 1)
-                    ChatHistory(planner: planner).frame(width: 300)
+                    // Chats live in the sidebar now, as in Hermes.
                 } else if page.value == .bots {
                     if let id = harness.selected, let b = harness.bot(id) {
                         Rectangle().fill(P.rule).frame(width: 1)

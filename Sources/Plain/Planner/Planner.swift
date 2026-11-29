@@ -187,7 +187,7 @@ final class Planner: ObservableObject {
     /// The email last offered over text, so "send" knows which one.
     var offered: Offer?
     var reviewing = false
-    enum Offer { case reply(String), compose(UUID) }
+    enum Offer { case reply(String), compose(UUID), whatsapp(UUID) }
     /// Requirements for a day being planned ("90m Daniel prep before 12:00"), checked when it's approved.
     var planRules: [String: [PlanRequirement]] = [:]
     /// What the last check of each day found, for Wren to tell the user.
@@ -200,6 +200,8 @@ final class Planner: ObservableObject {
     var checkingBack = false
     /// Something sent from the phone is being read.
     var capturing = false
+    /// A ritual is running.
+    var ritualRunning = false
     @Published private(set) var problem: String?
     @Published private(set) var claudeProblem: String?
     @Published private(set) var thingsOK = false
@@ -282,6 +284,7 @@ final class Planner: ObservableObject {
         Heartbeat.tick(self, now: now)
         checkBacksDue(now)
         captureTick()
+        ritualsTick(now)
         Dream.runIfDue(self, now: now)
         Briefs.tick(self, now: now)
         dailyReviewIfDue(now)
@@ -1637,11 +1640,14 @@ final class Planner: ObservableObject {
         var why: String?
         /// Wren said nothing (a check-back with nothing to say).
         var silent = false
+        /// A WhatsApp message to draft: {to: a name or number, text}.
+        var whatsapp: WA?
+        struct WA: Decodable { var to: String; var text: String }
         struct NewEvent: Decodable { var title: String; var day: String; var start: String; var end: String?; var notes: String?; var busy: Bool? }
         struct Email: Decodable { var to: [String]; var subject: String; var body: String; var from: String? }
         struct MailReply: Decodable { var id: String; var text: String }
 
-        enum K: String, CodingKey { case reply, timetable, until, routine, blocks, skip, remember, profile, email, mailReply, tidy, handoff, planDay, event, bedtime, ask, questions, why, thinking }
+        enum K: String, CodingKey { case reply, timetable, until, routine, blocks, skip, remember, profile, email, mailReply, tidy, handoff, planDay, event, bedtime, ask, questions, why, thinking, whatsapp }
 
         /// Forgiving: a field Claude shaped differently ("remember" as one sentence, a bad block) is taken as
         /// it can be or left out, instead of losing the whole answer.
@@ -1675,6 +1681,7 @@ final class Planner: ObservableObject {
             bedtime = try? c.decode(String.self, forKey: .bedtime)
             ask = list(.ask, WrenQuestion.self) ?? list(.questions, WrenQuestion.self)
             if let w = strings(.why) ?? strings(.thinking) { why = w.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines); if why!.isEmpty { why = nil } }
+            whatsapp = try? c.decode(WA.self, forKey: .whatsapp)
             silent = reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             if ask != nil && reply.isEmpty { reply = "A couple of things first:" }
             if reply.isEmpty && blocks == nil && handoff == nil && email == nil && event == nil { reply = "Done." }
@@ -1732,6 +1739,9 @@ final class Planner: ObservableObject {
          to-do looks finished, don't plan it: ask once with "ask" ("Looks like you finished the engagement dashboard \
          in Claude Code yesterday. Tick it off?" options: Done / Still going / Not this one). If it's partly done, plan \
          only what's left and say so. Never remind them of work they've clearly done; check worked_on first.
+      Rituals: when they want something done regularly, or ask for the same thing a second time ("check the \
+         class chat every morning"), make it a ritual with create_ritual and confirm it as one sentence ("Every \
+         weekday at 7:30 I'll read the class chat and fix today's plan").
       6. Set 1-3 check_back moments where the day can go wrong (before a meal you planned to cook, the end of \
          the main study block, mid-afternoon) so you can come back, see what happened and adjust.
       Still save routines and profile facts they gave.
@@ -1752,6 +1762,8 @@ final class Planner: ObservableObject {
       "mailReply": {"id", "text"}: the whole reply, in their voice, signed with their first name if you know it.
     - To email or follow up with someone, return "email": {"to": [names or addresses], "subject", "body", \
       "from": "work" or "personal"}. Work matters go from work; friends, family and their own life from personal.
+    - To message someone on WhatsApp, return "whatsapp": {"to": their name as in WhatsApp (or a number), "text": the \
+      message in their voice}. It's shown with a Send button; say it's ready to send, never that it's sent.
     - Nothing is sent until they press Send or text "send", so say it's drafted, never that it's sent.
     - To tidy or clean up a folder on their Mac (Downloads, Desktop, Documents), return "tidy": the folder. \
       You'll look through it next; nothing moves until they approve.
@@ -1762,7 +1774,7 @@ final class Planner: ObservableObject {
       In "reply" say you're on it, in a few words.
     - Be proactive like a good assistant: notice what they haven't asked about (a deadline tomorrow with no time \
       for it, no lunch planned, a class moved in the chat) and say it in one line, with what you'd do.
-    Answer with JSON only: {"reply","why","ask","actions","timetable","until","routine","blocks","skip","remember","profile","email","mailReply","tidy","handoff","bedtime"} (omit what you don't use).
+    Answer with JSON only: {"reply","why","ask","whatsapp","actions","timetable","until","routine","blocks","skip","remember","profile","email","mailReply","tidy","handoff","bedtime"} (omit what you don't use).
     """
 
     private var remoteVia: String?
@@ -1922,6 +1934,18 @@ final class Planner: ObservableObject {
             m.email = d
             offered = .compose(m.id)
             extra = "\n\nTo: \(d.toNames.joined(separator: ", "))\nSubject: \(d.subject)\n\n\(d.body)\n\nReply send to send it."
+        }
+        if let w = a.whatsapp {
+            let hits = WhatsAppSend.find(w.to)
+            if hits.count == 1 || (hits.count > 1 && Set(hits.map(\.1)).count == 1) {
+                m.whatsapp = WhatsAppDraft(name: hits[0].0.isEmpty ? w.to : hits[0].0, phone: hits[0].1, text: w.text)
+                offered = .whatsapp(m.id)
+                extra = "\n\nWhatsApp to \(m.whatsapp!.name):\n\n\(w.text)\n\nReply send to send it."
+            } else if hits.isEmpty {
+                m.text += "\n\nI couldn't find \(w.to) in your WhatsApp chats. Tell me their number or the name as it shows in WhatsApp."
+            } else {
+                m.text += "\n\nMore than one \(w.to) on WhatsApp: " + hits.prefix(4).map(\.0).joined(separator: ", ") + ". Which one?"
+            }
         }
         if let r = a.mailReply, let i = mail.firstIndex(where: { $0.id == r.id || $0.id.hasPrefix(r.id) }) {
             mail[i].draft = r.text

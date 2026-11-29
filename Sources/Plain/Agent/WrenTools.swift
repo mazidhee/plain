@@ -402,6 +402,22 @@ enum WrenTools {
             guard !hits.isEmpty else { return .read("No sign of work on \"\(a.s("task"))\" in the last \(a.int("days") ?? 7) days.") }
             return .read(hits.prefix(12).map { "- \(Day.dayLabel($0.when)) \(Day.hhmm($0.when)) · \($0.source): \(ClaudeSessions.clean($0.text, 140))" }.joined(separator: "\n"))
         },
+        WrenTool(name: "create_ritual", summary: "Make a ritual: something you'll do for them on a rhythm, each run a quiet turn in the chat.",
+                 args: [("title", "a short name"), ("instruction", "what to do each run, written to yourself"), ("schedule", "\"weekdays 07:30\", \"daily 21:00\", \"mon,thu 18:30\", \"every 2h\"")], effect: .write) { _, a in
+            guard let s = BotRoutine.Schedule.parse(a.s("schedule")) else { return .fail("I couldn't read the schedule \"\(a.s("schedule"))\". Use \"weekdays 07:30\", \"daily 21:00\", \"mon,thu 18:30\" or \"every 2h\".") }
+            let r = Rituals.add(title: a.s("title"), instruction: a.s("instruction"), schedule: s)
+            return .done("Ritual: \(r.title), \(s.text)")
+        },
+        WrenTool(name: "list_rituals", summary: "The rituals you run for them, with when each runs next and what the last run did.") { _, _ in
+            let all = Rituals.load()
+            guard !all.isEmpty else { return .read("No rituals yet.") }
+            return .read(all.map { r in "- id=\(r.id.prefix(8)) \(r.title): \(r.schedule.text)\(r.paused ? " (paused)" : ""). \(r.instruction)" + (r.runs.first.map { " Last: \($0.summary.prefix(120))" } ?? "") }.joined(separator: "\n"))
+        },
+        WrenTool(name: "whatsapp_contacts", summary: "Find someone in the user's WhatsApp chats by name, to message them (only one-to-one chats).", args: [("name", "as they might appear")]) { _, a in
+            let hits = WhatsAppSend.find(a.s("name"))
+            guard !hits.isEmpty else { return .read("No WhatsApp chat matches \"\(a.s("name"))\".") }
+            return .read(hits.prefix(6).map { "- \($0.0.isEmpty ? "(no name)" : $0.0): +\($0.1)" }.joined(separator: "\n"))
+        },
         WrenTool(name: "class_schedule", summary: "The user's classes on a day, from the school class channel on WhatsApp and the calendar.",
                  args: [("day?", "default today")]) { p, a in
             guard let d = day(a.s("day")) else { return .fail("I couldn't read the day.") }
@@ -484,6 +500,7 @@ extension WrenTools {
         case "check_back", "cancel_check_back": return "Setting a check-in"
         case "recall": return "Looking through your notes"
         case "worked_on": return "Checking what you've already done"
+        case "create_ritual", "list_rituals": return "Setting up a ritual"
         case "school", "school_file", "set_course", "skip_class": return "Checking your courses"
         case "list_todos", "tick_todo", "add_todo": return "Checking Things"
         case "add_event", "move_event", "delete_event": return "Updating your calendar"

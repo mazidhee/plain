@@ -38,6 +38,7 @@ struct SchedulePage: View {
                             if i < items.count - 1 { Rectangle().fill(P.rule).frame(height: 1) }
                         }
                     }
+                    RitualsSection()
                     group("Every day") {
                         toggle("Heartbeat: a look at the day", "Every 2 hours, from waking to wind-down. Quiet when all is on track.", key: "heartbeatOn")
                         Rectangle().fill(P.rule).frame(height: 1)

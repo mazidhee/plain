@@ -24,13 +24,17 @@ struct WorkspaceSidebar: View {
     private var full: some View {
         VStack(alignment: .leading, spacing: 0) {
             Color.clear.frame(height: 50)
-            VStack(spacing: 2) {
+            VStack(spacing: 1) {
+                SideNavRow(icon: "square.and.pencil", title: "New chat", badge: nil, on: false, keys: "⌘N") { planner.newChat(); page.value = .chat }
                 ForEach(destinations, id: \.page.rawValue) { d in
                     SideNavRow(icon: d.icon, title: d.title, badge: d.badge, on: page.value == d.page) { page.value = d.page }
                 }
             }
             .padding(.horizontal, 10)
-            planTomorrow.padding(.horizontal, 10).padding(.top, 10)
+            Button("", action: { planner.newChat(); page.value = .chat }).keyboardShortcut("n", modifiers: .command).opacity(0).frame(width: 0, height: 0)
+            ScrollView { SidebarChats(planner: planner, page: page).padding(.horizontal, 10) }
+                .scrollIndicators(.never).frame(maxHeight: 250).padding(.top, 6)
+            planTomorrow.padding(.horizontal, 10).padding(.top, 8)
             if harness.showBots { agents.padding(.top, 14) }
             Rectangle().fill(P.rule).frame(height: 1).padding(.top, 14)
             backlog
@@ -225,8 +229,9 @@ struct WorkspaceSidebar: View {
     private var destinations: [Destination] {
         var d = [Destination(page: .day, icon: "sun.max", title: "Today", badge: nil),
                  Destination(page: .brief, icon: "newspaper", title: "Brief", badge: nil),
-                 Destination(page: .schedule, icon: "clock.arrow.2.circlepath", title: "Schedule", badge: nil),
-                 Destination(page: .chat, icon: "bubble.left.and.text.bubble.right", title: "Chat", badge: nil),
+                 Destination(page: .schedule, icon: "clock", title: "Schedule", badge: nil),
+                 Destination(page: .school, icon: "graduationcap", title: "School", badge: nil),
+                 Destination(page: .memory, icon: "star", title: "Memory", badge: nil),
                  Destination(page: .mail, icon: "tray", title: "Mail", badge: planner.mailToAnswer.isEmpty ? nil : "\(planner.mailToAnswer.count)"),
                  Destination(page: .review, icon: "chart.pie", title: "Review", badge: nil)]
         if harness.showBots || taskBadge != nil { d.append(Destination(page: .tasks, icon: "square.stack", title: "Tasks", badge: taskBadge)) }
@@ -268,27 +273,35 @@ struct SideNavRow: View {
     var title: String
     var badge: String?
     var on: Bool
+    var keys: String? = nil
     var action: () -> Void
     @StateObject private var hover = Box(false)
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 10) {
-                Image(systemName: icon).font(.system(size: 13, weight: on ? .semibold : .regular)).frame(width: 18)
-                    .foregroundStyle(on ? P.lamp : P.dust)
-                Text(title).font(.system(size: 13, weight: on ? .semibold : .regular)).foregroundStyle(on ? P.cream : hover.value ? P.cream : P.dust)
+            HStack(spacing: 8) {
+                Image(systemName: icon).font(.system(size: 13)).frame(width: 16)
+                    .foregroundStyle((on ? P.cream : P.dust).opacity(0.8))
+                Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(on || hover.value ? P.cream : P.dust)
                 Spacer(minLength: 4)
+                if let keys {
+                    Text(keys).font(.system(size: 10, weight: .medium)).foregroundStyle(P.dim)
+                        .padding(.horizontal, 4).frame(height: 15)
+                        .background(RoundedRectangle(cornerRadius: 3).fill(P.ink3))
+                        .opacity(0.8)
+                }
                 if let badge {
                     Text(badge).font(.system(size: 11, weight: .semibold).monospacedDigit()).foregroundStyle(P.lampInk)
-                        .padding(.horizontal, 6).frame(minWidth: 18, minHeight: 16).background(Capsule().fill(P.lamp))
+                        .padding(.horizontal, 6).frame(minWidth: 18, minHeight: 16).background(RoundedRectangle(cornerRadius: Radius.pill).fill(P.lamp))
                 }
             }
-            .padding(.horizontal, 10).frame(height: 30)
-            .background(RoundedRectangle(cornerRadius: P.r(8), style: .continuous).fill(on ? P.ink3 : hover.value ? P.ink2 : .clear))
+            .padding(.horizontal, 8).frame(height: 28)
+            .background(RoundedRectangle(cornerRadius: P.r(5), style: .continuous).fill(on ? P.ink3 : hover.value ? P.ink2 : .clear))
+            .overlay(RoundedRectangle(cornerRadius: P.r(5), style: .continuous).strokeBorder(on ? P.rule2 : .clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { h in withAnimation(.snappy(duration: 0.15)) { hover.value = h } }
+        .onHover { h in withAnimation(.snappy(duration: 0.1)) { hover.value = h } }
     }
 }
 

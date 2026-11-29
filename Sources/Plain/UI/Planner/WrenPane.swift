@@ -33,7 +33,9 @@ struct WrenThread: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: wide ? 22 : 18) {
-                        if planner.messages.isEmpty { intro }
+                        if planner.messages.isEmpty {
+                            if wide { Wordmark().frame(minHeight: 340).padding(.top, 40) } else { intro }
+                        }
                         ForEach(Array(planner.messages.enumerated()), id: \.element.id) { i, m in
                             if i == 0 || !Calendar.current.isDate(m.at, inSameDayAs: planner.messages[i - 1].at) || m.at.timeIntervalSince(planner.messages[i - 1].at) > 3 * 3600 {
                                 Text(stamp(m.at)).font(.system(size: 11.5)).foregroundStyle(P.dim).frame(maxWidth: .infinity)
@@ -296,6 +298,7 @@ struct MessageView: View {
                 if let qs = message.questions, !qs.isEmpty { QuestionsCard(planner: planner, message: message, questions: qs) }
                 if let classes = message.timetable { TimetableCard(planner: planner, message: message, classes: classes) }
                 if let e = message.email { EmailCard(planner: planner, message: message, draft: e) }
+                if let w = message.whatsapp { WhatsAppCard(planner: planner, message: message, draft: w) }
                 if let id = message.mailID, let item = planner.mail.first(where: { $0.id == id }) { MailReplyCard(planner: planner, item: item, compact: true) }
                 if let t = message.tidy { TidyCard(planner: planner, message: message, plan: t) }
                 if let r = message.teach { TeachReview(planner: planner, record: r) }

@@ -282,9 +282,17 @@ struct AppearanceSettings: View {
                 ThemeEditor(seeds: e, onSave: { store.save($0); editing.value = nil }, onCancel: { editing.value = nil })
             }
             section("Accent") {
-                HStack(spacing: 10) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 30), spacing: 6)], alignment: .leading, spacing: 8) {
                     swatch(nil, "Theme's own", color: Color(hex: store.custom == nil ? store.theme.palette.lamp : store.currentSeeds.accent))
                     ForEach(Accents.all, id: \.1) { name, hex in swatch(hex, name, color: Color(hex: hex == 0 ? (P.current.dark ? 0xF2F2F2 : 0x111111) : hex)) }
+                }
+                .frame(maxWidth: 560, alignment: .leading)
+                HStack(spacing: 10) {
+                    ColorPicker("", selection: Binding(get: { Color(hex: store.accent ?? P.current.lamp) }, set: { store.accent = $0.hex32 == 0 ? 1 : $0.hex32 }), supportsOpacity: false).labelsHidden()
+                    Text("Any colour").font(.system(size: 12.5)).foregroundStyle(P.cream)
+                    if let a = store.accent, !Accents.all.contains(where: { $0.1 == a }) {
+                        Text(a.hexString).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(P.dust)
+                    }
                 }
             }
             section("Shape") {

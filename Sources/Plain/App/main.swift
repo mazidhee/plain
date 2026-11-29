@@ -104,6 +104,10 @@ if let bot = argument(after: "--mcp") {
     }
     while !finished { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
     exit(0)
+} else if let name = argument(after: "--wa-find") {
+    // Who a name means in WhatsApp (numbers shortened). Read-only.
+    for (n, d) in WhatsAppSend.find(name).prefix(5) { print("\(n) +\(d.prefix(4))…\(d.suffix(2))") }
+    exit(0)
 } else if args.contains("--look") {
     // What Wren gathers before planning a day, on real data. Reads only (the class chat summary is cached).
     _ = NSApplication.shared

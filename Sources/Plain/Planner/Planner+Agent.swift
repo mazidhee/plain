@@ -307,6 +307,8 @@ extension Planner {
             guard let m = messages.first(where: { $0.id == mid }), let d = m.email, d.sentAt == nil else { reply("There's no drafted email waiting."); return }
             offered = nil
             sendEmail(mid, d, reply: reply)
+        case .whatsapp(let mid):
+            sendWhatsApp(mid, reply: reply)
         case nil:
             reply("There's no drafted email waiting. Ask me to write one.")
         }

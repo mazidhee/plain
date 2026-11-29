@@ -352,6 +352,10 @@ enum PlannerSnapshot {
         CheckBacks.save([cb1, cb2, cb3])
         Snapshot.render(PlannerView(planner: planner, model: model, dashboard: dashboard, startPage: .schedule).frame(width: 1380, height: 880), to: dir.appendingPathComponent("schedule.png"))
         CheckBacks.save([])
+        Snapshot.render(PlannerView(planner: planner, model: model, dashboard: dashboard, startPage: .school).frame(width: 1380, height: 880), to: dir.appendingPathComponent("school.png"))
+        Snapshot.render(PlannerView(planner: planner, model: model, dashboard: dashboard, startPage: .memory).frame(width: 1380, height: 880), to: dir.appendingPathComponent("memory.png"))
+        planner.newChat()
+        Snapshot.render(PlannerView(planner: planner, model: model, dashboard: dashboard, startPage: .chat).frame(width: 1380, height: 880), to: dir.appendingPathComponent("chat-empty.png"))
         planner.brief = Briefs.Brief(kind: .evening, day: Day.key(today), made: t("21:15"),
             lead: "6 things done today, 3h 27m focused. 2 left over.",
             sections: [

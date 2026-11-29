@@ -165,8 +165,10 @@ struct PStyle: Equatable {
 
 /// Accents to put on any theme (Hermes' set, plus Ember's lamp).
 enum Accents {
-    static let all: [(String, UInt32)] = [("Nous", 0x0053FD), ("Lamp", 0xF2C46D), ("Green", 0x2EA043), ("Cyan", 0x00A8CC), ("Violet", 0x8A2BE2),
-                                          ("Pink", 0xE0218A), ("Red", 0xE5484D), ("Orange", 0xFF6A00), ("Mono", 0x000000)]
+    static let all: [(String, UInt32)] = [("Nous", 0x0053FD), ("Azure", 0x2F80ED), ("Indigo", 0x5B5BD6), ("Violet", 0x8A2BE2), ("Fuchsia", 0xC026D3),
+                                          ("Pink", 0xE0218A), ("Rose", 0xE11D48), ("Red", 0xE5484D), ("Oxblood", 0x9E2B25), ("Coral", 0xE8694A),
+                                          ("Orange", 0xFF6A00), ("Amber", 0xD97706), ("Lamp", 0xF2C46D), ("Lime", 0x65A30D), ("Green", 0x2EA043),
+                                          ("Teal", 0x13BBAF), ("Cyan", 0x00A8CC), ("Sky", 0x0EA5E9), ("Mono", 0x000000)]
 }
 
 /// The chosen look, saved: a built-in or custom theme, an accent over it, and the shape.
