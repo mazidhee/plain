@@ -352,6 +352,7 @@ struct MessageView: View {
                 if let classes = message.timetable { TimetableCard(planner: planner, message: message, classes: classes) }
                 if let e = message.email { EmailCard(planner: planner, message: message, draft: e) }
                 if let w = message.whatsapp { WhatsAppCard(planner: planner, message: message, draft: w) }
+                if let t = message.teams { TeamsCard(planner: planner, message: message, draft: t) }
                 if let id = message.mailID, let item = planner.mail.first(where: { $0.id == id }) { MailReplyCard(planner: planner, item: item, compact: true) }
                 if let t = message.tidy { TidyCard(planner: planner, message: message, plan: t) }
                 if let r = message.teach { TeachReview(planner: planner, record: r) }

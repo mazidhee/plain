@@ -123,6 +123,23 @@ if let bot = argument(after: "--mcp") {
     try? NSBitmapImageRep(data: big.tiffRepresentation!)!.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: out))
     print("size \(img.size), reps \(img.representations.map { "\($0.pixelsWide)x\($0.pixelsHigh)" })")
     exit(0)
+} else if let question = argument(after: "--answer-check") {
+    // Wren drafting a Teams reply from your work, on a copy (PLAIN_DATA_DIR). Nothing is sent.
+    _ = NSApplication.shared
+    let planner = Planner.shared
+    planner.app = AppModel.shared
+    var finished = false
+    Task {
+        await MainActor.run { planner.answerFromWork(from: "Leke Ojo", text: question, at: Date()) }
+        try? await Task.sleep(nanoseconds: 1_000_000_000)
+        while await MainActor.run(body: { planner.working != nil }) { try? await Task.sleep(nanoseconds: 300_000_000) }
+        if let m = planner.messages.last(where: { $0.teams != nil }) {
+            print("WREN: \(m.text)\nWHY: \(m.why ?? "")\nTO: \(m.teams!.to) \(m.teams!.email ?? "(no email)")\nREPLY:\n\(m.teams!.text)")
+        } else { print("no draft; last: \(planner.messages.last?.text ?? "")") }
+        finished = true
+    }
+    while !finished { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+    exit(0)
 } else if args.contains("--look") {
     // What Wren gathers before planning a day, on real data. Reads only (the class chat summary is cached).
     _ = NSApplication.shared

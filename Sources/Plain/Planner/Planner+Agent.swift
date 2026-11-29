@@ -309,6 +309,8 @@ extension Planner {
             sendEmail(mid, d, reply: reply)
         case .whatsapp(let mid):
             sendWhatsApp(mid, reply: reply)
+        case .teams(let mid):
+            sendTeams(mid, reply: reply)
         case nil:
             reply("There's no drafted email waiting. Ask me to write one.")
         }

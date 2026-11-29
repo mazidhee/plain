@@ -36,6 +36,8 @@ enum Dream {
         var note: String
         var add: [String]?
         var drop: [String]?
+        var people: [PersonNote]?
+        struct PersonNote: Decodable { var name: String; var relation: String?; var note: String?; var topic: String? }
     }
 
     static let system = """
@@ -49,7 +51,12 @@ enum Dream {
        replaced). Also drop lines tied to a date or event that has now passed ("until the assessment on 25 Nov" \
        once it's after 25 Nov), and if part of such a line still holds, add it back without the date. Most nights \
        add 0-2. Never add one-off events or anything already there.
-    Answer with JSON only: {"note","add","drop"}.
+    3. "people": people who came up that day (messages, meetings, the chat), each {name, relation (if clear, e.g. \
+       "manager at Rank"), note (one line worth remembering about them), topic (what you last talked about)}. Only \
+       real people, never yourself.
+    Memory should also know the shape of their life and work: current projects, what they're applying to, who they \
+    work with. Add such a line when the day shows it and it isn't there yet.
+    Answer with JSON only: {"note","add","drop","people"}.
     """
 
     /// Once a night, on the first tick after 3am, for the day before.
@@ -77,6 +84,8 @@ enum Dream {
         if let plan {
             prompt += "\n\nThe plan:\n" + plan.blocks.filter { $0.state != .removed }.map { "- \(Day.hhmm($0.start))–\(Day.hhmm($0.end)) [\($0.kind.rawValue)] \($0.title)\($0.isDone ? " ✓ done" : "")" }.joined(separator: "\n")
         }
+        prompt += "\n\nWhat they worked on (code sessions, commits, terminal, pages):\n" + WorkContext.summary(hours: 24, now: cal.date(byAdding: .day, value: 1, to: day)!)
+        prompt += "\n\nPeople they know already:\n" + People.context(limit: 15)
         prompt += "\n\nWhat happened on the Mac:\n" + MacJournal.context(days: 1, before: cal.date(byAdding: .day, value: 1, to: day)!)
         if let s = try? await TideAPI.sessions(from: day) {
             let mine = s.filter { cal.isDate($0.start, inSameDayAs: day) }
@@ -92,6 +101,8 @@ enum Dream {
                 if !drop.isEmpty { p.memory.lines = p.memory.lines.filter { !drop.contains($0) } }
                 let add = (a.add ?? []).filter { !$0.isEmpty }
                 if !add.isEmpty { p.memory.learn(add, from: "the night after \(Day.dayLabel(day))") }
+                People.refresh(mail: p.mail)
+                for x in a.people ?? [] { People.upsert(name: x.name, relation: x.relation, note: x.note, topic: x.topic, talked: day) }
             }
             DreamRecord.save(DreamRecord(day: key, added: (a.add ?? []).filter { !$0.isEmpty }, dropped: a.drop ?? [], made: Date()))
             ClaudeCLI.log("dreamed about \(key): +\(a.add?.count ?? 0) -\(a.drop?.count ?? 0)")

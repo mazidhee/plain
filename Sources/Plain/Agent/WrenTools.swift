@@ -418,6 +418,30 @@ enum WrenTools {
             guard !hits.isEmpty else { return .read("No WhatsApp chat matches \"\(a.s("name"))\".") }
             return .read(hits.prefix(6).map { "- \($0.0.isEmpty ? "(no name)" : $0.0): +\($0.1)" }.joined(separator: "\n"))
         },
+        WrenTool(name: "search_code_sessions", summary: "What the user and Claude said about something in their Claude Code sessions over the last days (their real work: analyses, numbers, decisions), best matches first.",
+                 args: [("query", "the topic in a few words"), ("days?", "how far back, default 10")]) { _, a in
+            let hits = ClaudeSessions.search(a.s("query"), days: a.int("days") ?? 10)
+            guard !hits.isEmpty else { return .read("Nothing about \"\(a.s("query"))\" in the code sessions.") }
+            return .read(hits.map { "[\($0.project), \(Day.dayLabel($0.at)) \(Day.hhmm($0.at)), \($0.role == "user" ? "user" : "Claude")] \($0.text)" }.joined(separator: "\n\n"))
+        },
+        WrenTool(name: "who_is", summary: "Find a person the user knows (by name, or how they call them: \"Mom\", \"my manager\"): how to reach them and what you know.",
+                 args: [("name", "a name or alias")]) { p, a in
+            let mail = await MainActor.run { p.mail }
+            if People.load().isEmpty { People.refresh(mail: mail) }
+            let hits = People.find(a.s("name"))
+            guard !hits.isEmpty else { return .read("Nobody called \"\(a.s("name"))\" yet. Ask who they are, then remember_person.") }
+            return .read(hits.prefix(5).map(People.line).joined(separator: "\n"))
+        },
+        WrenTool(name: "remember_person", summary: "Remember who someone is to the user: an alias (\"Mom\"), the relation, or a note.",
+                 args: [("name", "their name as in WhatsApp, mail or Teams"), ("alias?", "what the user calls them"), ("relation?", "who they are to the user"), ("note?", "one line worth knowing")], effect: .write) { _, a in
+            let p = People.upsert(name: a.s("name"), alias: a.s("alias"), relation: a.s("relation"), note: a.s("note"))
+            return .done("Remembered \(p.name)\(p.aliases.isEmpty ? "" : " (\(p.aliases.joined(separator: ", ")))")")
+        },
+        WrenTool(name: "my_work", summary: "What the user has been working on lately: Claude Code sessions by project, commits, terminal and the sites they spent time on.",
+                 args: [("hours?", "how far back, default 24")]) { _, a in
+            let s = WorkContext.summary(hours: a.int("hours") ?? 24)
+            return .read(s.isEmpty ? "Nothing recorded in that time." : s)
+        },
         WrenTool(name: "class_schedule", summary: "The user's classes on a day, from the school class channel on WhatsApp and the calendar.",
                  args: [("day?", "default today")]) { p, a in
             guard let d = day(a.s("day")) else { return .fail("I couldn't read the day.") }

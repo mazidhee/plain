@@ -295,6 +295,27 @@ struct MemoryPage: View {
                     .padding(.horizontal, 16)
                     .background(RoundedRectangle(cornerRadius: P.r(14), style: .continuous).fill(P.ink2))
                     .overlay(RoundedRectangle(cornerRadius: P.r(14), style: .continuous).strokeBorder(P.rule))
+                    let people = People.load().filter { $0.relation != nil || !$0.aliases.isEmpty || !$0.notes.isEmpty || $0.lastTalked != nil }
+                        .sorted { ($0.relation != nil ? 0 : 1, $1.lastTalked ?? .distantPast) < ($1.relation != nil ? 0 : 1, $0.lastTalked ?? .distantPast) }
+                    if !people.isEmpty {
+                        SectionLabel("People", count: "\(people.count)")
+                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                            ForEach(people.prefix(30)) { pr in
+                                VStack(alignment: .leading, spacing: 3) {
+                                    HStack(spacing: 6) {
+                                        Text(pr.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(P.cream).lineLimit(1)
+                                        if !pr.aliases.isEmpty { Text(pr.aliases.joined(separator: ", ")).font(.system(size: 11)).foregroundStyle(P.lamp).lineLimit(1) }
+                                    }
+                                    Text([pr.relation, pr.whatsapp != nil ? "WhatsApp" : nil, pr.email != nil ? "email" : nil, pr.lastTalked.map { "last \(Day.dayLabel($0))" }].compactMap { $0 }.joined(separator: " · "))
+                                        .font(.system(size: 11.5)).foregroundStyle(P.dust).lineLimit(1)
+                                    if let n = pr.notes.last ?? pr.lastTopic { Text(n).font(.system(size: 11.5)).foregroundStyle(P.dim).lineLimit(2) }
+                                }
+                                .padding(12).frame(maxWidth: .infinity, alignment: .topLeading)
+                                .background(RoundedRectangle(cornerRadius: P.r(10), style: .continuous).fill(P.ink2))
+                                .overlay(RoundedRectangle(cornerRadius: P.r(10), style: .continuous).strokeBorder(P.rule))
+                            }
+                        }
+                    }
                     HStack(spacing: 8) {
                         TextField("", text: $adding.value, prompt: Text("Tell Wren something to remember…").foregroundColor(P.dim))
                             .textFieldStyle(.plain).font(.system(size: 13)).foregroundStyle(P.cream)

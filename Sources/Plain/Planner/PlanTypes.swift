@@ -228,6 +228,8 @@ struct WrenMessage: Codable, Identifiable, Equatable {
     var why: String?
     /// A WhatsApp message drafted for someone, waiting for Send.
     var whatsapp: WhatsAppDraft?
+    /// A reply drafted for someone on Teams, waiting for one click.
+    var teams: TeamsDraft?
 }
 
 /// What Teach a task recorded: the goal, each step, and the folder with a screenshot per click.

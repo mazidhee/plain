@@ -215,6 +215,8 @@ enum DayLook {
 
         let before = Calendar.current.date(byAdding: .day, value: -1, to: day)!
         if let note = DailyNotes.read(Day.key(before)) { out.append("## Yesterday's note\n" + note) }
+        let recentWork = WorkContext.summary(hours: 24)
+        if !recentWork.isEmpty { out.append("## What they've been working on (last 24h)\n" + recentWork) }
         await p.journalBackfill(days: 3)
         let carried = Briefs.carried(for: day)
         var past = MacJournal.context(days: 2, before: day)

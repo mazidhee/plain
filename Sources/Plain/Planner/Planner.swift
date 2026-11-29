@@ -187,7 +187,7 @@ final class Planner: ObservableObject {
     /// The email last offered over text, so "send" knows which one.
     var offered: Offer?
     var reviewing = false
-    enum Offer { case reply(String), compose(UUID), whatsapp(UUID) }
+    enum Offer { case reply(String), compose(UUID), whatsapp(UUID), teams(UUID) }
     /// Requirements for a day being planned ("90m Daniel prep before 12:00"), checked when it's approved.
     var planRules: [String: [PlanRequirement]] = [:]
     /// What the last check of each day found, for Wren to tell the user.
@@ -284,6 +284,7 @@ final class Planner: ObservableObject {
         Heartbeat.tick(self, now: now)
         checkBacksDue(now)
         captureTick()
+        TeamsWatch.tick(self, now: now)
         ritualsTick(now)
         Dream.runIfDue(self, now: now)
         Briefs.tick(self, now: now)
@@ -1643,11 +1644,14 @@ final class Planner: ObservableObject {
         /// A WhatsApp message to draft: {to: a name or number, text}.
         var whatsapp: WA?
         struct WA: Decodable { var to: String; var text: String }
+        /// A Teams reply drafted from the user's work.
+        var teamsReply: TR?
+        struct TR: Decodable { var to: String; var text: String; var question: String? }
         struct NewEvent: Decodable { var title: String; var day: String; var start: String; var end: String?; var notes: String?; var busy: Bool? }
         struct Email: Decodable { var to: [String]; var subject: String; var body: String; var from: String? }
         struct MailReply: Decodable { var id: String; var text: String }
 
-        enum K: String, CodingKey { case reply, timetable, until, routine, blocks, skip, remember, profile, email, mailReply, tidy, handoff, planDay, event, bedtime, ask, questions, why, thinking, whatsapp }
+        enum K: String, CodingKey { case reply, timetable, until, routine, blocks, skip, remember, profile, email, mailReply, tidy, handoff, planDay, event, bedtime, ask, questions, why, thinking, whatsapp, teamsReply }
 
         /// Forgiving: a field Claude shaped differently ("remember" as one sentence, a bad block) is taken as
         /// it can be or left out, instead of losing the whole answer.
@@ -1682,6 +1686,7 @@ final class Planner: ObservableObject {
             ask = list(.ask, WrenQuestion.self) ?? list(.questions, WrenQuestion.self)
             if let w = strings(.why) ?? strings(.thinking) { why = w.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines); if why!.isEmpty { why = nil } }
             whatsapp = try? c.decode(WA.self, forKey: .whatsapp)
+            teamsReply = try? c.decode(TR.self, forKey: .teamsReply)
             silent = reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             if ask != nil && reply.isEmpty { reply = "A couple of things first:" }
             if reply.isEmpty && blocks == nil && handoff == nil && email == nil && event == nil { reply = "Done." }
@@ -1762,6 +1767,9 @@ final class Planner: ObservableObject {
       "mailReply": {"id", "text"}: the whole reply, in their voice, signed with their first name if you know it.
     - To email or follow up with someone, return "email": {"to": [names or addresses], "subject", "body", \
       "from": "work" or "personal"}. Work matters go from work; friends, family and their own life from personal.
+    - To answer someone on Teams (they asked the user something), return "teamsReply": {"to", "question", "text"}; \
+      it's shown with one-click Send. Find the answer in the user's own work first (search_code_sessions, worked_on).
+    - People: "Mom", "my manager" and the like are in the People list; use who_is to find them before messaging.
     - To message someone on WhatsApp, return "whatsapp": {"to": their name as in WhatsApp (or a number), "text": the \
       message in their voice}. It's shown with a Send button; say it's ready to send, never that it's sent.
     - Nothing is sent until they press Send or text "send", so say it's drafted, never that it's sent.
@@ -1936,7 +1944,8 @@ final class Planner: ObservableObject {
             extra = "\n\nTo: \(d.toNames.joined(separator: ", "))\nSubject: \(d.subject)\n\n\(d.body)\n\nReply send to send it."
         }
         if let w = a.whatsapp {
-            let hits = WhatsAppSend.find(w.to)
+            var hits = WhatsAppSend.find(w.to)
+            if hits.isEmpty, let p = People.find(w.to).first, let wa = p.whatsapp { hits = [(p.name, wa)] }
             if hits.count == 1 || (hits.count > 1 && Set(hits.map(\.1)).count == 1) {
                 m.whatsapp = WhatsAppDraft(name: hits[0].0.isEmpty ? w.to : hits[0].0, phone: hits[0].1, text: w.text)
                 offered = .whatsapp(m.id)
