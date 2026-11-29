@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum PlannerPage: String { case home, day, brief, schedule, school, memory, chat, mail, review, bots, tasks, connections, stats }
+enum PlannerPage: String { case home, todos, day, brief, schedule, school, memory, chat, mail, review, bots, tasks, connections, stats }
 
 /// The planner window: what still needs a home on the left, the day in the middle, Wren on the right.
 struct PlannerView: View {
@@ -37,7 +37,7 @@ struct PlannerView: View {
         let sidebar: CGFloat = sidebarCollapsed ? 60 : (width < 1180 ? 236 : 264)
         let side: CGFloat = width < 1320 ? 320 : 368
         let narrow = width < 1120
-        let wrenHere = page.value != .home && page.value != .stats && page.value != .tasks && page.value != .chat && page.value != .bots
+        let wrenHere = page.value != .home && page.value != .todos && page.value != .school && page.value != .stats && page.value != .tasks && page.value != .chat && page.value != .bots
         ZStack(alignment: .trailing) {
             HStack(spacing: 0) {
                 WorkspaceSidebar(planner: planner, page: page, collapsed: sidebarCollapsed, toggle: toggleSidebar)
@@ -45,14 +45,16 @@ struct PlannerView: View {
                     .clipped()
                 Rectangle().fill(P.rule).frame(width: 1)
                 VStack(spacing: 0) {
-                Butterbar(planner: planner).padding(.top, page.value == .day ? 0 : 0)
+                TopTabs(page: page)
+                Butterbar(planner: planner)
                 Group {
                     switch page.value {
                     case .home: HomeDeskPage(planner: planner) { page.value = $0 }
+                    case .todos: TasksBoard(planner: planner) { page.value = $0 }
                     case .day: TodayPage(planner: planner, model: model)
                     case .brief: BriefPage(planner: planner) { page.value = .day }
                     case .schedule: SchedulePage(planner: planner)
-                    case .school: SchoolPage()
+                    case .school: LearningPage(planner: planner) { q in planner.newChat(); planner.send(q); page.value = .chat }
                     case .memory: MemoryPage(planner: planner)
                     case .chat: ChatPage(planner: planner)
                     case .mail: MailPage(planner: planner)

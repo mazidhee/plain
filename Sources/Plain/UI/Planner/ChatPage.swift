@@ -6,17 +6,6 @@ struct ChatPage: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Color.clear.frame(height: 52)
-            HStack(spacing: 12) {
-                WrenAvatar(size: 32)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(planner.messages.isEmpty ? "New chat" : title).font(.system(size: 15, weight: .semibold)).foregroundStyle(P.cream).lineLimit(1)
-                    Text(planner.claudeProblem ?? "\(planner.identity.displayName), on your Claude plan").font(.system(size: 12)).foregroundStyle(planner.claudeProblem == nil ? P.dim : P.busy).lineLimit(1)
-                }
-                Spacer()
-            }
-            .padding(.horizontal, 28).padding(.bottom, 14)
-            Rectangle().fill(P.rule).frame(height: 1)
             WrenThread(planner: planner, wide: true)
         }
     }

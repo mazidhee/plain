@@ -197,10 +197,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         let key = "\(activity.rawValue)-\(tick)-\(color)-\(title)"
         guard key != lastIconKey else { return }
         lastIconKey = key
-        let grid = Wren.frame(activity, tick: tick, bob: model.sound.musicOn)
-        button.image = color
-            ? PixelRenderer.nsImage(isDarkBar(button) ? grid.outlined(with: "O") : grid, palette: Wren.palette)
-            : PixelRenderer.nsImage(grid, palette: Wren.palette, alphaMap: Wren.templateAlpha, template: true)
+        // The classical bust, as a silhouette that follows the menu bar's colour.
+        _ = (activity, tick, color)
+        button.image = BustArt.template
         if button.title != title {
             button.attributedTitle = NSAttributedString(string: title, attributes: [
                 .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold),

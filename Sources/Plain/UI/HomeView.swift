@@ -55,7 +55,7 @@ struct PopoverView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.l) {
-            RoomView(model: model, height: model.phase == .idle && route == .home ? 120 : 168)
+            ClassicalHeader(model: model)
             if route == .home && model.phase == .idle { WrenStrip(planner: Planner.shared) { model.onOpenDashboard?() } }
             ZStack(alignment: .topLeading) {
                 Group {

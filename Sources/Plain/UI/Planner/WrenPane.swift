@@ -65,10 +65,63 @@ struct WrenThread: View {
                 .onChange(of: planner.messages.count) { _ in withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
                 .onChange(of: planner.working) { _ in withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
             }
-            composer
-                .frame(maxWidth: wide ? 712 : .infinity)
+            Group { if wide { slimComposer } else { composer } }
+                .frame(maxWidth: wide ? 760 : .infinity)
                 .frame(maxWidth: .infinity)
         }
+    }
+
+    /// Hermes' composer: a live status strip when Wren is working, then one slim line with +, the field,
+    /// the mic and a round send.
+    private var slimComposer: some View {
+        VStack(spacing: 0) {
+            if let w = planner.working {
+                HStack(spacing: 8) {
+                    BrailleSpinner()
+                    Image(systemName: "diamond").font(.system(size: 9)).foregroundStyle(P.dim)
+                    Text("\(planner.identity.displayName) is \(w.prefix(1).lowercased() + w.dropFirst())").font(.system(size: 11)).foregroundStyle(P.dust).lineLimit(1)
+                    Spacer()
+                }
+                .padding(.horizontal, 12).frame(height: 28)
+                .background(UnevenRoundedRectangle(topLeadingRadius: P.r(8), topTrailingRadius: P.r(8), style: .continuous).fill(P.ink2.opacity(0.9)))
+                .overlay(UnevenRoundedRectangle(topLeadingRadius: P.r(8), topTrailingRadius: P.r(8), style: .continuous).strokeBorder(P.rule))
+                .padding(.horizontal, 10)
+            }
+            HStack(spacing: 4) {
+                Menu {
+                    Button("Something came up") { draft.value = "Something came up: " }
+                    Button("Plan tomorrow") { planner.send("Plan tomorrow for me.") }
+                    Button("Reply to an email") { draft.value = "Reply to " }
+                    Divider()
+                    Button("My routines and goals") { planner.startProfileSetup() }
+                } label: {
+                    Image(systemName: "plus").font(.system(size: 12, weight: .medium)).foregroundStyle(P.dust).frame(width: 26, height: 26).contentShape(Rectangle())
+                }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                ZStack(alignment: .leading) {
+                    if draft.value.isEmpty {
+                        Text(listener.listening ? "Listening…" : "Tell \(planner.identity.displayName) anything").font(.system(size: 13.5)).foregroundStyle(P.dim).allowsHitTesting(false)
+                    }
+                    ComposerField(text: draft, placeholder: "") { send() }.frame(height: 22)
+                }
+                .padding(.horizontal, 6)
+                Button(action: toggleMic) {
+                    Image(systemName: listener.listening ? "waveform" : "mic").font(.system(size: 12)).foregroundStyle(listener.listening ? P.lamp : P.dust)
+                        .frame(width: 26, height: 26).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                let empty = draft.value.trimmingCharacters(in: .whitespaces).isEmpty
+                Button(action: send) {
+                    Image(systemName: "arrow.up").font(.system(size: 11, weight: .bold)).foregroundStyle(P.ink0)
+                        .frame(width: 26, height: 26).background(Circle().fill(empty ? P.dim : P.cream))
+                }
+                .buttonStyle(.plain).disabled(empty)
+            }
+            .padding(.horizontal, 8).padding(.vertical, 6)
+            .background(RoundedRectangle(cornerRadius: P.r(6), style: .continuous).fill(P.ink2))
+            .overlay(RoundedRectangle(cornerRadius: P.r(6), style: .continuous).strokeBorder(P.lamp.opacity(0.22)))
+        }
+        .padding(.horizontal, 24).padding(.bottom, 14).padding(.top, 6)
     }
 
     private var intro: some View {
@@ -754,5 +807,16 @@ struct QuestionsCard: View {
     private func send(_ text: String) {
         guard !answered, !text.isEmpty else { return }
         planner.answer(message.id, text)
+    }
+}
+
+
+/// Hermes' braille spinner: ten frames, 80 ms each.
+struct BrailleSpinner: View {
+    @StateObject private var i = Box(0)
+    private let frames = Array("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏")
+    var body: some View {
+        Text(String(frames[i.value % frames.count])).font(.system(size: 12, design: .monospaced)).foregroundStyle(P.lamp)
+            .onReceive(Timer.publish(every: 0.08, on: .main, in: .common).autoconnect()) { _ in i.value += 1 }
     }
 }

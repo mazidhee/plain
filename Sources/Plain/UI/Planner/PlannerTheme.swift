@@ -349,14 +349,10 @@ struct WrenFace: View {
     }
 }
 
+/// Wren's face: the classical bust medallion (it was a pixel character).
 struct WrenAvatar: View {
     var size: CGFloat = 36
-    var body: some View {
-        RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
-            .fill(Color(hex: 0x2B3550))
-            .frame(width: size, height: size)
-            .overlay(WrenFace(pixel: max(1, (size * 0.8 / 18).rounded(.down))))
-    }
+    var body: some View { BustMedallion(size: size) }
 }
 
 struct Spinner: View {

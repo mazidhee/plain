@@ -30,6 +30,7 @@ rm -rf "$APP_BUNDLE"
 mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
 cp "${BIN_DIR}/${BIN_NAME}" "$APP_BUNDLE/Contents/MacOS/${BIN_NAME}"
 cp build/AppIcon.icns "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
+mkdir -p "$APP_BUNDLE/Contents/Resources/Fonts" && cp assets/fonts/* "$APP_BUNDLE/Contents/Resources/Fonts/"
 
 cat > "$APP_BUNDLE/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

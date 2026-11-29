@@ -36,7 +36,7 @@ struct ConnectionsPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Color.clear.frame(height: 52)
+            Color.clear.frame(height: 14)
             VStack(alignment: .leading, spacing: 6) {
                 Text("Settings").font(.system(size: 26, weight: .semibold)).foregroundStyle(P.cream).tracking(-0.3)
                 Text("Who \(name) is, what it reads to plan your day, and what it may do. Anything it sends or moves waits for your OK.")

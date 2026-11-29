@@ -11,7 +11,7 @@ struct TodayPage: View {
     var body: some View {
         let blocks = planner.blocks.filter { $0.state != .removed }
         VStack(alignment: .leading, spacing: 0) {
-            Color.clear.frame(height: 46)
+            Color.clear.frame(height: 14)
             header(blocks)
                 .padding(.horizontal, 32)
                 .padding(.bottom, 14)

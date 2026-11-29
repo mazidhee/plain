@@ -13,7 +13,7 @@ struct BriefPage: View {
     var body: some View {
         let brief = shown
         VStack(alignment: .leading, spacing: 0) {
-            Color.clear.frame(height: 46)
+            Color.clear.frame(height: 14)
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text("Brief").font(.system(size: 26, weight: .bold)).tracking(-0.4).foregroundStyle(P.cream)
                 if let b = brief { Text("\(b.kind.title), made \(Day.time.string(from: b.made))").font(.system(size: 15)).foregroundStyle(P.dust) }

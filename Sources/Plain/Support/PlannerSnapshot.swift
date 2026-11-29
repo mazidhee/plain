@@ -354,6 +354,7 @@ enum PlannerSnapshot {
         CheckBacks.save([])
         Snapshot.render(PlannerView(planner: planner, model: model, dashboard: dashboard, startPage: .school).frame(width: 1380, height: 880), to: dir.appendingPathComponent("school.png"))
         Snapshot.render(PlannerView(planner: planner, model: model, dashboard: dashboard, startPage: .memory).frame(width: 1380, height: 880), to: dir.appendingPathComponent("memory.png"))
+        Snapshot.render(PlannerView(planner: planner, model: model, dashboard: dashboard, startPage: .todos).frame(width: 1380, height: 900), to: dir.appendingPathComponent("tasks.png"))
         Snapshot.render(PlannerView(planner: planner, model: model, dashboard: dashboard, startPage: .home).frame(width: 1380, height: 900), to: dir.appendingPathComponent("home.png"))
         planner.newChat()
         Snapshot.render(PlannerView(planner: planner, model: model, dashboard: dashboard, startPage: .chat).frame(width: 1380, height: 880), to: dir.appendingPathComponent("chat-empty.png"))

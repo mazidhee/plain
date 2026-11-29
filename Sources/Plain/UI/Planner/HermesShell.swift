@@ -100,8 +100,8 @@ struct Wordmark: View {
     var body: some View {
         VStack(spacing: 10) {
             Text(name.uppercased())
-                .font(.system(size: 120, weight: .black).width(.compressed))
-                .tracking(6)
+                .font(PlainFonts.stencil(132))
+                .tracking(8)
                 .foregroundStyle(P.current.dark ? P.cream.opacity(0.9) : P.lamp)
                 .minimumScaleFactor(0.4).lineLimit(1)
             Text(line).font(.system(size: 14)).foregroundStyle(P.dim).multilineTextAlignment(.center).frame(maxWidth: 520)
@@ -167,7 +167,7 @@ struct SchoolPage: View {
     var body: some View {
         let t = School.load()
         VStack(alignment: .leading, spacing: 0) {
-            Color.clear.frame(height: 46)
+            Color.clear.frame(height: 14)
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text("School").font(.system(size: 26, weight: .bold)).tracking(-0.4).foregroundStyle(P.cream)
                 if let t, let n = School.daysToExams(t, from: Date()) {
@@ -250,7 +250,7 @@ struct MemoryPage: View {
         let lines = planner.memory.lines
         let sources = planner.memory.sources
         VStack(alignment: .leading, spacing: 0) {
-            Color.clear.frame(height: 46)
+            Color.clear.frame(height: 14)
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text("Memory").font(.system(size: 26, weight: .bold)).tracking(-0.4).foregroundStyle(P.cream)
                 Text("What \(planner.identity.displayName) has learned about you").font(.system(size: 15)).foregroundStyle(P.dust)
@@ -319,5 +319,28 @@ struct MemoryPage: View {
         planner.memory.learn([t], from: "you")
         adding.value = ""
         tick.value += 1
+    }
+}
+
+
+/// The tab strip across the top of the window (Hermes): the other views, and the one you're on.
+struct TopTabs: View {
+    @ObservedObject var page: Box<PlannerPage>
+    private let tabs: [(PlannerPage, String)] = [(.chat, "Chat"), (.brief, "Brief"), (.mail, "Mail"), (.review, "Review"), (.stats, "Stats")]
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(tabs, id: \.0) { p, title in
+                let on = page.value == p
+                Button { page.value = p } label: {
+                    Text(title).font(.system(size: 12, weight: .medium)).foregroundStyle(on ? P.cream : P.dust)
+                        .padding(.horizontal, 10).frame(height: 24)
+                        .background(RoundedRectangle(cornerRadius: P.r(4), style: .continuous).fill(on ? P.ink3 : .clear))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .frame(maxWidth: .infinity).frame(height: 38)
+        .overlay(alignment: .bottom) { Rectangle().fill(P.rule).frame(height: 1) }
     }
 }

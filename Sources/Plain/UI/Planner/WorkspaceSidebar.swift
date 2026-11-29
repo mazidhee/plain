@@ -32,12 +32,14 @@ struct WorkspaceSidebar: View {
             }
             .padding(.horizontal, 10)
             Button("", action: { planner.newChat(); page.value = .chat }).keyboardShortcut("n", modifiers: .command).opacity(0).frame(width: 0, height: 0)
-            ScrollView { SidebarChats(planner: planner, page: page).padding(.horizontal, 10) }
-                .scrollIndicators(.never).frame(maxHeight: 250).padding(.top, 6)
-            planTomorrow.padding(.horizontal, 10).padding(.top, 8)
-            if harness.showBots { agents.padding(.top, 14) }
-            Rectangle().fill(P.rule).frame(height: 1).padding(.top, 14)
-            backlog
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    SidebarChats(planner: planner, page: page).padding(.horizontal, 10)
+                    if harness.showBots { agents.padding(.top, 14) }
+                }
+            }
+            .scrollIndicators(.never).padding(.top, 6)
+            .frame(maxHeight: .infinity)
             footer
         }
     }
@@ -186,19 +188,28 @@ struct WorkspaceSidebar: View {
     }
 
     private var footer: some View {
-        HStack(spacing: 10) {
-            HStack(spacing: 6) {
-                Circle().fill(planner.accounts.isEmpty ? P.dim : P.free).frame(width: 6, height: 6)
-                Circle().fill(planner.thingsOK ? P.free : P.dim).frame(width: 6, height: 6)
-                Text(syncLine).font(.system(size: 11.5)).foregroundStyle(P.dim).lineLimit(1)
-            }
-            .help(syncHelp)
+        HStack(spacing: 6) {
+            Text(String(planner.identity.displayName.prefix(1)).uppercased())
+                .font(.system(size: 9, weight: .semibold)).foregroundStyle(P.lamp)
+                .frame(width: 20, height: 20).background(RoundedRectangle(cornerRadius: 3).fill(P.lamp.opacity(0.22)))
+                .help(planner.identity.displayName)
+            Rectangle().fill(P.rule2).frame(width: 1, height: 12)
+            Circle().fill(planner.accounts.isEmpty || !planner.thingsOK ? P.dim : P.free).frame(width: 6, height: 6).help(syncHelp + "\n" + syncLine)
             Spacer()
+            RailIcon(symbol: P.current.dark ? "sun.max" : "moon", help: P.current.dark ? "Light" : "Dark") { flipTheme() }
             RailIcon(symbol: "gearshape", help: "Settings", on: page.value == .connections) { page.value = .connections }
             RailIcon(symbol: "sidebar.left", help: "Hide the sidebar (⌃⌘S)", action: toggle)
         }
-        .padding(.leading, 20).padding(.trailing, 10).padding(.vertical, 8)
-        .overlay(alignment: .top) { Rectangle().fill(P.rule).frame(height: 1) }
+        .padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 8)
+    }
+
+    /// Light ↔ dark within the same look.
+    private func flipTheme() {
+        let s = ThemeStore.shared
+        let pairs: [(PTheme, PTheme)] = [(.nous, .nousDark), (.hearth, .hearthDark), (.almanac, .almanacDark), (.paper, .ember), (.daylight, .graphite)]
+        if let p = pairs.first(where: { $0.0 == s.theme }) { s.theme = p.1 }
+        else if let p = pairs.first(where: { $0.1 == s.theme }) { s.theme = p.0 }
+        else { s.theme = P.current.dark ? .nous : .nousDark }
     }
 
     // MARK: Collapsed
@@ -229,14 +240,11 @@ struct WorkspaceSidebar: View {
     private var destinations: [Destination] {
         var d = [Destination(page: .home, icon: "house", title: "Home", badge: nil),
                  Destination(page: .day, icon: "sun.max", title: "Today", badge: nil),
-                 Destination(page: .brief, icon: "newspaper", title: "Brief", badge: nil),
+                 Destination(page: .todos, icon: "checklist", title: "Tasks", badge: planner.todos.filter { $0.overdue(on: Date()) }.isEmpty ? nil : "\(planner.todos.filter { $0.overdue(on: Date()) }.count)"),
                  Destination(page: .schedule, icon: "clock", title: "Schedule", badge: nil),
                  Destination(page: .school, icon: "graduationcap", title: "School", badge: nil),
-                 Destination(page: .memory, icon: "star", title: "Memory", badge: nil),
-                 Destination(page: .mail, icon: "tray", title: "Mail", badge: planner.mailToAnswer.isEmpty ? nil : "\(planner.mailToAnswer.count)"),
-                 Destination(page: .review, icon: "chart.pie", title: "Review", badge: nil)]
-        if harness.showBots || taskBadge != nil { d.append(Destination(page: .tasks, icon: "square.stack", title: "Tasks", badge: taskBadge)) }
-        d.append(Destination(page: .stats, icon: "chart.bar", title: "Stats", badge: nil))
+                 Destination(page: .memory, icon: "star", title: "Memory", badge: nil)]
+        if harness.showBots || taskBadge != nil { d.append(Destination(page: .tasks, icon: "square.stack", title: "Agent runs", badge: taskBadge)) }
         return d
     }
 

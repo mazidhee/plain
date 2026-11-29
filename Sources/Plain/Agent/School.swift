@@ -28,6 +28,8 @@ struct SchoolTerm: Codable, Equatable {
         var exam: String?
         /// Whether they go: nil or "always", "sometimes" (decide each time), "never" (skip it, use the time).
         var attend: String?
+        /// Its colour on the School page and in the week grid.
+        var color: UInt32?
         var id: String { code }
     }
     var name: String

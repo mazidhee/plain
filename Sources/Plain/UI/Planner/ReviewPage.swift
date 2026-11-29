@@ -10,7 +10,7 @@ struct ReviewPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Color.clear.frame(height: 52)
+            Color.clear.frame(height: 14)
             HStack(alignment: .firstTextBaseline) {
                 Text("Review").font(.system(size: 26, weight: .semibold)).foregroundStyle(P.cream).tracking(-0.3)
                 Spacer()

@@ -21,7 +21,7 @@ struct SchedulePage: View {
     var body: some View {
         let items = today
         VStack(alignment: .leading, spacing: 0) {
-            Color.clear.frame(height: 46)
+            Color.clear.frame(height: 14)
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text("Schedule").font(.system(size: 26, weight: .bold)).tracking(-0.4).foregroundStyle(P.cream)
                 Text("Everything \(planner.identity.displayName) does on its own, and when.").font(.system(size: 15)).foregroundStyle(P.dust)

@@ -38,7 +38,7 @@ struct HomeDeskPage: View {
                 DayStrip(planner: planner, day: today)
             }
             .id(tick.value)
-            .padding(.horizontal, 40).padding(.top, 64).padding(.bottom, 40)
+            .padding(.horizontal, 40).padding(.top, 30).padding(.bottom, 40)
             .frame(maxWidth: 880, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
