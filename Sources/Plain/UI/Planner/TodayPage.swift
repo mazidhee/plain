@@ -51,7 +51,7 @@ struct TodayPage: View {
                 if isFuture && !planner.plan.isApproved {
                     PButton("Plan \(weekday)", .primary) { planner.planForMe(planner.day) }
                 } else {
-                    PButton(blocks.contains { !$0.isFixed } ? "Replan" : "Plan it for me", blocks.contains { !$0.isFixed } ? .normal : .primary) { planner.planForMe(planner.day) }
+                    PButton(blocks.contains { !$0.isFixed } ? "Replan" : "Plan it for me", blocks.contains { !$0.isFixed } ? .normal : .primary) { let d = planner.day; Task { await planner.startPlanning(d) } }
                         .help("\(planner.identity.displayName) plans \(isToday ? "the rest of today" : "the day") from your calendar, to-dos and routines. Done and started blocks stay.")
                 }
             }

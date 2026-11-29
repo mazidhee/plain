@@ -717,8 +717,19 @@ final class Planner: ObservableObject {
         lines += events.isEmpty ? ["(none)"] : events.map {
             "- id=\($0.id) \(Day.hhmm($0.start))–\(Day.hhmm($0.end)) \($0.title)\(isClass($0) ? " [class]" : "")\($0.busy ? "" : " [free]")\($0.madeByPlain ? " [made by Plain earlier; replace it]" : "")"
         }
-        let ranked = rankTodos(todos, on: target).prefix(40)
-        lines.append("\nOpen to-dos (Things 4), most pressing first:")
+        if let school = School.text(on: target, store: store) {
+            lines.append("\nSchool (classes below are FIXED and are put on the plan for you; never plan anything over them):\n" + school)
+        }
+        // Only today's real work is a candidate: in Things for this day, due within a week, or urgent.
+        let weekOut = Calendar.current.date(byAdding: .day, value: 7, to: target)!
+        func idea(_ t: PlannerTodo) -> Bool { let c = ((t.context ?? "") + " " + (t.area ?? "")).lowercased(); return ["writing", "ideas", "someday", "blog", "essay"].contains { c.contains($0) } }
+        let candidates = todos.filter { t in !idea(t) && ((t.startDate.map { $0 <= target } ?? false) || t.isUrgent || (t.deadline.map { $0 <= weekOut } ?? false)) }
+        let others = todos.filter { t in !idea(t) && !candidates.contains(t) }
+        if !others.isEmpty { lines.append("\nOther open to-dos and long-running projects: NOT for this day unless the user chose them; a project only ever gets a time-boxed session on a named next step: " + others.prefix(15).map(\.title).joined(separator: "; ")) }
+        let ideas = todos.filter(idea)
+        if !ideas.isEmpty { lines.append("Writing ideas and someday (never plan): " + ideas.prefix(10).map(\.title).joined(separator: "; ")) }
+        let ranked = rankTodos(candidates, on: target).prefix(25)
+        lines.append("\nTo-dos for this day (Things 4), most pressing first:")
         lines += ranked.map { t in
             var bits = ["- thingsId=\(t.id) \"\(t.title)\""]
             if let c = t.context { bits.append("in \(c)") }
@@ -765,7 +776,7 @@ final class Planner: ObservableObject {
         if let t = p.training {
             let today = Calendar.current.component(.weekday, from: target)
             let on = t.days.isEmpty || t.days.contains(today)
-            l.append("- Training: \(t.kind), \(t.minutes) min, \(t.when.rawValue), on \(t.days.isEmpty ? "any day" : t.days.map { TimetableClass.dayNames[$0] }.joined(separator: " ")). \(on ? "Today is a training day." : "Not a training day.")")
+            l.append("- Training: \(t.kind), \(t.minutes) min, \(t.when.rawValue), on \(t.days.isEmpty ? "any day" : t.days.map { TimetableClass.dayNames[$0] }.joined(separator: " ")). \(on ? "Usually a training day, but only plan it if they've confirmed it for this day; otherwise ask." : "Not a training day.")")
         }
         return l
     }
@@ -835,6 +846,8 @@ final class Planner: ObservableObject {
             plan.reasoning += (plan.reasoning.isEmpty ? "" : " ") + "No room for: \(missed.joined(separator: ", ")). Tell me what to drop or move."
         }
         plan.learned = ans.learned ?? []
+        // Classes from the timetable are fixed in the draft too, so the preview shows them and nothing sits on them.
+        _ = PlanCheck.lockClasses(&plan, on: target)
         return plan
     }
 
@@ -1381,7 +1394,33 @@ final class Planner: ObservableObject {
         // One go per day, and again after half an hour if it failed.
         if let last = autoTried[key], now.timeIntervalSince(last) < 30 * 60 { return }
         autoTried[key] = now
-        Task { await autoPlanDay(target) }
+        // Plan with them, not for them: Wren looks at the day and asks its check-in questions first.
+        Task { await startPlanning(target) }
+    }
+
+    /// Wren opens planning a day in the chat: it reads everything and asks what it can't know (projects to push,
+    /// the gym, plans, meals). Nothing is saved until they answer.
+    func startPlanning(_ target: Date) async {
+        let now = Date()
+        let viewed = Calendar.current.startOfDay(for: now)
+        let label = Calendar.current.isDateInToday(target) ? "today" : Calendar.current.isDateInTomorrow(target) ? "tomorrow" : Day.dayLabel(target)
+        var prompt = await MainActor.run { self.chatPrompt(now: now, viewed: viewed) }
+        prompt += "\n\nNo new message from the user. It's time to plan \(label) (\(Day.key(target))) WITH them. Call look_at_day for that day, "
+            + "then open with one short line on the shape of the day (classes, anything fixed) and ask your check-in questions with \"ask\" "
+            + "(which projects or tasks to move forward, the gym or training, plans you can't know, meals). Don't save anything yet."
+        await MainActor.run { self.working = "Getting ready to plan \(label)" }
+        do {
+            let (a, steps) = try await agentTurn(prompt)
+            await MainActor.run {
+                self.working = nil
+                self.apply(a, viewed: viewed, now: now, toolSteps: steps)
+                self.notify(id: "plan-\(Day.key(target))", title: "Planning \(label)", body: a.reply, action: "plain://wren")
+                if AppUsage.secondsIdle() > 300 { self.remoteNotify(a.reply + (a.ask.map { "\n\n" + $0.map(\.asText).joined(separator: "\n\n") } ?? "")) }
+            }
+        } catch {
+            await MainActor.run { self.working = nil }
+            ClaudeCLI.log("start planning failed: \(error)")
+        }
     }
 
     private var autoTried: [String: Date] = [:]
