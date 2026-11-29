@@ -65,13 +65,19 @@ struct WrenQuestion: Codable, Equatable {
         }.joined(separator: "\n")
     }
 
-    /// The answer as the user's message: "Lunch: Cook jollof" per question.
-    static func answer(_ qs: [WrenQuestion], _ picks: [Int: [String]]) -> String {
-        qs.enumerated().compactMap { i, q in
-            guard let p = picks[i], !p.isEmpty else { return nil }
+    /// The answer as the user's message: "Lunch: Cook jollof" per question, with anything typed instead of
+    /// (or as well as) an option, and a closing note.
+    static func answer(_ qs: [WrenQuestion], _ picks: [Int: [String]], others: [Int: String] = [:], note: String = "") -> String {
+        var lines: [String] = qs.enumerated().compactMap { i, q in
+            let typed = others[i]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let p = (picks[i] ?? []) + (typed.isEmpty ? [] : [typed])
+            guard !p.isEmpty else { return nil }
             let name = q.header.isEmpty ? q.question : q.header
-            return "\(name): \(p.joined(separator: ", "))"
-        }.joined(separator: "\n")
+            return "\(name): \(p.joined(separator: "; "))"
+        }
+        let n = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !n.isEmpty { lines.append("Also: \(n)") }
+        return lines.joined(separator: "\n")
     }
 
     static let youDecide = "You decide those. Go with what you'd recommend and tell me what you picked."

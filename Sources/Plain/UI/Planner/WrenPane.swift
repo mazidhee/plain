@@ -727,10 +727,15 @@ struct QuestionsCard: View {
     var message: WrenMessage
     var questions: [WrenQuestion]
     @StateObject private var picks = Box<[Int: [String]]>([:])
+    @StateObject private var others = Box<[Int: String]>([:])
+    @StateObject private var note = Box("")
 
     private var answered: Bool { message.answered == true }
     private var instant: Bool { questions.count == 1 && !questions[0].multi }
-    private var complete: Bool { questions.indices.allSatisfy { !(picks.value[$0] ?? []).isEmpty || questions[$0].options.isEmpty } }
+    private var complete: Bool {
+        questions.indices.allSatisfy { !(picks.value[$0] ?? []).isEmpty || !(others.value[$0] ?? "").trimmingCharacters(in: .whitespaces).isEmpty || questions[$0].options.isEmpty }
+    }
+    private var answerText: String { WrenQuestion.answer(questions, picks.value, others: others.value, note: note.value) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -749,19 +754,26 @@ struct QuestionsCard: View {
                     VStack(spacing: 5) {
                         ForEach(q.options) { o in option(i, q, o) }
                     }
+                    if !answered {
+                        field(q.options.isEmpty ? "Your answer…" : "Something else…", Binding(get: { others.value[i] ?? "" }, set: { others.value[i] = $0 }))
+                    } else if let typed = others.value[i], !typed.isEmpty {
+                        Text(typed).font(.system(size: 12)).foregroundStyle(P.dust)
+                    }
                 }
+            }
+            if !answered {
+                field("Anything else \(planner.identity.displayName) should know?", $note.value)
             }
             if answered {
                 StepList(steps: ["Answered"])
             } else {
                 HStack(spacing: 8) {
-                    if !instant {
-                        PButton("Send answers", .primary) { send(WrenQuestion.answer(questions, picks.value)) }
-                            .disabled(!complete).opacity(complete ? 1 : 0.45)
+                    if !instant || !note.value.isEmpty || !(others.value[0] ?? "").isEmpty {
+                        PButton("Send", .primary) { send(answerText) }
+                            .disabled(!complete).opacity(complete ? 1 : 0.45).fixedSize()
                     }
-                    PButton("You decide", .quiet) { send(WrenQuestion.youDecide) }
+                    PButton("You decide", .quiet) { send(note.value.isEmpty ? WrenQuestion.youDecide : WrenQuestion.youDecide + "\nAlso: " + note.value) }.fixedSize()
                     Spacer(minLength: 0)
-                    Text("or type your own").font(.system(size: 11)).foregroundStyle(P.dim)
                 }
             }
         }
@@ -777,7 +789,7 @@ struct QuestionsCard: View {
             var cur = picks.value[i] ?? []
             if q.multi { if on { cur.removeAll { $0 == o.label } } else { cur.append(o.label) } } else { cur = [o.label] }
             picks.value[i] = cur
-            if instant { send(WrenQuestion.answer(questions, picks.value)) }
+            if instant && note.value.isEmpty && (others.value[0] ?? "").isEmpty { send(answerText) }
         } label: {
             HStack(alignment: .top, spacing: 9) {
                 Image(systemName: q.multi ? (on ? "checkmark.square.fill" : "square") : (on ? "largecircle.fill.circle" : "circle"))
@@ -803,6 +815,14 @@ struct QuestionsCard: View {
         }
         .buttonStyle(.plain)
         .opacity(answered && !on ? 0.5 : 1)
+    }
+
+    private func field(_ hint: String, _ text: Binding<String>) -> some View {
+        TextField("", text: text, prompt: Text(hint).foregroundColor(P.dim), axis: .vertical)
+            .textFieldStyle(.plain).font(.system(size: 12.5)).foregroundStyle(P.cream).lineLimit(1...4)
+            .padding(.horizontal, 11).padding(.vertical, 7)
+            .background(RoundedRectangle(cornerRadius: P.r(9), style: .continuous).fill(P.ink0))
+            .overlay(RoundedRectangle(cornerRadius: P.r(9), style: .continuous).strokeBorder(P.rule))
     }
 
     private func send(_ text: String) {
