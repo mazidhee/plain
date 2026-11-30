@@ -127,3 +127,57 @@ extension Planner {
         return r
     }
 }
+
+extension Planner {
+    /// Plans a day from WHAT should happen (items with lengths and loose windows); code does the clock:
+    /// fixed things (calendar, classes, routines, what's started) stay, the items flow into the free time,
+    /// and the result is saved through the same checked path as every other plan.
+    func placeDay(_ date: Date, items: [DayPlacer.Item]) async -> ToolResult {
+        let key = Day.key(date), now = Date()
+        let evs = await events(on: date)
+        let old = store.load(key)
+        let skeleton = build(DraftAnswer(blocks: []), target: date, events: evs, answers: old?.answers ?? .init())
+        let today = Calendar.current.isDate(date, inSameDayAs: now)
+        // What already happened or is under way stays where it is.
+        let kept = (old?.blocks ?? []).filter { $0.source == .wren && $0.state != .removed && ($0.started || $0.done == true || (today && $0.start < now)) }
+        let busy = (skeleton.blocks.filter { $0.state != .removed && ($0.busy || $0.kind == .class) } + kept).map { ($0.start, $0.end) }
+        let bed = Day.at(date, profile.bed) ?? Day.at(date, 22)
+        let windStart = profile.windDown.isEmpty ? bed : bed.addingTimeInterval(-Double(profile.windDownMinutes) * 60)
+        let wake = Day.at(date, profile.wake) ?? Day.at(date, 7)
+        var all = items.map { i -> DayPlacer.Item in
+            // Meals near natural times: breakfast after the routine, lunch around 13:00, dinner around 19:00.
+            guard i.kind == .meal, i.at == nil, i.target == nil else { return i }
+            var m = i
+            let t = i.title.lowercased()
+            let after = wake.addingTimeInterval(Double(profile.morning.reduce(0) { $0 + $1.minutes }) * 60)
+            m.target = t.contains("breakfast") ? after : t.contains("lunch") ? Day.at(date, 13) : (t.contains("dinner") || t.contains("supper")) ? Day.at(date, 19) : nil
+            return m
+        }
+        // The morning routine and the wind-down are the day's edges, from the profile.
+        let routineMin = profile.morning.reduce(0) { $0 + $1.minutes }
+        if routineMin > 0, !items.contains(where: { $0.title.lowercased().contains("morning routine") }), wake > now {
+            all.append(.init(title: "Morning routine: " + profile.morning.map { $0.title.lowercased() }.joined(separator: ", "), kind: .routine, minutes: routineMin, at: wake))
+        }
+        if !profile.windDown.isEmpty, windStart > now, !items.contains(where: { $0.title.lowercased().contains("wind") }) {
+            all.append(.init(title: "Wind-down: " + profile.windDown.map { $0.title.lowercased() }.joined(separator: ", "), kind: .routine, minutes: Int(bed.timeIntervalSince(windStart) / 60), at: windStart))
+        }
+        var lo = wake
+        if today { let soon = now.addingTimeInterval(5 * 60); lo = max(lo, Date(timeIntervalSince1970: (soon.timeIntervalSince1970 / 300).rounded(.up) * 300)) }
+        let r = DayPlacer.place(all, busy: busy, lo: lo, hi: bed, on: date)
+        let f = DateFormatter(); f.dateFormat = "HH:mm"; f.locale = Locale(identifier: "en_US_POSIX")
+        // An item placed in parts is numbered, so each part is its own block ("… (1/2)").
+        let parts = Dictionary(grouping: r.placed, by: \.item.title).mapValues(\.count)
+        var seen: [String: Int] = [:]
+        let blocks = r.placed.map { p -> DraftAnswer.Block in
+            let n = parts[p.item.title] ?? 1
+            seen[p.item.title, default: 0] += 1
+            let title = n > 1 ? "\(p.item.title) (\(seen[p.item.title]!)/\(n))" : p.item.title
+            return DraftAnswer.Block(kind: p.item.kind.rawValue, title: title, start: f.string(from: p.start), end: f.string(from: p.end),
+                              note: p.item.note, thingsId: p.item.thingsID, busy: nil, items: nil, replaces: nil)
+        }
+        let saved = await setDay(date, blocks: blocks, rules: [])
+        guard !r.unplaced.isEmpty else { return saved }
+        let missing = r.unplaced.map { "- \($0.0.title) (\($0.0.minutes) min): \($0.1)" }.joined(separator: "\n")
+        return .done((saved.step ?? "Saved") + " · \(r.unplaced.count) didn't fit", saved.text + "\nDIDN'T FIT (say so, and offer to drop something or move it to another day):\n" + missing)
+    }
+}

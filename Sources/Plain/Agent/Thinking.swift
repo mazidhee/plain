@@ -312,7 +312,7 @@ extension Planner {
             var prompt = await MainActor.run { self.chatPrompt(now: now, viewed: viewed) }
             prompt += "\n\nNo new message from the user. It's \(Day.hhmm(now)) and you set yourself a check-back: \"\(note)\". "
                 + "Look at what really happened (get_day; mac_context if it helps; worked_on before nudging about a task) and decide. If something needs them, send ONE short message: "
-                + "a nudge, a question with \"ask\", or a fix to the plan with set_day. If all is on track, answer with an empty \"reply\" and nothing else."
+                + "a nudge, a question with \"ask\", or a fix to the plan (move_block, remove_block, or place_day for the rest of the day). If all is on track, answer with an empty \"reply\" and nothing else."
             await MainActor.run { self.working = "Checking in" }
             do {
                 let (a, steps) = try await agentTurn(prompt)

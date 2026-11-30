@@ -90,7 +90,7 @@ enum Capture {
     - a test, exam, class change or deadline for a course: set_course (exam date, or a note) and, for a dated event, \
       add_event. A class moved or cancelled: say how that day changes.
     - an event or plan ("dinner with Tolu Sat 7pm"): add_event.
-    - something that changes today or tomorrow: fix that day with set_day.
+    - something that changes today or tomorrow: fix that day with move_block, remove_block or place_day.
     - anything lasting about them: remember.
     Then reply in ONE or two short lines starting "Got it:", saying exactly what you did (from what the tools said), \
     like a calm assistant. If you can't tell what they want, ask with "ask".

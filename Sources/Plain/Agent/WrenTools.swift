@@ -258,6 +258,30 @@ enum WrenTools {
             let rules = a.s("must").split(whereSeparator: { $0 == "\n" || $0 == ";" }).compactMap { PlanRequirement.parse(String($0), on: d) }
             return await p.setDay(d, blocks: blocks, rules: rules)
         },
+        WrenTool(name: "place_day", summary: "THE way to plan or replan a day: give WHAT should happen and Plain works out the times in code, around the calendar, classes (timetable plus class chat), the morning routine and wind-down, and anything already started or done. Each item has a length and a loose window, never a clock time unless it truly is fixed. Returns exactly what was saved, what didn't fit and any free time.",
+                 args: [("day", "today, tomorrow, a weekday or YYYY-MM-DD"),
+                        ("items", "JSON array, in your order of importance, of {title, kind: work|focus|study|todo|meal|personal|workout|rest, minutes, window?: morning|midday|afternoon|evening|any, at?: HH:MM (only for something truly fixed: a call booked at 17:05, a run at 18:00), notBefore?: HH:MM, deadline?: HH:MM (must be finished by), priority?: 1-3 (1 most important), mustToday?: bool (default true), splittable?: bool (long study or project work: true), minChunk?, maxChunk? (minutes, default 30/90), note?, thingsId?}. Include the day's meals as items (kind meal, window or at). Don't include classes, calendar events, the morning routine or wind-down: Plain adds those.")], effect: .write) { p, a in
+            guard let d = day(a.s("day")) else { return .fail("I couldn't read the day.") }
+            var raw: Any? = a.raw["items"]
+            if let text = raw as? String, let data = text.data(using: .utf8) { raw = try? JSONSerialization.jsonObject(with: data) }
+            guard let list = raw as? [[String: Any]], !list.isEmpty else { return .fail("Send items as a JSON array of {title, kind, minutes, window}.") }
+            func time(_ v: Any?) -> Date? { (v as? String).flatMap { Day.at(d, $0) } }
+            func int(_ v: Any?) -> Int? { (v as? NSNumber)?.intValue ?? (v as? String).flatMap { Int($0) } }
+            let items: [DayPlacer.Item] = list.compactMap { x in
+                guard let title = x["title"] as? String, !title.isEmpty, let m = int(x["minutes"]), m > 0 else { return nil }
+                var i = DayPlacer.Item(title: title, kind: BlockKind(rawValue: x["kind"] as? String ?? "") ?? .focus, minutes: min(m, 600))
+                i.window = DayPlacer.Window(rawValue: (x["window"] as? String ?? "any").lowercased()) ?? .any
+                i.at = time(x["at"]); i.notBefore = time(x["notBefore"]); i.deadline = time(x["deadline"])
+                i.priority = int(x["priority"]) ?? 2
+                i.mustToday = x["mustToday"] as? Bool ?? true
+                i.splittable = x["splittable"] as? Bool ?? false
+                i.minChunk = int(x["minChunk"]) ?? 30; i.maxChunk = int(x["maxChunk"]) ?? 90
+                i.note = x["note"] as? String; i.thingsID = x["thingsId"] as? String
+                return i
+            }
+            guard !items.isEmpty else { return .fail("None of the items had a title and minutes.") }
+            return await p.placeDay(d, items: items)
+        },
         WrenTool(name: "plan_day", summary: "Plan a whole day into time blocks from the calendar, to-dos, routines and the note, and put it on the calendar. Done and started blocks stay.",
                  args: [("day", "today, tomorrow, a weekday or YYYY-MM-DD"), ("note?", "what the user said about that day"),
                         ("must?", "every hard requirement they gave, one per line, with length and window: \"90m Daniel demo prep before 12:00\", \"2h BofA prep after 07:10\", \"30m run at 21:00\". These are checked and placed if the plan misses them.")], effect: .write) { p, a in
@@ -550,7 +574,7 @@ extension WrenTools {
         case "list_todos", "tick_todo", "add_todo": return "Checking Things"
         case "add_event", "move_event", "delete_event": return "Updating your calendar"
         case "move_block", "remove_block": return "Moving blocks"
-        case "plan_day", "set_day": return "Planning the day"
+        case "plan_day", "set_day", "place_day": return "Planning the day"
         case "carry_over": return "Carrying things over"
         case "set_alarm", "cancel_alarm", "list_alarms": return "Setting alarms"
         case "keep_awake": return "Keeping the Mac awake"

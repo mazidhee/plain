@@ -140,6 +140,28 @@ if let bot = argument(after: "--mcp") {
     }
     while !finished { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
     exit(0)
+} else if let day = argument(after: "--place-check") {
+    // place_day on a copy (PLAIN_DATA_DIR), with a typical list: prints what was saved.
+    _ = NSApplication.shared
+    let planner = Planner.shared
+    var finished = false
+    Task {
+        let d = Day.date(day) ?? Day.tomorrow()
+        var study = DayPlacer.Item(title: "ECN 451 past questions", kind: .study, minutes: 120, window: .morning, priority: 1); study.splittable = true
+        let items: [DayPlacer.Item] = [
+            study,
+            .init(title: "Breakfast: oats and bananas", kind: .meal, minutes: 20, window: .morning),
+            .init(title: "Job site: sign-up flow", kind: .work, minutes: 90, window: .afternoon, priority: 2),
+            .init(title: "Lunch: rice and eggs", kind: .meal, minutes: 30, window: .midday),
+            .init(title: "Evening run", kind: .workout, minutes: 30, window: .evening),
+            .init(title: "Dinner: pasta with canned fish", kind: .meal, minutes: 40, window: .evening),
+        ]
+        let r = await planner.placeDay(d, items: items)
+        print(r.text)
+        finished = true
+    }
+    while !finished { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+    exit(0)
 } else if args.contains("--repair-check") {
     // The launch repair on a copy (PLAIN_DATA_DIR): prints today's classes before and after.
     _ = NSApplication.shared

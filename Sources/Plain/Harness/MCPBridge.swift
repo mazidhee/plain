@@ -13,6 +13,13 @@ enum MCPBridge {
         return d
     }
 
+    /// `Plain --mcp hermes`: Hermes Agent using Plain as its Mac hands (calendar, Things, mail, WhatsApp,
+    /// Teams, school, the planner). Bot-only tools are left out for it.
+    static let hermesID = "hermes"
+    static func tools(for bot: String) -> [Tool] {
+        bot == hermesID ? tools.filter { !["approve", "send_to_bot", "save_skill", "create_routine"].contains($0.name) && !$0.name.hasPrefix("screen_") } : tools
+    }
+
     struct Request: Codable { var id: String; var bot: String; var tool: String; var args: String }
     struct Response: Codable { var id: String; var text: String; var error: Bool; var image: String? }
 
@@ -86,7 +93,7 @@ enum MCPBridge {
                 reply(id, ["protocolVersion": params["protocolVersion"] as? String ?? "2025-06-18",
                            "capabilities": ["tools": [:]], "serverInfo": ["name": "plain", "version": "1.0"]])
             case "tools/list":
-                reply(id, ["tools": tools.map { ["name": $0.name, "description": $0.description, "inputSchema": $0.schema] }])
+                reply(id, ["tools": tools(for: bot).map { ["name": $0.name, "description": $0.description, "inputSchema": $0.schema] }])
             case "tools/call":
                 let name = params["name"] as? String ?? ""
                 let args = params["arguments"] ?? [:]

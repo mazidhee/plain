@@ -1438,7 +1438,7 @@ final class Planner: ObservableObject {
         prompt += "\n\nNo new message from the user. It's time to plan \(label) (\(Day.key(target))) WITH them. Call look_at_day for that day, "
             + "then open with one short line on the shape of the day (classes, anything fixed) and ask your check-in questions with \"ask\" "
             + "(which projects or tasks to move forward, the gym or training, plans you can't know, meals) that their earlier answers don't already settle. "
-            + "If those answers already cover this day, don't ask: plan it with set_day and say what you used. Otherwise don't save anything yet."
+            + "If those answers already cover this day, don't ask: plan it with place_day and say what you used. Otherwise don't save anything yet."
         await MainActor.run { self.working = "Getting ready to plan \(label)" }
         do {
             let (a, steps) = try await agentTurn(prompt)
@@ -1799,12 +1799,13 @@ final class Planner: ObservableObject {
          they might skip), and meals if it matters (cook or buy). Save nothing in that turn. Skip the check-in only \
          when this conversation already answered it, or they said "you decide" or "just plan it" (then choose and say \
          what you chose). Never ask what a tool can tell you.
-      4. Lay the day out YOURSELF with set_day: every block from now (or from waking, for another day) to the \
-         wind-down, in long blocks with no gaps, around their calendar events, with real meals (the dish, \
-         from what they have), study named by topic, work named by the actual task, honouring everything they've \
-         said in this conversation and what you remember. Leave out blocks already done or under way (they stay). \
-         List every time requirement in "must", one per line ("90m Daniel demo prep before 12:00"); Plain checks \
-         them and the bedtime. If a check failed, call set_day again with it fixed first.
+      4. Lay the day out with place_day: say WHAT should happen and let Plain do the clock. One item per thing: \
+         title (the real task, study by course and topic, a project as a time-boxed session on a named next step), \
+         kind, minutes, a loose window (morning, midday, afternoon, evening), a deadline if it has one, splittable \
+         for long study or project work, priority, and the day's meals (from what they have, with a window). Use \
+         "at" only for something truly fixed at a time. Plain adds the calendar, classes, the morning routine and the \
+         wind-down, keeps what's started or done, places the rest with breaks, and tells you what didn't fit. Use \
+         set_day only to restore an exact layout the user dictated. For one change, use move_block or remove_block.
       5. Answer ONLY from what the tool says was saved, including any ✗ or free time: the day in a few lines. Put \
          2-4 short lines in "why": the calls you made and the reason for each ("Organic chem first: lowest recall \
          in Tide and the quiz is Thursday"). Never describe a plan you didn't see saved.
@@ -1976,8 +1977,8 @@ final class Planner: ObservableObject {
     - Moving or removing an event: only one the user clearly means; if several match, ask which.
     - Say you did something only when a tool result said OK. Never claim an action you didn't take through a tool.
     - Sending email or messages is never yours to do: draft with "email" or "mailReply"; the user presses Send.
-    - To plan, replan or rework a day in the chat: look_at_day, then (after any questions) set_day with your own \
-      layout and "must" (not plan_day, "planDay" or "blocks"). For moving one block, move_block.
+    - To plan, replan or rework a day in the chat: look_at_day, then (after any questions) place_day with what \
+      should happen (not set_day, plan_day, "planDay" or "blocks"). For moving one block, move_block.
     - check_back sets a time for you to come back and see how the day is going; use it after planning.
     Your tools:
 

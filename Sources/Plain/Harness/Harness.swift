@@ -319,7 +319,10 @@ final class Harness: ObservableObject {
     private func handle(_ r: MCPBridge.Request) {
         let args = (try? JSONSerialization.jsonObject(with: Data(r.args.utf8)) as? [String: Any]) ?? [:]
         func s(_ k: String) -> String { (args[k] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
-        guard let b = bot(r.bot) else { MCPBridge.answer(r.id, "This bot no longer exists.", error: true); return }
+        // Hermes Agent, plugged in from outside: it gets Wren's tools under its own name.
+        guard let b = bot(r.bot) ?? (r.bot == MCPBridge.hermesID ? Bot(id: MCPBridge.hermesID, name: "Hermes") : nil) else {
+            MCPBridge.answer(r.id, "This bot no longer exists.", error: true); return
+        }
         switch r.tool {
         case "approve":
             approve(r.id, bot: b, tool: args["tool_name"] as? String ?? "", input: args["input"] as? [String: Any] ?? [:])
