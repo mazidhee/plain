@@ -140,6 +140,21 @@ if let bot = argument(after: "--mcp") {
     }
     while !finished { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
     exit(0)
+} else if args.contains("--repair-check") {
+    // The launch repair on a copy (PLAIN_DATA_DIR): prints today's classes before and after.
+    _ = NSApplication.shared
+    let planner = Planner.shared
+    var finished = false
+    Task {
+        let key = Day.key(Date())
+        func show(_ t: String) { print(t, (PlanStore().load(key)?.blocks ?? []).filter { $0.kind == .class && $0.state != .removed }.map { "\(Day.hhmm($0.start)) \($0.title.prefix(12))" }) }
+        show("before:")
+        await planner.repairClasses()
+        show("after:")
+        finished = true
+    }
+    while !finished { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+    exit(0)
 } else if let key = argument(after: "--classes-check") {
     // A fresh reading of the class chat and course groups for a day (updates the saved reading only).
     _ = NSApplication.shared
