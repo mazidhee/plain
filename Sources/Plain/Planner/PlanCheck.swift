@@ -308,3 +308,65 @@ extension PlanCheck {
         for id in gone { if let t = titles[id] { notes.append("✗ \(t) was on top of \(code), so it's off; place it elsewhere") } }
     }
 }
+
+extension PlanCheck {
+    /// The referee, run last on every save, whoever wrote the day: nothing sits on a class, a calendar event,
+    /// a meal or anything already started; nothing starts before waking or runs into the wind-down; Wren's
+    /// own blocks don't overlap each other. A block that collides moves to the nearest free time of the same
+    /// length (or, failing that, a shorter stretch of at least 20 minutes); with no room at all it comes off
+    /// and is named.
+    static func settle(_ p: inout DayPlan, wake: Date, windDown: Date, now: Date) -> [String] {
+        var notes: [String] = []
+        let lo = max(wake, now), hi = windDown
+        func lower(_ s: String) -> String { s.lowercased() }
+        func isWindDown(_ b: PlanBlock) -> Bool { b.kind == .routine && (lower(b.title).contains("wind") || lower(b.title).hasPrefix("bed")) }
+        func anchored(_ b: PlanBlock) -> Bool {
+            b.isFixed || b.kind == .class || b.started || b.done == true || b.start < now || isWindDown(b)
+                || (b.kind == .routine && lower(b.title).contains("morning"))
+        }
+        func blocks(_ b: PlanBlock) -> Bool { b.state != .removed && (b.busy || b.kind == .class || b.kind == .meal || b.source == .wren) }
+        // Meals pick first, then what they asked for, then to-dos, then the rest; earlier first within each.
+        func rank(_ b: PlanBlock) -> Int { b.kind == .meal ? 0 : b.note == "You asked for this" ? 1 : b.thingsID != nil ? 2 : 3 }
+        let removed = p.blocks.filter { $0.state == .removed }
+        var placed = p.blocks.filter { $0.state != .removed && anchored($0) }
+        let movable = p.blocks.filter { $0.state != .removed && !anchored($0) }
+            .sorted { (rank($0), $0.start) < (rank($1), $1.start) }
+        func clash(_ s: Date, _ e: Date) -> PlanBlock? { placed.first { blocks($0) && $0.start < e && s < $0.end } }
+        func free(_ s: Date, _ e: Date) -> Bool { clash(s, e) == nil }
+        var dropped: [PlanBlock] = []
+        for var b in movable {
+            let len = b.end.timeIntervalSince(b.start)
+            guard len > 0 else { dropped.append(b); continue }
+            let why: String? = b.start < wake ? "before you're up" : b.end > hi ? "into your wind-down" : b.start < now ? nil
+                : clash(b.start, b.end).map { "on top of \($0.title)" }
+            guard let why else { placed.append(b); continue }
+            // Nearest free start of the full length, every 5 minutes.
+            var best: Date?
+            var s = lo
+            while s.addingTimeInterval(len) <= hi {
+                if free(s, s.addingTimeInterval(len)), best == nil || abs(s.timeIntervalSince(b.start)) < abs(best!.timeIntervalSince(b.start)) { best = s }
+                s = s.addingTimeInterval(5 * 60)
+            }
+            if let best {
+                b.start = best; b.end = best.addingTimeInterval(len)
+                notes.append("Moved \(b.title) to \(Day.range(b.start, b.end)): it was \(why)")
+                placed.append(b); continue
+            }
+            // Otherwise the nearest free stretch of at least 20 minutes, up to the block's length.
+            let gaps = PlanCheck.gaps(DayPlan(day: p.day, blocks: placed.filter(blocks)), from: lo, to: hi, min: 20)
+            if let g = gaps.min(by: { abs($0.0.timeIntervalSince(b.start)) < abs($1.0.timeIntervalSince(b.start)) }) {
+                b.start = g.0; b.end = min(g.1, g.0.addingTimeInterval(len))
+                notes.append("Shortened \(b.title) to \(Day.range(b.start, b.end)): it was \(why) and that's the free time left")
+                placed.append(b); continue
+            }
+            dropped.append(b)
+            notes.append("✗ \(b.title) was \(why) and there's no free time left; left out")
+        }
+        p.blocks = (placed + removed).sorted { $0.start < $1.start }
+        if !dropped.isEmpty {
+            p.superseded = (p.superseded ?? []) + dropped
+            p.didntFit = (p.didntFit ?? []) + dropped.map(\.title)
+        }
+        return notes
+    }
+}

@@ -26,6 +26,7 @@ enum SelfTest {
         planner()
         dayLedger()
         planChecks()
+        settleChecks()
         thinkingChecks()
         schoolChecks()
         agentParts()

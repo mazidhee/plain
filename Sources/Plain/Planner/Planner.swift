@@ -888,12 +888,15 @@ final class Planner: ObservableObject {
             let rules = await MainActor.run { self.planRules.removeValue(forKey: p.day) ?? [] }
             if !rules.isEmpty { checks += PlanCheck.enforce(&p, rules, from: lo, to: hi) }
             // Nothing but the wind-down runs into bedtime: late blocks move into free time earlier, or say so.
-            if let bed = Day.at(date, profile.bed) ?? Day.at(date, dayEnd) {
-                let windStart = profile.windDown.isEmpty ? bed : bed.addingTimeInterval(-Double(profile.windDownMinutes) * 60)
-                checks += PlanCheck.keepBeforeBed(&p, latestEnd: windStart, from: lo)
-            }
-            let workEnd = min(hi, Day.at(date, 19))
-            for g in PlanCheck.gaps(p, from: lo, to: workEnd) { checks.append("Free \(Day.duration(Int(g.1.timeIntervalSince(g.0) / 60))), \(Day.range(g.0, g.1))") }
+            let bed = Day.at(date, profile.bed) ?? Day.at(date, dayEnd) ?? hi
+            let windStart = profile.windDown.isEmpty ? bed : bed.addingTimeInterval(-Double(profile.windDownMinutes) * 60)
+            checks += PlanCheck.keepBeforeBed(&p, latestEnd: windStart, from: lo)
+            // The referee, last: whoever wrote this day, nothing overlaps a class, event, meal or started block,
+            // and nothing falls before waking or into the wind-down.
+            let wake = Day.at(date, profile.wake) ?? lo
+            checks += PlanCheck.settle(&p, wake: wake, windDown: windStart, now: now)
+            // Free time from waking to the wind-down, said out loud: an hour or more is a question, not an accident.
+            for g in PlanCheck.gaps(p, from: max(lo, wake), to: windStart, min: 45) { checks.append("Free \(Day.duration(Int(g.1.timeIntervalSince(g.0) / 60))), \(Day.range(g.0, g.1))") }
         }
         let finalChecks = checks
         await MainActor.run { self.planChecks[p.day] = finalChecks }
@@ -1409,14 +1412,18 @@ final class Planner: ObservableObject {
         for offset in 0...1 {
             guard let date = Calendar.current.date(byAdding: .day, value: offset, to: Calendar.current.startOfDay(for: Date())),
                   var p = store.load(Day.key(date)), p.isApproved else { continue }
-            func sig(_ d: DayPlan) -> [String] { d.blocks.filter { $0.kind == .class && $0.state != .removed }.map { "\($0.title)@\($0.start.timeIntervalSince1970)-\($0.end.timeIntervalSince1970)" }.sorted() }
+            func sig(_ d: DayPlan) -> [String] { d.blocks.filter { $0.state != .removed }.map { "\($0.title)@\($0.start.timeIntervalSince1970)-\($0.end.timeIntervalSince1970)" }.sorted() }
             let before = sig(p)
-            let notes = PlanCheck.lockClasses(&p, on: date)
+            var notes = PlanCheck.lockClasses(&p, on: date)
+            // And the referee, so a day saved before it existed is made whole too.
+            let bed = Day.at(date, profile.bed) ?? Day.at(date, 22)
+            let windStart = profile.windDown.isEmpty ? bed : bed.addingTimeInterval(-Double(profile.windDownMinutes) * 60)
+            notes += PlanCheck.settle(&p, wake: Day.at(date, profile.wake) ?? Day.at(date, 7), windDown: windStart, now: Date())
             guard sig(p) != before else { continue }
             await approve(p, quiet: true)
             let changes = notes.filter { !$0.hasPrefix("✗") }
             await MainActor.run {
-                self.say("I updated your classes for \(Day.dayLabel(date)) from the timetable and the class chat:\n" + changes.map { "• " + $0 }.joined(separator: "\n") + "\nAnything that clashed has moved off; tell me if you want it somewhere else.")
+                self.say("I tidied \(Day.dayLabel(date)) so nothing clashes with your classes or runs outside your day:\n" + changes.map { "• " + $0 }.joined(separator: "\n") + "\nAnything that clashed has moved off; tell me if you want it somewhere else.")
             }
         }
     }
@@ -1430,7 +1437,8 @@ final class Planner: ObservableObject {
         var prompt = await MainActor.run { self.chatPrompt(now: now, viewed: viewed) }
         prompt += "\n\nNo new message from the user. It's time to plan \(label) (\(Day.key(target))) WITH them. Call look_at_day for that day, "
             + "then open with one short line on the shape of the day (classes, anything fixed) and ask your check-in questions with \"ask\" "
-            + "(which projects or tasks to move forward, the gym or training, plans you can't know, meals). Don't save anything yet."
+            + "(which projects or tasks to move forward, the gym or training, plans you can't know, meals) that their earlier answers don't already settle. "
+            + "If those answers already cover this day, don't ask: plan it with set_day and say what you used. Otherwise don't save anything yet."
         await MainActor.run { self.working = "Getting ready to plan \(label)" }
         do {
             let (a, steps) = try await agentTurn(prompt)
@@ -1829,7 +1837,10 @@ final class Planner: ObservableObject {
     - When they tell you about their sleep, routines, food, cooking or training, return "profile" with only \
       what they said: {wake, bed ("HH:MM"), morning: [{title, minutes}], windDown: [{title, minutes}], \
       windDownMinutes, pantry: [foods], dishes: [{name, minutes, notes}], cookingSkill, mealsPerDay, snacks, \
-      maxGapHours, eatingGoal, training: {kind, minutes, days: [weekday numbers], when}}.
+      maxGapHours, eatingGoal, training: {kind, minutes, days: [weekday numbers], when}, pantryRemove: [foods they've \
+      run out of], noTraining: true when they say they don't train or go to the gym}. Do this the moment they say it, \
+      also inside a check-in answer ("I have canned fish" adds it to pantry; "no fish at home" removes it), so the \
+      planner never contradicts them later.
     - While setting up their profile ("Still to learn" is given), end your reply with one short, friendly \
       question about the next missing thing, so it feels like a conversation, not a form.
     - Their email waiting on them (work and personal) is listed under "Mail waiting", with ids. To reply to one, return \
@@ -1901,6 +1912,7 @@ final class Planner: ObservableObject {
         if settingUp { prompt += "\n\nSetting up the profile. Still to learn: " + (profile.missing.isEmpty ? "nothing; wrap up and say what you'll do with it." : profile.missing.joined(separator: "; ")) }
         let waiting = CheckBacks.pending.prefix(6)
         if !waiting.isEmpty { prompt += "\n\nCheck-backs you've set: " + waiting.map { "\(Day.dayLabel($0.at)) \(Day.hhmm($0.at)) \($0.note)" }.joined(separator: "; ") }
+        prompt += AnswerLog.context(now: now)
         prompt += "\n\nConversation so far:\n" + messages.suffix(16).map { m in
             var line = "\(m.role == .me ? "User" : "\(identity.displayName)"): \(m.text)"
             if let qs = m.questions { line += "\n  (you asked: " + qs.map(\.asText).joined(separator: " | ") + ")" }

@@ -340,6 +340,26 @@ extension Planner {
     /// The user answered Wren's questions (or said "you decide").
     func answer(_ messageID: UUID, _ text: String) {
         updateMessage(messageID) { $0.answered = true }
+        AnswerLog.add(text)
         send(text)
+    }
+}
+
+/// Every answer to Wren's questions, kept for two days outside any one chat, so a new chat or the next
+/// planning run uses them instead of asking again.
+enum AnswerLog {
+    struct Entry: Codable { var at: Date; var text: String }
+    static var url: URL { PlainPaths.file("answers.json") }
+    static func load() -> [Entry] { JSONFiles.load([Entry].self, from: url) ?? [] }
+    static func add(_ text: String, now: Date = Date()) {
+        let keep = load().filter { now.timeIntervalSince($0.at) < 48 * 3600 }
+        JSONFiles.save(keep + [Entry(at: now, text: text)], to: url)
+    }
+    /// For Wren's prompt; empty when there's nothing recent.
+    static func context(now: Date = Date()) -> String {
+        let recent = load().filter { now.timeIntervalSince($0.at) < 36 * 3600 }
+        guard !recent.isEmpty else { return "" }
+        return "\n\nWhat they've already answered (in any chat, newest last). These are settled: use them and never ask them again; ask only about what they don't cover:\n"
+            + recent.map { "- \(Day.dayLabel($0.at)) \(Day.hhmm($0.at)): " + $0.text.replacingOccurrences(of: "\n", with: " · ") }.joined(separator: "\n")
     }
 }

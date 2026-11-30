@@ -455,6 +455,8 @@ struct WrenProfile: Codable, Equatable {
         if let v = u.maxGapHours { maxGapHours = max(2, min(8, v)) }
         if let v = u.eatingGoal { eatingGoal = v }
         if let v = u.training { training = v }
+        if let v = u.pantryRemove { pantry.removeAll { f in v.contains { f.lowercased().contains($0.lowercased()) || $0.lowercased().contains(f.lowercased()) } } }
+        if u.noTraining == true { training = nil }
     }
 
     struct Update: Codable, Equatable {
@@ -471,5 +473,7 @@ struct WrenProfile: Codable, Equatable {
         var maxGapHours: Double?
         var eatingGoal: String?
         var training: Training?
+        var pantryRemove: [String]?
+        var noTraining: Bool?
     }
 }

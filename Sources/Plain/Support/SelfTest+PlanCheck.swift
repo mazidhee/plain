@@ -3,6 +3,51 @@ import Foundation
 extension SelfTest {
     /// This morning's mistakes, kept from coming back: two breakfasts, and 90 minutes of demo prep that ended up
     /// after the demo.
+    /// Today's mistakes, kept from coming back: blocks Wren placed "because you asked" sitting inside a class
+    /// whose time changed, work starting under the next class, and a block before waking.
+    static func settleChecks() {
+        let day = Day.date("2031-12-01")!
+        func at(_ s: String) -> Date { Day.at(day, s)! }
+        func b(_ title: String, _ s: String, _ e: String, kind: BlockKind = .focus, note: String? = nil, fixed: Bool = false) -> PlanBlock {
+            PlanBlock(kind: kind, title: title, start: at(s), end: at(e), note: note, source: fixed ? .mac : .wren, busy: true, state: .kept)
+        }
+        var p = DayPlan(day: Day.key(day))
+        p.blocks = [
+            b("Morning routine", "06:00", "06:45", kind: .routine),
+            b("Reading at dawn", "04:00", "04:45"),
+            b("Work triage", "11:55", "12:30"),
+            b("ECN 457", "12:00", "14:00", kind: .class),
+            b("Sprint planning", "14:00", "14:30", fixed: true),
+            b("ECN 459", "16:00", "18:00", kind: .class),
+            b("Reading", "17:00", "17:45", note: "You asked for this"),
+            b("ECN 453 review", "17:45", "18:30", note: "You asked for this"),
+            b("Dinner", "18:30", "19:10", kind: .meal),
+            b("Late push", "21:00", "22:00"),
+            b("Wind-down", "21:15", "22:00", kind: .routine),
+        ]
+        let notes = PlanCheck.settle(&p, wake: at("06:00"), windDown: at("21:15"), now: at("03:00"))
+        let live = p.blocks.filter { $0.state != .removed }
+        func overlaps(_ x: PlanBlock, _ y: PlanBlock) -> Bool { x.id != y.id && x.start < y.end && y.start < x.end }
+        let hard = live.filter { $0.kind == .class || $0.isFixed || $0.kind == .meal }
+        check(!live.contains { m in m.kind != .class && !m.isFixed && m.kind != .meal && hard.contains { overlaps(m, $0) } }, "settle: nothing sits on a class, event or meal", notes.joined(separator: " | "))
+        let mine = live.filter { $0.kind == .focus }
+        check(!mine.contains { m in mine.contains { overlaps(m, $0) } }, "settle: Wren's blocks don't overlap each other")
+        check(!live.contains { $0.start < at("06:00") }, "settle: nothing before waking")
+        check(!live.contains { $0.kind == .focus && $0.end > at("21:15") }, "settle: nothing runs into the wind-down")
+        check(live.contains { $0.kind == .class && $0.title == "ECN 459" && $0.start == at("16:00") }, "settle: classes never move")
+        check(live.filter { $0.note == "You asked for this" }.count == 2, "settle: what they asked for moves, it isn't dropped", notes.joined(separator: " | "))
+        let before = p.blocks.map { "\($0.title)\($0.start)" }
+        _ = PlanCheck.settle(&p, wake: at("06:00"), windDown: at("21:15"), now: at("03:00"))
+        check(p.blocks.map { "\($0.title)\($0.start)" } == before, "settle: a settled day stays put")
+
+        var prof = WrenProfile()
+        prof.training = .init(kind: "Gym", minutes: 60, days: [2], when: .evening)
+        prof.pantry = ["Rice", "Canned fish"]
+        var u = WrenProfile.Update(); u.pantryRemove = ["fish"]; u.noTraining = true
+        prof.merge(u)
+        check(prof.training == nil && prof.pantry == ["Rice"], "profile: corrections remove food and training")
+    }
+
     static func planChecks() {
         let day = Day.date("2031-11-20")!
         func at(_ s: String) -> Date { Day.at(day, s)! }
