@@ -109,7 +109,9 @@ enum PlanCheck {
     static func enforce(_ p: inout DayPlan, _ reqs: [PlanRequirement], from lo: Date, to hi: Date) -> [String] {
         var notes: [String] = []
         for r in reqs {
-            let live = p.blocks.filter { $0.state != .removed && !$0.isFixed && $0.kind != .rest && r.matches($0) }
+            // Classes and meals are never what a requirement is about, even when they share words ("ECN 453 review"
+            // vs the ECN 453 class): they're never counted, moved or removed here.
+            let live = p.blocks.filter { $0.state != .removed && !$0.isFixed && $0.kind != .rest && $0.kind != .class && $0.kind != .meal && r.matches($0) }
             let inWindow = live.filter(r.fits)
             let have = inWindow.reduce(0) { $0 + $1.minutes }
             if have >= Int(Double(r.minutes) * 0.8) {
@@ -225,7 +227,35 @@ extension PlanCheck {
     static func lockClasses(_ p: inout DayPlan, on date: Date, travel: Int = UserDefaults.standard.object(forKey: "classTravelMinutes") as? Int ?? 30) -> [String] {
         guard let t = School.load() else { return [] }
         var notes: [String] = []
-        let slots = School.slots(t, on: date).filter { !School.skipping(t, $0.course.code, on: date) }
+        // The class chat's latest word beats the timetable: new times, cancelled or moved classes, extra ones.
+        let chat = Briefs.classCache(date)?.items ?? []
+        func said(_ code: String) -> Channels.ClassItem? { chat.first { School.names($0.title, code) } }
+        func off(_ i: Channels.ClassItem) -> Bool {
+            let n = (i.note ?? "").lowercased()
+            return ["cancel", "moved to", "not hold", "won't hold", "will not hold", "no class", "postponed"].contains { n.contains($0) }
+        }
+        var slots: [(course: SchoolTerm.Course, slot: SchoolTerm.Slot)] = School.slots(t, on: date).compactMap { cs in
+            guard !School.skipping(t, cs.course.code, on: date) else { return nil }
+            guard let c = said(cs.course.code) else { return cs }
+            if off(c) { notes.append("No \(cs.course.code) today: the class chat says \(c.note ?? "it's off")"); return nil }
+            var s = cs.slot
+            if let st = c.start, st.count >= 4 { s.start = st.count == 4 ? "0" + st : st }
+            if let en = c.end, en.count >= 4 { s.end = en.count == 4 ? "0" + en : en }
+            if let r = c.room, !r.isEmpty, r.lowercased() != "online" { s.room = r }
+            if (c.room ?? "").lowercased().contains("online") || (c.note ?? "").lowercased().contains("online") { s.online = true }
+            return (cs.course, s)
+        }
+        // Classes announced for this day that the timetable doesn't have here (a moved or extra one).
+        let wd = Calendar.current.component(.weekday, from: date)
+        for c in chat where !off(c) {
+            guard let course = t.courses.first(where: { School.names(c.title, $0.code) }), !slots.contains(where: { $0.course.code == course.code }),
+                  !School.skipping(t, course.code, on: date), let st = c.start, let en = c.end else { continue }
+            let room = (c.room ?? "").lowercased() == "online" ? nil : c.room
+            slots.append((course, SchoolTerm.Slot(weekday: wd, start: st.count == 4 ? "0" + st : st, end: en.count == 4 ? "0" + en : en, room: room,
+                                                  online: (c.room ?? "").lowercased().contains("online") ? true : nil)))
+            notes.append("Extra class from the chat: \(course.code) \(st)–\(en)")
+        }
+        slots.sort { $0.slot.start < $1.slot.start }
         // Classes belong to the timetable alone: any class or travel block for a course that isn't exactly at its
         // slot (a copy the planner drew, or one a repair pushed later) goes, so each class appears once, on time.
         let starts: [String: [Date]] = Dictionary(grouping: slots.compactMap { cs -> (String, Date)? in Day.at(date, cs.slot.start).map { (cs.course.code, $0) } }, by: \.0).mapValues { $0.map(\.1) }

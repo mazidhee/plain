@@ -44,6 +44,11 @@ extension SelfTest {
         check(School.load().map { !School.skipping($0, "ECN 452", on: monday) } == true, "skip: going again undoes it")
         _ = School.setSkip("ECN 455", day: nil, skip: true, always: "never")
         check(School.load().map { School.skipping($0, "ECN 455", on: monday) } == true, "skip: a standing 'never' skips every week")
+        // A requirement that shares words with a class ("ECN 452 review after 17:00") never removes the class.
+        School.save(t)
+        let rule = PlanRequirement.parse("45m ECN 452 review after 17:00", on: monday)!
+        _ = PlanCheck.enforce(&dp, [rule], from: Day.at(monday, 7, 0), to: Day.at(monday, 22, 0))
+        check(dp.blocks.contains { $0.kind == .class && $0.start == Day.at(monday, 14, 0) }, "classes: a requirement sharing the course code leaves the class alone")
         try? FileManager.default.removeItem(at: School.url)
         check(School.names("ECN451: past questions", "ECN 451") && School.names("ecn 451 review", "ECN 451") && !School.names("ECN 452", "ECN 451"), "blocks are matched to courses by code")
     }

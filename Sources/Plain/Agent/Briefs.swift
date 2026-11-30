@@ -122,31 +122,37 @@ enum Briefs {
     // MARK: Classes
 
     /// The day's classes, from the calendar and the WhatsApp class channel (read by Claude once a day).
-    static func classesText(on day: Date, planner: Planner) async -> String {
+    static func classesText(on day: Date, planner: Planner, fresh: Bool = false) async -> String {
         var lines: [String] = []
         let evs = await planner.events(on: day).filter(planner.isClass)
         if let t = School.load() { lines += School.slots(t, on: day).map { "- " + School.slotLine($0.course, $0.slot) + (School.skipping(t, $0.course.code, on: day) ? " (timetable; NOT GOING, time is free)" : " (timetable)") } }
         lines += evs.map { "- \(Day.hhmm($0.start))–\(Day.hhmm($0.end)) \($0.title)\($0.location.map { ", \($0)" } ?? "") (calendar)" }
-        let r = await whatsappClasses(on: day, planner: planner)
+        let r = await whatsappClasses(on: day, planner: planner, fresh: fresh)
         if let items = r.items {
             lines += items.map { c in "- " + [c.start.map { "\($0)\(c.end.map { "–\($0)" } ?? "")" }, c.title, c.room, c.note].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ") + " (WhatsApp \(r.chat ?? ""))" }
         }
-        if lines.isEmpty { return "No classes found for \(Day.dayLabel(day))." + (r.problem.map { " \($0)" } ?? "") }
-        return "Classes \(Day.dayLabel(day)):\n" + lines.joined(separator: "\n") + (r.problem.map { "\n(\($0))" } ?? "")
+        let notices = classCache(day)?.notices ?? []
+        let noticeText = notices.isEmpty ? "" : "\nFrom the class chat and course groups:\n" + notices.map { "- \($0)" }.joined(separator: "\n")
+        if lines.isEmpty { return "No classes found for \(Day.dayLabel(day))." + noticeText + (r.problem.map { " \($0)" } ?? "") }
+        return "Classes \(Day.dayLabel(day)) (the WhatsApp lines are the latest word and override the timetable):\n" + lines.joined(separator: "\n") + noticeText + (r.problem.map { "\n(\($0))" } ?? "")
     }
 
-    struct ClassCache: Codable { var chat: String; var items: [Channels.ClassItem]; var summary: String; var made: Date }
+    struct ClassCache: Codable { var chat: String; var items: [Channels.ClassItem]; var summary: String; var made: Date; var notices: [String]? }
 
-    static func whatsappClasses(on day: Date, planner: Planner) async -> (items: [Channels.ClassItem]?, chat: String?, problem: String?) {
+    static func classCache(_ day: Date) -> ClassCache? { JSONFiles.load(ClassCache.self, from: folder.appendingPathComponent("classes-\(Day.key(day)).json")) }
+
+    static func whatsappClasses(on day: Date, planner: Planner, fresh: Bool = false) async -> (items: [Channels.ClassItem]?, chat: String?, problem: String?) {
         guard Channels.whatsappChats(limit: 1) != nil else { return (nil, nil, "WhatsApp can't be read yet: Plain needs Full Disk Access.") }
         guard let chat = Channels.classChannel(chosen: planner.classChannel) else {
             return (nil, nil, "I couldn't tell which WhatsApp chat is your class channel. Tell me its name.")
         }
         let cacheURL = folder.appendingPathComponent("classes-\(Day.key(day)).json")
-        if let c = JSONFiles.load(ClassCache.self, from: cacheURL), c.chat == chat, Date().timeIntervalSince(c.made) < 3 * 3600 { return (c.items, chat, nil) }
+        // A reading stays good until something new is posted in the class channel or a course group (or 3 hours).
+        if !fresh, let c = JSONFiles.load(ClassCache.self, from: cacheURL), c.chat == chat, Date().timeIntervalSince(c.made) < 3 * 3600,
+           Channels.latest([chat] + Channels.courseGroups()) <= c.made { return (c.items, chat, nil) }
         do {
             let r = try await Channels.classes(on: day, chat: chat, model: "sonnet")
-            JSONFiles.save(ClassCache(chat: chat, items: r.items, summary: r.summary, made: Date()), to: cacheURL)
+            JSONFiles.save(ClassCache(chat: chat, items: r.items, summary: r.summary, made: Date(), notices: r.notices), to: cacheURL)
             return (r.items, chat, nil)
         } catch { return (nil, chat, "\(error)") }
     }

@@ -273,6 +273,11 @@ final class Planner: ObservableObject {
         bedtime.start()
         Task { await journalBackfill(days: 14) }
         Rituals.ensureDefaults()
+        Task {
+            // Read the class chat for today and tomorrow first, so the plans follow the latest word.
+            for o in 0...1 { if let d = Calendar.current.date(byAdding: .day, value: o, to: Calendar.current.startOfDay(for: Date())) { _ = await Briefs.whatsappClasses(on: d, planner: self) } }
+            await repairClasses()
+        }
         Task.detached { People.refresh(mail: await MainActor.run { self.mail }) }
     }
 
@@ -1396,6 +1401,24 @@ final class Planner: ObservableObject {
         autoTried[key] = now
         // Plan with them, not for them: Wren looks at the day and asks its check-in questions first.
         Task { await startPlanning(target) }
+    }
+
+    /// A saved day missing a class it should have (an older bug could take them off) gets them back, with
+    /// travel, and says so.
+    func repairClasses() async {
+        for offset in 0...1 {
+            guard let date = Calendar.current.date(byAdding: .day, value: offset, to: Calendar.current.startOfDay(for: Date())),
+                  var p = store.load(Day.key(date)), p.isApproved else { continue }
+            func sig(_ d: DayPlan) -> [String] { d.blocks.filter { $0.kind == .class && $0.state != .removed }.map { "\($0.title)@\($0.start.timeIntervalSince1970)-\($0.end.timeIntervalSince1970)" }.sorted() }
+            let before = sig(p)
+            let notes = PlanCheck.lockClasses(&p, on: date)
+            guard sig(p) != before else { continue }
+            await approve(p, quiet: true)
+            let changes = notes.filter { !$0.hasPrefix("✗") }
+            await MainActor.run {
+                self.say("I updated your classes for \(Day.dayLabel(date)) from the timetable and the class chat:\n" + changes.map { "• " + $0 }.joined(separator: "\n") + "\nAnything that clashed has moved off; tell me if you want it somewhere else.")
+            }
+        }
     }
 
     /// Wren opens planning a day in the chat: it reads everything and asks what it can't know (projects to push,

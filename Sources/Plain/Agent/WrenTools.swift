@@ -462,7 +462,8 @@ enum WrenTools {
         WrenTool(name: "class_schedule", summary: "The user's classes on a day, from the school class channel on WhatsApp and the calendar.",
                  args: [("day?", "default today")]) { p, a in
             guard let d = day(a.s("day")) else { return .fail("I couldn't read the day.") }
-            return .read(await Briefs.classesText(on: d, planner: p))
+            // Asked for directly: read the chats again now, not a saved reading.
+            return .read(await Briefs.classesText(on: d, planner: p, fresh: true))
         },
         WrenTool(name: "whatsapp_chats", summary: "WhatsApp chat names, most recent first (to find the class channel).") { _, _ in
             guard let chats = Channels.whatsappChats(limit: 30) else { return .fail("WhatsApp can't be read: Plain needs Full Disk Access.") }

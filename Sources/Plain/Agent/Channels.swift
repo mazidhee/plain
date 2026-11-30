@@ -124,25 +124,58 @@ enum Channels {
     }
 
     struct ClassItem: Codable, Equatable { var title: String; var start: String?; var end: String?; var room: String?; var note: String? }
-    struct ClassAnswer: Decodable { var classes: [Planner.Lenient<ClassItem>]?; var summary: String? }
+    struct ClassAnswer: Decodable { var classes: [Planner.Lenient<ClassItem>]?; var summary: String?; var notices: [String]? }
+
+    /// Each course's own group ("ADVANCED MONETARY ECONOMICS ECN 459"), found by its code or title.
+    static func courseGroups(limit: Int = 8) -> [String] {
+        guard let t = School.load(), let chats = whatsappChats(limit: 120) else { return [] }
+        return chats.filter { c in
+            let n = c.name.lowercased()
+            return t.courses.contains { co in
+                let code = co.code.lowercased(), squashed = code.replacingOccurrences(of: " ", with: "")
+                return n.contains(code) || n.contains(squashed) || n.contains(co.title.lowercased())
+            }
+        }.map(\.name).prefix(limit).map { $0 }
+    }
+
+    /// When the newest message in these chats arrived.
+    static func latest(_ chats: [String]) -> Date {
+        chats.compactMap { whatsapp(chat: $0, since: Date().addingTimeInterval(-3 * 86400), limit: 1)?.last?.at }.max() ?? .distantPast
+    }
 
     static let classSystem = """
     You read a university class channel's recent WhatsApp messages and say which classes the student has on \
     the target day: course or class title, start and end ("HH:MM", 24-hour) when given, room or link, and any \
-    note (cancelled, moved, test, bring something). A class announced as cancelled is still listed with note \
-    "cancelled". Only classes on the target day. Answer with JSON only: \
-    {"classes":[{"title","start","end","room","note"}],"summary":"one short sentence"}.
+    note (cancelled, moved, test, bring something). Each message shows when it was posted and how that day relates \
+    to the target day: "tomorrow" in a message means the day after it was posted, "today" the day it was posted, a \
+    weekday name the next such day. A later message overrides an earlier one. A class announced as cancelled, or moved \
+    to another day, is still listed with note "cancelled" or "moved to <day> <time>". Only classes on the target day, \
+    with the times the latest message gives. Also list "notices": anything to bring, submit or prepare for those classes \
+    (an assignment, a test), one short line each with the course code. Answer with JSON only: \
+    {"classes":[{"title","start","end","room","note"}],"notices":["..."],"summary":"one short sentence"}.
     """
 
     /// Today's (or any day's) classes as the channel announced them, read by Claude.
-    static func classes(on day: Date, chat: String, model: String) async throws -> (items: [ClassItem], summary: String, messages: Int) {
-        guard let msgs = whatsapp(chat: chat, since: Calendar.current.date(byAdding: .day, value: -6, to: day)!) else {
+    static func classes(on day: Date, chat: String, model: String) async throws -> (items: [ClassItem], summary: String, messages: Int, notices: [String]) {
+        let since = Calendar.current.date(byAdding: .day, value: -6, to: day)!
+        guard let main = whatsapp(chat: chat, since: since) else {
             throw ClaudeCLI.Failure.failed("WhatsApp's chats can't be read. Give Plain Full Disk Access in System Settings → Privacy & Security.")
         }
-        guard !msgs.isEmpty else { return ([], "Nothing in \(chat) this week.", 0) }
+        // The class channel and each course's own group, oldest first.
+        let groups = courseGroups().filter { $0 != chat }
+        var msgs = main.suffix(80).map { ($0, chat) }
+        for g in groups { msgs += (whatsapp(chat: g, since: since, limit: 40) ?? []).map { ($0, g) } }
+        msgs.sort { $0.0.at < $1.0.at }
+        guard !msgs.isEmpty else { return ([], "Nothing in \(chat) this week.", 0, []) }
         let df = DateFormatter(); df.dateFormat = "EEEE d MMMM yyyy"
-        let lines = msgs.suffix(80).map { "[\(Day.key($0.at)) \(Day.hhmm($0.at))] \($0.from): \(ClaudeSessions.clean($0.text, 500))" }
-        var prompt = "Target day: \(df.string(from: day)).\nChannel: \(chat)\n"
+        let wd = DateFormatter(); wd.dateFormat = "EEE d MMM"
+        let cal = Calendar.current
+        func relation(_ d: Date) -> String {
+            let n = cal.dateComponents([.day], from: cal.startOfDay(for: d), to: cal.startOfDay(for: day)).day ?? 0
+            return n == 0 ? "posted ON the target day" : n == 1 ? "posted the day BEFORE the target day" : n > 1 ? "posted \(n) days before" : "posted after"
+        }
+        let lines = msgs.map { m, c in "[\(wd.string(from: m.at)) \(Day.hhmm(m.at)), \(relation(m.at)), in \(c == chat ? "class channel" : c)] \(m.from): \(ClaudeSessions.clean(m.text, 500))" }
+        var prompt = "Target day: \(df.string(from: day)).\nChannels: \(([chat] + groups).joined(separator: "; "))\n"
         if let t = School.load() {
             let slots = School.slots(t, on: day)
             prompt += "\nThe student's courses: " + t.courses.map { "\($0.code) \($0.title)" }.joined(separator: "; ")
@@ -151,7 +184,7 @@ enum Channels {
         }
         prompt += "\nMessages (oldest first):\n" + lines.joined(separator: "\n")
         let a = try await ClaudeCLI.askJSON(prompt, system: classSystem, as: ClassAnswer.self, model: model)
-        return ((a.classes ?? []).compactMap(\.value), a.summary ?? "", msgs.count)
+        return ((a.classes ?? []).compactMap(\.value), a.summary ?? "", msgs.count, a.notices ?? [])
     }
 
     // MARK: SQLite with blobs

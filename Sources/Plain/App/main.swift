@@ -140,6 +140,26 @@ if let bot = argument(after: "--mcp") {
     }
     while !finished { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
     exit(0)
+} else if let key = argument(after: "--classes-check") {
+    // A fresh reading of the class chat and course groups for a day (updates the saved reading only).
+    _ = NSApplication.shared
+    let planner = Planner.shared
+    var finished = false
+    Task {
+        print(await Briefs.classesText(on: Day.date(key)!, planner: planner, fresh: true))
+        finished = true
+    }
+    while !finished { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+    exit(0)
+} else if let key = argument(after: "--lock-check") {
+    // Runs the class lock on a saved day and prints the result. Writes nothing.
+    var p = PlanStore().load(key) ?? DayPlan(day: key)
+    let d = Day.date(key)!
+    print("slots:", School.load().map { t in School.slots(t, on: d).map { "\($0.course.code) \($0.slot.start)" } } ?? [])
+    let notes = PlanCheck.lockClasses(&p, on: d)
+    print(notes.joined(separator: "\n"))
+    for b in p.blocks where b.state != .removed { print(Day.hhmm(b.start), b.kind.rawValue, b.title.prefix(50)) }
+    exit(0)
 } else if args.contains("--look") {
     // What Wren gathers before planning a day, on real data. Reads only (the class chat summary is cached).
     _ = NSApplication.shared
