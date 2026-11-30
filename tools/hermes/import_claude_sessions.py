@@ -55,6 +55,33 @@ def all_sessions():
                     yield p
 
 
+def title_of(path):
+    """The name Claude Code shows: the user's own (/rename) if set, else its latest generated title."""
+    custom = ai = None
+    with open(path, errors="replace") as f:
+        for line in f:
+            if '"custom-title"' not in line and '"ai-title"' not in line:
+                continue
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            if d.get("type") == "custom-title" and d.get("customTitle"):
+                custom = d["customTitle"]
+            elif d.get("type") == "ai-title" and d.get("aiTitle"):
+                ai = d["aiTitle"]
+    return (custom or ai or "").strip()[:100]
+
+
+def name(sid, path, ledger_rec):
+    """Gives the Hermes chat that name (once, and again when it changes in Claude Code)."""
+    t = title_of(path)
+    if t and ledger_rec.get("title") != t:
+        r = run(["sessions", "rename", sid, t], timeout=60)
+        if r.returncode == 0:
+            ledger_rec["title"] = t
+
+
 def run(args, timeout=600):
     return subprocess.run([HERMES] + args, capture_output=True, text=True, timeout=timeout)
 
@@ -67,6 +94,12 @@ def main():
         st = os.stat(path)
         rec = ledger.get(path)
         if rec and rec.get("size") == st.st_size:
+            if not dry and rec.get("id"):
+                before = rec.get("title")
+                name(rec["id"], path, rec)
+                if rec.get("title") != before:
+                    save(ledger)
+                    print("named", rec["id"], rec["title"])
             continue
         # Still being written (a session open right now): wait for it to settle.
         if time.time() - st.st_mtime < 120:
@@ -87,6 +120,7 @@ def main():
         else:
             new += 1
         ledger[path] = {"id": m.group(1), "size": st.st_size, "at": int(time.time())}
+        name(m.group(1), path, ledger[path])
         save(ledger)
         print(what, m.group(1), os.path.basename(os.path.dirname(path)))
     print(f"done: {new} imported, {changed} refreshed, {failed} failed, {len(ledger)} in Hermes")
