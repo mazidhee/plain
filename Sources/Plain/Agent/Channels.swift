@@ -129,6 +129,17 @@ enum Channels {
         return order.map { (chat: $0, group: by[$0]!.0, notes: by[$0]!.1.reversed()) }
     }
 
+    /// The user's own recent WhatsApp messages across chats, newest first: (chat, text, date).
+    static func whatsappMine(since: Date, limit: Int = 80) -> [(chat: String, text: String, at: Date)]? {
+        guard let rows = AppleMail.rows(whatsappDB, """
+            SELECT IFNULL(c.ZPARTNERNAME,''), IFNULL(m.ZTEXT,''), m.ZMESSAGEDATE
+            FROM ZWAMESSAGE m JOIN ZWACHATSESSION c ON c.Z_PK = m.ZCHATSESSION
+            WHERE m.ZISFROMME = 1 AND m.ZMESSAGEDATE > ? AND m.ZTEXT IS NOT NULL AND length(m.ZTEXT) > 3
+            ORDER BY m.ZMESSAGEDATE DESC LIMIT \(limit)
+            """, [String(since.timeIntervalSinceReferenceDate)]) else { return nil }
+        return rows.filter { $0.count == 3 }.map { ($0[0], $0[1], coreDate($0[2])) }
+    }
+
     /// The chat that looks like the school class channel: the one picked in Settings, else the most
     /// recent whose name says class, course, school, level or department.
     static func classChannel(chosen: String) -> String? {

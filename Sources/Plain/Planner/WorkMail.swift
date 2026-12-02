@@ -88,6 +88,23 @@ enum AppleMail {
         }
     }
 
+    /// The user's own sent mail for one account since a date, newest first: (rowID, to, subject, date).
+    static func sent(account: String, since: Date, limit: Int = 20) -> [(rowID: Int64, to: String, subject: String, date: Date)]? {
+        guard let index else { return nil }
+        let sql = """
+        SELECT m.ROWID, IFNULL((SELECT IFNULL(a.comment, a.address) FROM recipients r JOIN addresses a ON a.ROWID = r.address WHERE r.message = m.ROWID LIMIT 1),''),
+               IFNULL(m.subject_prefix,'') || IFNULL(s.subject,''), m.date_received
+        FROM messages m LEFT JOIN subjects s ON s.ROWID = m.subject
+        WHERE \(inMailbox("m", "?1")) AND m.deleted = 0 AND m.date_received > ?2
+        ORDER BY m.date_received DESC LIMIT \(limit)
+        """
+        guard let found = Self.rows(index, sql, ["%\(account)/%Sent%", String(Int(since.timeIntervalSince1970))]) else { return nil }
+        return found.compactMap { r in
+            guard r.count == 4, let id = Int64(r[0]) else { return nil }
+            return (id, r[1], r[2], Date(timeIntervalSince1970: Double(r[3]) ?? 0))
+        }
+    }
+
     /// People the user writes to, by how often, for turning "Kenny" into an address.
     static func people(account: String, matching name: String) -> [(name: String, address: String)] {
         guard let index, !name.isEmpty else { return [] }

@@ -585,6 +585,61 @@ enum WrenTools {
             try? d.write(to: dir.appendingPathComponent("\(day).json"), options: .atomic)
             return .read("Saved the brief for \(day). It's on the Today page.")
         },
+        WrenTool(name: "code_handoff", summary: "Hand work to Claude Code in the background, on the user's own Claude login and Claude Code permission settings: continue one of their sessions (by id, title or project; if it's open in their terminal right now this works on a copy so nothing collides), or start a new session in a folder (made if missing). Returns a job id; the result arrives later (code_jobs). Only after the user said yes to this exact hand-off.",
+                 args: [("instruction", "what Claude Code should do, complete and standalone"), ("session?", "the session to continue: id, title or project"), ("folder?", "for a new session: the folder, e.g. ~/Documents/code/new-thing"), ("title?", "a short name for the job")],
+                 effect: .write) { p, a in
+            let instruction = a.s("instruction")
+            guard !instruction.isEmpty else { return .fail("Say what Claude Code should do.") }
+            var resume: ClaudeSessions.Session?
+            var folder = a.s("folder")
+            if !a.s("session").isEmpty {
+                guard let s = CodeJobs.session(a.s("session")) else { return .fail("No Claude Code session matches \"\(a.s("session"))\". Check claude_sessions.") }
+                resume = s
+                folder = s.folder
+            }
+            guard !folder.isEmpty else { return .fail("Give a session to continue or a folder for a new one.") }
+            let title = a.s("title").isEmpty ? String(instruction.prefix(60)) : a.s("title")
+            switch CodeJobs.start(title: title, folder: folder, instruction: instruction, resume: resume, notify: { j in
+                p.notify(id: "code-\(j.id)", title: j.ok == true ? "Claude Code finished: \(j.title)" : "Claude Code stopped: \(j.title)",
+                         body: String((j.result ?? "").prefix(180)), action: "plain://")
+            }) {
+            case .success(let j):
+                return .done("Started Claude Code: \(title)", "Job \(j.id) is running in \(j.folder)\(resume == nil ? "" : (j.forked ? " on a copy of the open session" : ", continuing the session")). Check it with code_jobs.")
+            case .failure(let f):
+                return .fail(f.why)
+            }
+        },
+        WrenTool(name: "code_jobs", summary: "Claude Code jobs handed off from here: running and finished, with their results and how to continue each in the terminal.",
+                 args: [("id?", "one job's id")]) { _, a in
+            if !a.s("id").isEmpty {
+                guard let j = CodeJobs.load(a.s("id")) else { return .fail("No job \(a.s("id")).") }
+                return .read(CodeJobs.describe(j))
+            }
+            let jobs = CodeJobs.all().prefix(12)
+            return .read(jobs.isEmpty ? "No Claude Code jobs yet." : jobs.map(CodeJobs.describe).joined(separator: "\n\n"))
+        },
+        WrenTool(name: "my_messages", summary: "The user's own recently sent messages (WhatsApp, and sent mail from each Mail account), to learn exactly how they write: tone, length, greetings, sign-offs, punctuation, slang.",
+                 args: [("source?", "whatsapp, mail or both (default both)"), ("days?", "how far back, default 14")]) { _, a in
+            let since = Date().addingTimeInterval(-Double(a.int("days") ?? 14) * 86400)
+            let src = a.s("source").lowercased()
+            var out: [String] = []
+            if src.isEmpty || src == "both" || src == "whatsapp" {
+                if let mine = Channels.whatsappMine(since: since, limit: 60) {
+                    out.append("## WhatsApp (yours)\n" + mine.map { "[\($0.chat)] \($0.text)" }.joined(separator: "\n"))
+                }
+            }
+            if src.isEmpty || src == "both" || src == "mail" {
+                for acct in AppleMail.accounts() {
+                    guard let sent = AppleMail.sent(account: acct.id, since: since, limit: 8), !sent.isEmpty else { continue }
+                    let bodies = sent.prefix(6).map { m -> String in
+                        let body = (AppleMail.body(account: acct.id, rowID: m.rowID) ?? "").components(separatedBy: "\nOn ").first ?? ""
+                        return "To \(m.to) — \(m.subject)\n\(body.prefix(700))"
+                    }
+                    out.append("## Sent mail (\(acct.label))\n" + bodies.joined(separator: "\n---\n"))
+                }
+            }
+            return .read(out.isEmpty ? "No sent messages found in that time." : out.joined(separator: "\n\n"))
+        },
         WrenTool(name: "class_schedule", summary: "The user's classes on a day, from the school class channel on WhatsApp and the calendar.",
                  args: [("day?", "default today")]) { p, a in
             guard let d = day(a.s("day")) else { return .fail("I couldn't read the day.") }
