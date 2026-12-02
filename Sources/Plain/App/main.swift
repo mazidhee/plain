@@ -499,6 +499,12 @@ if let bot = argument(after: "--mcp") {
 } else if RelayLink.isRelayHere {
     // In the agent's own Mac user: pass texts between its iMessage and the owner's Plain.
     RelayHost.run()
+} else if Host.isHost {
+    // The one app: Rakazo in front, Wren's engine behind it.
+    let app = NSApplication.shared
+    let delegate = HostDelegate()
+    app.delegate = delegate
+    app.run()
 } else {
     let app = NSApplication.shared
     let delegate = AppDelegate()

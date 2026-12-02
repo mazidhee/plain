@@ -320,7 +320,7 @@ final class Harness: ObservableObject {
         let args = (try? JSONSerialization.jsonObject(with: Data(r.args.utf8)) as? [String: Any]) ?? [:]
         func s(_ k: String) -> String { (args[k] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
         // Hermes Agent, plugged in from outside: it gets Wren's tools under its own name.
-        guard let b = bot(r.bot) ?? (r.bot == MCPBridge.hermesID ? Bot(id: MCPBridge.hermesID, name: "Hermes") : nil) else {
+        guard let b = bot(r.bot) ?? (MCPBridge.externalIDs.contains(r.bot) ? Bot(id: r.bot, name: r.bot == MCPBridge.hermesID ? "Hermes" : "Rakazo") : nil) else {
             MCPBridge.answer(r.id, "This bot no longer exists.", error: true); return
         }
         switch r.tool {

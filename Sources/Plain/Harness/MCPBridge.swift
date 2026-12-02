@@ -16,8 +16,37 @@ enum MCPBridge {
     /// `Plain --mcp hermes`: Hermes Agent using Plain as its Mac hands (calendar, Things, mail, WhatsApp,
     /// Teams, school, the planner). Bot-only tools are left out for it.
     static let hermesID = "hermes"
+    /// The one app's own bots (Rakazo's): the engine's tools, built in.
+    static let rakazoID = "rakazo"
+    static let externalIDs: Set<String> = [hermesID, rakazoID]
     static func tools(for bot: String) -> [Tool] {
-        bot == hermesID ? tools.filter { !["approve", "send_to_bot", "save_skill", "create_routine"].contains($0.name) && !$0.name.hasPrefix("screen_") } : tools
+        switch bot {
+        case hermesID:
+            return tools.filter { !["approve", "send_to_bot", "save_skill", "create_routine"].contains($0.name) && !$0.name.hasPrefix("screen_") }
+        case rakazoID:
+            // Rakazo has its own memory, messages, routines, skills, bots and computers; drafts would land in
+            // a window that isn't there.
+            return tools.filter { !["approve", "send_to_bot", "save_skill", "create_routine", "remember", "message_user", "draft_email"].contains($0.name) && !$0.name.hasPrefix("screen_") }
+        default:
+            return tools
+        }
+    }
+
+    /// Whether a tool only looks. Everything else asks the user first in Rakazo.
+    static func readOnly(_ name: String) -> Bool {
+        if let w = WrenTools.named(name) { return w.effect == .read }
+        return ["today", "mail_waiting"].contains(name)
+    }
+
+    /// The tools Rakazo's bots get, for its Mac connector: harness/tools.json beside the request folder.
+    static func writeManifest() {
+        let list: [[String: Any]] = tools(for: rakazoID).map {
+            ["name": $0.name, "description": $0.description, "inputSchema": $0.schema, "readOnly": readOnly($0.name)]
+        }
+        guard let d = try? JSONSerialization.data(withJSONObject: ["bot": rakazoID, "tools": list], options: [.prettyPrinted, .sortedKeys]) else { return }
+        let url = PlainPaths.directory.appendingPathComponent("harness/tools.json")
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? d.write(to: url, options: .atomic)
     }
 
     struct Request: Codable { var id: String; var bot: String; var tool: String; var args: String }

@@ -28,6 +28,7 @@ enum SelfTest {
         planChecks()
         settleChecks()
         placerChecks()
+        hostChecks()
         thinkingChecks()
         schoolChecks()
         agentParts()

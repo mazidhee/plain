@@ -106,6 +106,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         Harness.shared.objectWillChange.debounce(for: .milliseconds(300), scheduler: RunLoop.main)
             .sink { [weak self] in self?.updateIcon() }.store(in: &cancellables)
         planner.start()
+        MCPBridge.writeManifest()
         // The menu bar's "in 12m" counts down even when nothing else changes.
         Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in self?.updateIcon() }
         let launchEvent = NSAppleEventManager.shared().currentAppleEvent
