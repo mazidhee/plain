@@ -532,6 +532,45 @@ enum WrenTools {
             let r = ArdiaCLI.run(["batch", "--bail"], input: steps + "\n", timeout: 300)
             return r.ok ? .done(a.s("why").isEmpty ? "Did it in Ardia" : a.s("why"), r.out) : .fail(r.out)
         },
+        WrenTool(name: "whatsapp_read", summary: "Read a WhatsApp chat or group by name (the user's own WhatsApp on this Mac): its recent messages, oldest first.",
+                 args: [("chat", "the chat or group name, or part of it"), ("days?", "how far back, default 3")]) { _, a in
+            guard let chat = Channels.whatsappChat(named: a.s("chat")) else {
+                return Channels.whatsappChats(limit: 1) == nil ? .fail("WhatsApp can't be read: Rakazo needs Full Disk Access.") : .fail("No WhatsApp chat matches \"\(a.s("chat"))\".")
+            }
+            let since = Date().addingTimeInterval(-Double(a.int("days") ?? 3) * 86400)
+            guard let notes = Channels.whatsapp(chat: chat, since: since, limit: 200) else { return .fail("WhatsApp can't be read: Rakazo needs Full Disk Access.") }
+            if notes.isEmpty { return .read("\(chat): no messages in that time.") }
+            return .read("\(chat):\n" + notes.map { "[\(Day.dayLabel($0.at)) \(Day.hhmm($0.at))] \($0.from): \($0.text)" }.joined(separator: "\n"))
+        },
+        WrenTool(name: "whatsapp_search", summary: "Search the text of all the user's WhatsApp chats and groups.",
+                 args: [("text", "words to find"), ("days?", "how far back, default 30")]) { _, a in
+            let since = Date().addingTimeInterval(-Double(a.int("days") ?? 30) * 86400)
+            guard let hits = Channels.whatsappSearch(a.s("text"), since: since) else { return .fail("WhatsApp can't be read: Rakazo needs Full Disk Access.") }
+            if hits.isEmpty { return .read("Nothing in WhatsApp mentions \"\(a.s("text"))\" in that time.") }
+            return .read(hits.map { "[\($0.chat) · \(Day.dayLabel($0.note.at)) \(Day.hhmm($0.note.at))] \($0.note.from): \($0.note.text)" }.joined(separator: "\n"))
+        },
+        WrenTool(name: "whatsapp_recent", summary: "What came in on WhatsApp across all chats and groups recently (not the user's own messages), grouped by chat, so you can spot what needs the user.",
+                 args: [("hours?", "how far back, default 12")]) { _, a in
+            let since = Date().addingTimeInterval(-Double(a.int("hours") ?? 12) * 3600)
+            guard let chats = Channels.whatsappRecent(since: since) else { return .fail("WhatsApp can't be read: Rakazo needs Full Disk Access.") }
+            if chats.isEmpty { return .read("Nothing new on WhatsApp in that time.") }
+            return .read(chats.map { c in
+                "## \(c.chat)\(c.group ? " (group)" : "")\n" + c.notes.map { "[\(Day.hhmm($0.at))] \($0.from): \($0.text)" }.joined(separator: "\n")
+            }.joined(separator: "\n\n"))
+        },
+        WrenTool(name: "whatsapp_send", summary: "Send a WhatsApp message from the user's own WhatsApp to one person (a one-to-one chat), through the WhatsApp app on this Mac. Only after the user approved this exact text.",
+                 args: [("to", "the person's chat name"), ("text", "the exact message")], effect: .write) { _, a in
+            guard let match = WhatsAppSend.find(a.s("to")).first else { return .fail("No one-to-one WhatsApp chat matches \"\(a.s("to"))\".") }
+            let text = a.s("text")
+            guard !text.isEmpty else { return .fail("The message is empty.") }
+            return await withCheckedContinuation { c in
+                DispatchQueue.main.async {
+                    WhatsAppSend.send(WhatsAppDraft(name: match.0, phone: match.1, text: text)) { ok, msg in
+                        c.resume(returning: ok ? .done(msg) : .fail(msg))
+                    }
+                }
+            }
+        },
         WrenTool(name: "class_schedule", summary: "The user's classes on a day, from the school class channel on WhatsApp and the calendar.",
                  args: [("day?", "default today")]) { p, a in
             guard let d = day(a.s("day")) else { return .fail("I couldn't read the day.") }

@@ -89,6 +89,46 @@ enum Channels {
         return rows.filter { $0.count == 2 }.map { ($0[0], coreDate($0[1])) }
     }
 
+    /// The chat whose name best matches `name` (exact, then starts with, then contains), most recent first.
+    static func whatsappChat(named name: String) -> String? {
+        let q = name.lowercased().trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty, let chats = whatsappChats(limit: 600) else { return nil }
+        return chats.first { $0.name.lowercased() == q }?.name
+            ?? chats.first { $0.name.lowercased().hasPrefix(q) }?.name
+            ?? chats.first { $0.name.lowercased().contains(q) }?.name
+    }
+
+    /// Messages containing `text` across every chat since `since`, newest first: (chat, note).
+    static func whatsappSearch(_ text: String, since: Date, limit: Int = 60) -> [(chat: String, note: Note)]? {
+        guard let rows = AppleMail.rows(whatsappDB, """
+            SELECT IFNULL(c.ZPARTNERNAME,''), IFNULL(m.ZTEXT,''), m.ZMESSAGEDATE, IFNULL(m.ZFROMJID,''), m.ZISFROMME
+            FROM ZWAMESSAGE m JOIN ZWACHATSESSION c ON c.Z_PK = m.ZCHATSESSION
+            WHERE m.ZTEXT LIKE ? AND m.ZMESSAGEDATE > ?
+            ORDER BY m.ZMESSAGEDATE DESC LIMIT \(limit)
+            """, ["%" + text + "%", String(since.timeIntervalSinceReferenceDate)]) else { return nil }
+        return rows.filter { $0.count == 5 }.map { r in
+            (r[0], Note(app: "WhatsApp", from: r[4] == "1" ? "You" : r[3].components(separatedBy: "@").first ?? r[3], text: r[1], at: coreDate(r[2])))
+        }
+    }
+
+    /// What came in across chats since `since` (not from the user), grouped by chat, busiest first.
+    static func whatsappRecent(since: Date, perChat: Int = 6) -> [(chat: String, group: Bool, notes: [Note])]? {
+        guard let rows = AppleMail.rows(whatsappDB, """
+            SELECT IFNULL(c.ZPARTNERNAME,''), IFNULL(c.ZCONTACTJID,''), IFNULL(m.ZTEXT,''), m.ZMESSAGEDATE, IFNULL(m.ZPUSHNAME, IFNULL(m.ZFROMJID,''))
+            FROM ZWAMESSAGE m JOIN ZWACHATSESSION c ON c.Z_PK = m.ZCHATSESSION
+            WHERE m.ZISFROMME = 0 AND m.ZMESSAGEDATE > ? AND m.ZTEXT IS NOT NULL AND m.ZTEXT != ''
+            ORDER BY m.ZMESSAGEDATE DESC LIMIT 400
+            """, [String(since.timeIntervalSinceReferenceDate)]) else { return nil }
+        var order: [String] = [], by: [String: (Bool, [Note])] = [:]
+        for r in rows where r.count == 5 && !r[0].isEmpty {
+            if by[r[0]] == nil { order.append(r[0]); by[r[0]] = (r[1].hasSuffix("@g.us"), []) }
+            if by[r[0]]!.1.count < perChat {
+                by[r[0]]!.1.append(Note(app: "WhatsApp", from: r[4].components(separatedBy: "@").first ?? r[4], text: r[2], at: coreDate(r[3])))
+            }
+        }
+        return order.map { (chat: $0, group: by[$0]!.0, notes: by[$0]!.1.reversed()) }
+    }
+
     /// The chat that looks like the school class channel: the one picked in Settings, else the most
     /// recent whose name says class, course, school, level or department.
     static func classChannel(chosen: String) -> String? {
