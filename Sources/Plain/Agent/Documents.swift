@@ -1,0 +1,110 @@
+import Foundation
+import PDFKit
+
+/// The user's documents, known without being asked: a folder is read once (and again when files change),
+/// each document summarised in a few lines by a small model, kept in docs-index.json next to Plain's data.
+/// Recall searches those summaries and Spotlight's full-text index; reading extracts a file's text.
+enum Documents {
+    struct Entry: Codable { var path: String; var modified: Date; var summary: String }
+
+    static var indexURL: URL { PlainPaths.file("docs-index.json") }
+    static let readable: Set<String> = ["pdf", "docx", "doc", "rtf", "txt", "md", "markdown", "odt", "html", "pages"]
+
+    static func load() -> [String: Entry] { JSONFiles.load([String: Entry].self, from: indexURL) ?? [:] }
+    static func save(_ index: [String: Entry]) { JSONFiles.save(index, to: indexURL) }
+
+    /// A file's text, up to `limit` characters.
+    static func text(_ path: String, limit: Int = 20_000) -> String? {
+        let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
+        let ext = url.pathExtension.lowercased()
+        var out: String?
+        switch ext {
+        case "pdf":
+            guard let doc = PDFDocument(url: url) else { return nil }
+            var s = ""
+            for i in 0..<doc.pageCount { s += (doc.page(at: i)?.string ?? "") + "\n"; if s.count > limit { break } }
+            out = s
+        case "txt", "md", "markdown":
+            out = try? String(contentsOf: url, encoding: .utf8)
+        case "docx", "doc", "rtf", "odt", "html", "pages":
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/textutil")
+            p.arguments = ["-convert", "txt", "-stdout", url.path]
+            let pipe = Pipe(); p.standardOutput = pipe; p.standardError = FileHandle.nullDevice
+            try? p.run()
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            p.waitUntilExit()
+            out = String(decoding: data, as: UTF8.self)
+        default:
+            return nil
+        }
+        guard let t = out?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { return nil }
+        return String(t.prefix(limit))
+    }
+
+    /// The readable files under a folder (skipping hidden, package and dependency folders), newest first.
+    static func files(in folder: String, max: Int = 400) -> [(String, Date)] {
+        let root = URL(fileURLWithPath: (folder as NSString).expandingTildeInPath)
+        guard let e = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.contentModificationDateKey, .isDirectoryKey, .fileSizeKey],
+                                                     options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return [] }
+        var out: [(String, Date)] = []
+        for case let url as URL in e {
+            let name = url.lastPathComponent
+            if ["node_modules", ".git", "build", "dist", ".build", "venv", "__pycache__"].contains(name) { e.skipDescendants(); continue }
+            guard readable.contains(url.pathExtension.lowercased()) else { continue }
+            let v = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+            if (v?.fileSize ?? 0) > 40_000_000 { continue }
+            out.append((url.path, v?.contentModificationDate ?? .distantPast))
+            if out.count >= max * 3 { break }
+        }
+        return Array(out.sorted { $0.1 > $1.1 }.prefix(max))
+    }
+
+    /// Reads new and changed files in `folder` and summarises each. Returns (learned, skipped, total).
+    static func learn(_ folder: String, max: Int = 120) async -> (Int, Int, Int) {
+        var index = load()
+        let list = files(in: folder, max: max)
+        var learned = 0, skipped = 0
+        for (path, modified) in list {
+            if let e = index[path], abs(e.modified.timeIntervalSince(modified)) < 1 { continue }
+            guard let body = text(path, limit: 9000), body.count > 80 else { skipped += 1; continue }
+            let prompt = """
+            File: \(path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
+
+            \(body)
+            """
+            let system = "Summarise this document for the owner's personal assistant in at most 3 short lines: what it is, the key facts (course, project, people, numbers), and any dates or deadlines. Plain text, no preamble."
+            guard let summary = try? await ClaudeCLI.ask(prompt, system: system, model: "haiku", timeout: 90) else { skipped += 1; continue }
+            index[path] = Entry(path: path, modified: modified, summary: summary.trimmingCharacters(in: .whitespacesAndNewlines))
+            learned += 1
+            if learned % 10 == 0 { save(index) }
+        }
+        save(index)
+        return (learned, skipped, list.count)
+    }
+
+    /// Documents about `query`: summaries that match its words, then Spotlight's full-text matches.
+    static func recall(_ query: String, folder: String?, limit: Int = 12) -> String {
+        let words = query.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init).filter { $0.count > 2 }
+        let scope = folder.map { ($0 as NSString).expandingTildeInPath }
+        let index = load().values.filter { scope == nil || $0.path.hasPrefix(scope!) }
+        let scored = index.map { e -> (Entry, Int) in
+            let hay = (e.path + " " + e.summary).lowercased()
+            return (e, words.filter { hay.contains($0) }.count)
+        }.filter { $0.1 > 0 }.sorted { $0.1 > $1.1 }.prefix(limit)
+        var lines = scored.map { "- \($0.0.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")) (\(Day.dayLabel($0.0.modified)))\n  \($0.0.summary.replacingOccurrences(of: "\n", with: "\n  "))" }
+        let seen = Set(scored.map(\.0.path))
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/mdfind")
+        p.arguments = ["-onlyin", scope ?? NSHomeDirectory() + "/Documents", query]
+        let pipe = Pipe(); p.standardOutput = pipe; p.standardError = FileHandle.nullDevice
+        try? p.run()
+        let found = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        p.waitUntilExit()
+        let spot = found.split(separator: "\n").map(String.init)
+            .filter { !seen.contains($0) && readable.contains(($0 as NSString).pathExtension.lowercased()) && !$0.contains("/node_modules/") }
+            .prefix(limit)
+        if !spot.isEmpty { lines.append("Also mentioned in:\n" + spot.map { "- " + $0.replacingOccurrences(of: NSHomeDirectory(), with: "~") }.joined(separator: "\n")) }
+        return lines.isEmpty ? "Nothing in the documents about \"\(query)\"." : lines.joined(separator: "\n")
+    }
+}

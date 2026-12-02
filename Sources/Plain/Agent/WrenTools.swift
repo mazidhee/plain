@@ -640,6 +640,44 @@ enum WrenTools {
             }
             return .read(out.isEmpty ? "No sent messages found in that time." : out.joined(separator: "\n\n"))
         },
+        WrenTool(name: "docs_learn", summary: "Read a folder of the user's documents (PDF, Word, text, notes) and remember what each is about, so you know their notes without being asked. Runs in the background; only new or changed files are read again. Use for ~/Documents/school, a project folder, etc.",
+                 args: [("folder", "e.g. ~/Documents/school"), ("max?", "most files to read, default 120")]) { p, a in
+            let folder = a.s("folder")
+            guard !folder.isEmpty, FileManager.default.fileExists(atPath: (folder as NSString).expandingTildeInPath) else { return .fail("No folder \(folder).") }
+            let max = a.int("max") ?? 120
+            Task.detached {
+                let (learned, skipped, total) = await Documents.learn(folder, max: max)
+                await MainActor.run {
+                    p.notify(id: "docs-\(folder)", title: "Read \(learned) document\(learned == 1 ? "" : "s")", body: "In \(folder): \(total) files looked at, \(skipped) couldn't be read.", action: "plain://")
+                }
+            }
+            return .read("Reading \(folder) in the background (up to \(max) files). Ask docs_recall about it any time; it fills in as files are read.")
+        },
+        WrenTool(name: "docs_recall", summary: "Find the user's documents about something: what each is about (from docs_learn) and Spotlight full-text matches. Then docs_read the ones that matter.",
+                 args: [("query", "what you're looking for"), ("folder?", "limit to a folder")]) { _, a in
+            .read(Documents.recall(a.s("query"), folder: a.s("folder").isEmpty ? nil : a.s("folder")))
+        },
+        WrenTool(name: "docs_read", summary: "Read the text of one of the user's documents (PDF, Word, text, Markdown, Pages).",
+                 args: [("path", "the file's path")]) { _, a in
+            guard let t = Documents.text(a.s("path")) else { return .fail("Couldn't read \(a.s("path")).") }
+            return .read(t)
+        },
+        WrenTool(name: "save_recap", summary: "Save the week's recap as a report for Plain's Recap page (only Plain's own page; nothing is sent). recap is JSON: {\"title\": e.g. \"Divine's Week Recap\", \"lead\": one strong sentence, \"summary\": a short paragraph, \"days\": [{\"name\": \"Monday — Cleared the decks\", \"items\": [{\"title\": the thing, \"tag\"?: school|work|project|life, \"detail\": first sentence is the point, then context}]}], \"next\"?: [{\"title\", \"detail\"}] for the week ahead}.",
+                 args: [("recap", "the JSON"), ("week?", "YYYY-MM-DD of that week's Monday, default this week")]) { _, a in
+            let raw = a.raw["recap"]
+            let obj: Any? = (raw as? [String: Any]) ?? (raw as? String).flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) }
+            guard var recap = obj as? [String: Any], recap["title"] is String else { return .fail("recap must be JSON with at least a title.") }
+            let cal = Calendar(identifier: .iso8601)
+            let monday = cal.date(from: cal.dateComponents([.yearForWeekOfYear, .weekOfYear], from: Date())) ?? Date()
+            let week = a.s("week").isEmpty ? Day.key(monday) : a.s("week")
+            recap["week"] = week
+            recap["madeAt"] = ISO8601DateFormatter().string(from: Date())
+            let dir = PlainPaths.directory.appendingPathComponent("recaps", isDirectory: true)
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            guard let d = try? JSONSerialization.data(withJSONObject: recap, options: [.prettyPrinted]) else { return .fail("Couldn't save the recap.") }
+            try? d.write(to: dir.appendingPathComponent("\(week).json"), options: .atomic)
+            return .read("Saved the recap for the week of \(week). It's on the Recap page.")
+        },
         WrenTool(name: "class_schedule", summary: "The user's classes on a day, from the school class channel on WhatsApp and the calendar.",
                  args: [("day?", "default today")]) { p, a in
             guard let d = day(a.s("day")) else { return .fail("I couldn't read the day.") }
