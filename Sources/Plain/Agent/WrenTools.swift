@@ -571,6 +571,20 @@ enum WrenTools {
                 }
             }
         },
+        WrenTool(name: "save_brief", summary: "Save today's brief for the Today page (only Plain's own page; nothing is sent). brief is JSON: {\"summary\": one warm sentence about the day, \"focus\": [{\"title\", \"why\", \"ask\": what to tell the assistant to start it}] (1-3, the things that matter most), \"needsYou\": [{\"from\", \"what\", \"source\": mail|whatsapp|teams|school}], \"comingUp\": [{\"when\": YYYY-MM-DD, \"what\"}] (next 14 days), \"note\"?: anything else}.",
+                 args: [("brief", "the JSON"), ("day?", "YYYY-MM-DD, default today")]) { _, a in
+            let raw = a.raw["brief"]
+            let obj: Any? = (raw as? [String: Any]) ?? (raw as? String).flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) }
+            guard var brief = obj as? [String: Any], brief["summary"] is String else { return .fail("brief must be JSON with at least a summary.") }
+            let day = a.s("day").isEmpty ? Day.key(Date()) : a.s("day")
+            brief["day"] = day
+            brief["madeAt"] = ISO8601DateFormatter().string(from: Date())
+            let dir = PlainPaths.directory.appendingPathComponent("briefs-today", isDirectory: true)
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            guard let d = try? JSONSerialization.data(withJSONObject: brief, options: [.prettyPrinted]) else { return .fail("Couldn't save the brief.") }
+            try? d.write(to: dir.appendingPathComponent("\(day).json"), options: .atomic)
+            return .read("Saved the brief for \(day). It's on the Today page.")
+        },
         WrenTool(name: "class_schedule", summary: "The user's classes on a day, from the school class channel on WhatsApp and the calendar.",
                  args: [("day?", "default today")]) { p, a in
             guard let d = day(a.s("day")) else { return .fail("I couldn't read the day.") }
