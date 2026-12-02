@@ -282,21 +282,25 @@ final class Planner: ObservableObject {
     }
 
     func tick(now: Date = Date()) {
-        eveningPrompt(now)
-        autopilot(now)
+        // Inside Rakazo the engine keeps the day's data and reminders current; Rakazo's own schedules and
+        // proactive mode do the thinking, so Plain's check-ins, briefs, reviews and autopilot stay off.
+        let own = !Host.isEngine
+        if own { eveningPrompt(now); autopilot(now) }
         rebuildAgenda(now)
         checkHeadsUp(now)
         checkNudge(now)
         checkMailIfDue(now)
-        Heartbeat.tick(self, now: now)
+        if own { Heartbeat.tick(self, now: now) }
         checkBacksDue(now)
         captureTick()
-        TeamsWatch.tick(self, now: now)
+        if own { TeamsWatch.tick(self, now: now) }
         ritualsTick(now)
-        Dream.runIfDue(self, now: now)
-        Briefs.tick(self, now: now)
-        dailyReviewIfDue(now)
-        agentDuties(now)
+        if own {
+            Dream.runIfDue(self, now: now)
+            Briefs.tick(self, now: now)
+            dailyReviewIfDue(now)
+            agentDuties(now)
+        }
         if now.timeIntervalSince(lastTickSync) >= 55 { lastTickSync = now; Task { await syncTicks(now: now) } }
         // Keep the calendar fresh without being asked.
         if now.timeIntervalSince(lastSync ?? .distantPast) > 5 * 60 { Task { await refresh() } }

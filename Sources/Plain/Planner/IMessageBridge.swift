@@ -8,7 +8,7 @@ import SQLite3
 /// - To yourself: Plain reads Messages' own database (Full Disk Access) and answers in your own thread.
 ///   Replies start with "Wren:" so they're never read back as yours; Messages shows each one twice.
 final class IMessageBridge: ObservableObject {
-    static let prefix = "Wren: "
+    static var prefix: String { Host.isEngine ? "Rakazo: " : "Wren: " }
 
     @Published var enabled: Bool { didSet { UserDefaults.standard.set(enabled, forKey: "imessageEnabled"); restart() } }
     @Published var handle: String { didSet { UserDefaults.standard.set(handle, forKey: "imessageHandle"); if asAgent { writeRelayConfig() } } }
@@ -188,7 +188,38 @@ final class IMessageBridge: ObservableObject {
     // MARK: Answering
 
     private func handleText(_ text: String) {
+        // Inside Rakazo, texts go to Rakazo's assistant; its replies come back through `outbox`.
+        if Host.isEngine { Self.post(text, to: Self.inbox); return }
         planner.handleRemote(text, via: "iMessage") { [weak self] in self?.reply($0) }
+    }
+
+    /// Texts from the phone for Rakazo, and Rakazo's replies to send: harness/imessage/{in,out}/*.json.
+    static var inbox: URL { folder("in") }
+    static var outbox: URL { folder("out") }
+    private static func folder(_ name: String) -> URL {
+        let d = PlainPaths.directory.appendingPathComponent("harness/imessage/\(name)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }
+    static func post(_ text: String, to dir: URL) {
+        let body: [String: Any] = ["id": UUID().uuidString, "text": text, "at": ISO8601DateFormatter().string(from: Date())]
+        guard let d = try? JSONSerialization.data(withJSONObject: body) else { return }
+        let tmp = dir.appendingPathComponent(".\(UUID().uuidString).tmp")
+        try? d.write(to: tmp)
+        try? FileManager.default.moveItem(at: tmp, to: dir.appendingPathComponent("\(UUID().uuidString).json"))
+    }
+
+    /// Sends what Rakazo left in the outbox, oldest first.
+    func sendOutbox() {
+        let files = ((try? FileManager.default.contentsOfDirectory(at: Self.outbox, includingPropertiesForKeys: [.creationDateKey])) ?? [])
+            .filter { $0.pathExtension == "json" }
+            .sorted { ((try? $0.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast) < ((try? $1.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast) }
+        for f in files {
+            defer { try? FileManager.default.removeItem(at: f) }
+            guard let d = try? Data(contentsOf: f), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+                  let text = o["text"] as? String, !text.isEmpty else { continue }
+            reply(text)
+        }
     }
 
     func reply(_ text: String) {

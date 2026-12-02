@@ -500,7 +500,9 @@ if let bot = argument(after: "--mcp") {
     // In the agent's own Mac user: pass texts between its iMessage and the owner's Plain.
     RelayHost.run()
 } else if Host.isHost {
-    // The one app: Rakazo in front, Wren's engine behind it.
+    // The one app: Rakazo in front, Wren's engine behind it. Run inside another app's bundle, the engine
+    // reads the settings Plain saved (calendar, class channel, iMessage, people) as well as its own.
+    if Bundle.main.bundleIdentifier != "com.mazidhee.plain" { UserDefaults.standard.addSuite(named: "com.mazidhee.plain") }
     let app = NSApplication.shared
     let delegate = HostDelegate()
     app.delegate = delegate
