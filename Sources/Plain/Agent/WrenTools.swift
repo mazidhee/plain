@@ -135,6 +135,37 @@ enum WrenTools {
     // MARK: The tools
 
     static let all: [WrenTool] = [
+        WrenTool(name: "calendar_range", summary: "Structured calendar for a range of days (for a month view): each day's plan blocks and calendar events as JSON.",
+                 args: [("from", "YYYY-MM-DD"), ("to", "YYYY-MM-DD, at most 62 days after from")]) { p, a in
+            guard let from = Day.date(a.s("from")), let to = Day.date(a.s("to")), to >= from,
+                  to.timeIntervalSince(from) <= 62 * 86400 else { return .fail("Give from and to as YYYY-MM-DD, at most 62 days apart.") }
+            let end = Calendar.current.date(byAdding: .day, value: 1, to: to)!
+            var all: [CalendarEvent] = []
+            for acct in p.accounts { if let e = try? await acct.events(from: from, to: end) { all += e } }
+            all = Planner.dedupe(all)
+            let iso = ISO8601DateFormatter()
+            var days: [[String: Any]] = []
+            var d = from
+            while d <= to {
+                let key = Day.key(d)
+                let next = Calendar.current.date(byAdding: .day, value: 1, to: d)!
+                let evs = all.filter { $0.start < next && $0.end > d }
+                let timed = evs.filter { !$0.isAllDay }
+                let plan = await MainActor.run { Calendar.current.isDate(d, inSameDayAs: p.day) ? (p.pending ?? p.plan) : (p.store.load(key) ?? DayPlan(day: key)) }
+                let blocks = await MainActor.run { p.merged(plan, timed) }.filter { $0.state != .removed }
+                var items: [[String: Any]] = blocks.map { b in
+                    var o: [String: Any] = ["id": b.id, "title": b.title, "kind": b.kind.rawValue, "start": iso.string(from: b.start), "end": iso.string(from: b.end),
+                                            "fromCalendar": b.eventID != nil && b.source != .wren, "planned": b.source == .wren]
+                    if let n = b.note { o["note"] = n }
+                    return o
+                }
+                items += evs.filter(\.isAllDay).map { ["id": $0.id, "title": $0.title, "kind": "allday", "start": iso.string(from: $0.start), "end": iso.string(from: $0.end), "allDay": true, "fromCalendar": true, "planned": false] }
+                days.append(["day": key, "items": items])
+                d = next
+            }
+            let data = (try? JSONSerialization.data(withJSONObject: ["days": days])) ?? Data()
+            return .read(String(decoding: data, as: UTF8.self))
+        },
         WrenTool(name: "get_day", summary: "The plan and calendar for a day: each block and event with its id, time, to-dos and whether they're done.",
                  args: [("day?", "today, tomorrow, a weekday or YYYY-MM-DD")]) { p, a in
             guard let d = day(a.s("day")) else { return .fail("I couldn't read the day \"\(a.s("day"))\".") }
@@ -482,6 +513,24 @@ enum WrenTools {
                  effect: .write, unavailable: { _ in ArdiaBrowser.installed ? nil : "Ardia isn't installed" }) { _, a in
             let r = ArdiaBrowser.act(a.s("tab"), index: a.int("index") ?? -1, action: a.s("action").lowercased(), text: a.s("text"), confirmed: a.bool("confirmed", default: false))
             return r.ok ? .done("\(a.s("action").capitalized) in Ardia", r.text) : .fail(r.text)
+        },
+        WrenTool(name: "web_look", summary: "Look at the web in the user's own browser (Ardia, signed in to all their accounts), in a background tab of your own. Runs one `ardia browse` command that only looks: open <url> --read, read, snapshot -i (numbered refs like @e12), form (every field with its ref and the submit button), links <pattern>, query <css>, tab list, back, scroll, wait. Pass the command's words as args.",
+                 args: [("args", "array of strings, e.g. [\"open\",\"https://portal.example.edu\",\"--read\"] or [\"form\"]")],
+                 unavailable: { _ in ArdiaCLI.binary == nil ? "The ardia command isn't installed" : nil }) { _, a in
+            let words = (a.raw["args"] as? [Any])?.map { "\($0)" } ?? a.s("args").split(separator: " ").map(String.init)
+            guard let verb = words.first?.lowercased(), ArdiaCLI.looks.contains(verb) else {
+                return .fail("web_look only runs commands that look (open, read, snapshot, form, links, query, tab, back, scroll, wait). Use web_act to click, fill or submit.")
+            }
+            let r = ArdiaCLI.run(words)
+            return r.ok ? .read(r.out, step: "Looking in Ardia") : .fail(r.out)
+        },
+        WrenTool(name: "web_act", summary: "Act in the user's own browser (Ardia, signed in) in your background tab: one batch of `ardia browse` steps, one per line, using refs from web_look (click @e10, fill @e11 \"text\", select @e12 Option, check @e13, press Enter, upload @e14 /path). End with form or read to see the result. Steps that submit, register, pay, send or delete only after the user said yes to exactly that.",
+                 args: [("steps", "the batch, one step per line"), ("why", "what this does, in a few words, for the user")],
+                 effect: .write, unavailable: { _ in ArdiaCLI.binary == nil ? "The ardia command isn't installed" : nil }) { _, a in
+            let steps = a.s("steps")
+            guard !steps.isEmpty else { return .fail("Give the steps, one per line.") }
+            let r = ArdiaCLI.run(["batch", "--bail"], input: steps + "\n", timeout: 300)
+            return r.ok ? .done(a.s("why").isEmpty ? "Did it in Ardia" : a.s("why"), r.out) : .fail(r.out)
         },
         WrenTool(name: "class_schedule", summary: "The user's classes on a day, from the school class channel on WhatsApp and the calendar.",
                  args: [("day?", "default today")]) { p, a in

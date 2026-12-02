@@ -26,7 +26,7 @@ enum MCPBridge {
         case rakazoID:
             // Rakazo has its own memory, messages, routines, skills, bots and computers; drafts would land in
             // a window that isn't there.
-            return tools.filter { !["approve", "send_to_bot", "save_skill", "create_routine", "remember", "message_user", "draft_email"].contains($0.name) && !$0.name.hasPrefix("screen_") }
+            return tools.filter { !["approve", "send_to_bot", "save_skill", "create_routine", "remember", "message_user", "draft_email", "browser_tabs", "browser_open", "browser_read", "browser_do"].contains($0.name) && !$0.name.hasPrefix("screen_") }
         default:
             return tools
         }

@@ -117,3 +117,47 @@ enum ArdiaBrowser {
         return (true, r.out + "\n\nThe page now:\n" + read(id))
     }
 }
+
+/// The `ardia browse` command: the agent-browser command set driving the user's Ardia, in background tabs
+/// of its own session (keyed on the working folder, so Wren keeps one session and its tab across calls).
+enum ArdiaCLI {
+    static var binary: String? {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        return [home + "/.local/bin/ardia", "/opt/homebrew/bin/ardia", "/usr/local/bin/ardia"].first { FileManager.default.isExecutableFile(atPath: $0) }
+    }
+    static var session: URL {
+        let d = PlainPaths.directory.appendingPathComponent("ardia-session", isDirectory: true)
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }
+    /// Commands that only look: navigating to a page, reading it, listing its controls or tabs.
+    static let looks: Set<String> = ["open", "goto", "navigate", "visit", "read", "read-urls", "snapshot", "snap", "links", "query", "form",
+                                     "get", "text", "tab", "back", "forward", "reload", "refresh", "scroll", "wait", "is", "find", "a11y", "here"]
+
+    static func run(_ args: [String], input: String? = nil, timeout: TimeInterval = 120) -> (ok: Bool, out: String) {
+        guard let bin = binary else { return (false, "The ardia command isn't installed.") }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: bin)
+        p.arguments = ["browse"] + args
+        p.currentDirectoryURL = session
+        var env = ProcessInfo.processInfo.environment
+        env["PATH"] = (env["PATH"] ?? "") + ":/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin"
+        p.environment = env
+        let out = Pipe(), err = Pipe(), inp = Pipe()
+        p.standardOutput = out; p.standardError = err; p.standardInput = inp
+        do { try p.run() } catch { return (false, "\(error)") }
+        if let input { inp.fileHandleForWriting.write(Data(input.utf8)) }
+        try? inp.fileHandleForWriting.close()
+        var data = Data()
+        let reader = Thread { data = out.fileHandleForReading.readDataToEndOfFile() }
+        reader.start()
+        let deadline = Date().addingTimeInterval(timeout)
+        while p.isRunning && Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
+        if p.isRunning { p.terminate(); return (false, "Ardia didn't finish in \(Int(timeout))s.") }
+        while !reader.isFinished { Thread.sleep(forTimeInterval: 0.02) }
+        let o = String(decoding: data, as: UTF8.self)
+        let e = String(decoding: err.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        let text = (o + (e.isEmpty ? "" : "\n" + e)).trimmingCharacters(in: .whitespacesAndNewlines)
+        return (p.terminationStatus == 0, String(text.prefix(14_000)))
+    }
+}
