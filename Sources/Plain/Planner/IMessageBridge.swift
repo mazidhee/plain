@@ -8,7 +8,7 @@ import SQLite3
 /// - To yourself: Plain reads Messages' own database (Full Disk Access) and answers in your own thread.
 ///   Replies start with "Wren:" so they're never read back as yours; Messages shows each one twice.
 final class IMessageBridge: ObservableObject {
-    static var prefix: String { Host.isEngine ? "Rakazo: " : "Wren: " }
+    static var prefix: String { Host.isEngine ? "Plain: " : "Wren: " }
 
     @Published var enabled: Bool { didSet { UserDefaults.standard.set(enabled, forKey: "imessageEnabled"); restart() } }
     @Published var handle: String { didSet { UserDefaults.standard.set(handle, forKey: "imessageHandle"); if asAgent { writeRelayConfig() } } }
@@ -188,12 +188,12 @@ final class IMessageBridge: ObservableObject {
     // MARK: Answering
 
     private func handleText(_ text: String) {
-        // Inside Rakazo, texts go to Rakazo's assistant; its replies come back through `outbox`.
+        // Inside Plain, texts go to Plain's assistant; its replies come back through `outbox`.
         if Host.isEngine { Self.post(text, to: Self.inbox); return }
         planner.handleRemote(text, via: "iMessage") { [weak self] in self?.reply($0) }
     }
 
-    /// Texts from the phone for Rakazo, and Rakazo's replies to send: harness/imessage/{in,out}/*.json.
+    /// Texts from the phone for Plain, and Plain's replies to send: harness/imessage/{in,out}/*.json.
     static var inbox: URL { folder("in") }
     static var outbox: URL { folder("out") }
     private static func folder(_ name: String) -> URL {
@@ -209,7 +209,7 @@ final class IMessageBridge: ObservableObject {
         try? FileManager.default.moveItem(at: tmp, to: dir.appendingPathComponent("\(UUID().uuidString).json"))
     }
 
-    /// Sends what Rakazo left in the outbox, oldest first.
+    /// Sends what Plain left in the outbox, oldest first.
     func sendOutbox() {
         let files = ((try? FileManager.default.contentsOfDirectory(at: Self.outbox, includingPropertiesForKeys: [.creationDateKey])) ?? [])
             .filter { $0.pathExtension == "json" }

@@ -282,7 +282,7 @@ final class Planner: ObservableObject {
     }
 
     func tick(now: Date = Date()) {
-        // Inside Rakazo the engine keeps the day's data and reminders current; Rakazo's own schedules and
+        // Inside Plain the engine keeps the day's data and reminders current; Plain's own schedules and
         // proactive mode do the thinking, so Plain's check-ins, briefs, reviews and autopilot stay off.
         let own = !Host.isEngine
         if own { eveningPrompt(now); autopilot(now) }

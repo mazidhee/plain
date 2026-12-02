@@ -3,9 +3,9 @@ import Combine
 import UserNotifications
 import WebKit
 
-/// The one app: Rakazo's window in front, Wren's engine behind it (calendar, Things, mail, WhatsApp, Teams,
+/// The one app: Plain's window in front, Wren's engine behind it (calendar, Things, mail, WhatsApp, Teams,
 /// school, the planner), in one process with one set of permissions. No menu bar extra, no island, no
-/// dashboard: the conversation happens in Rakazo, whose bots get the engine's tools built in (the Mac
+/// dashboard: the conversation happens in Plain, whose bots get the engine's tools built in (the Mac
 /// connector reads the manifest this writes and hands calls through Plain's request folder).
 /// Chosen by `PlainHost` in Info.plist, or `--host`.
 enum Host {
@@ -101,7 +101,7 @@ final class HostDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate,
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 840),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                           backing: .buffered, defer: false)
-        window.title = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "Rakazo"
+        window.title = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "Plain"
         window.titlebarAppearsTransparent = true
         window.isReleasedWhenClosed = false
         window.contentView = web
@@ -148,7 +148,7 @@ final class HostDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate,
         completionHandler(a.runModal() == .alertFirstButtonReturn)
     }
 
-    // MARK: Rakazo's server: started with the app, stopped with it
+    // MARK: Plain's server: started with the app, stopped with it
 
     private func startServer() {
         reachable { up in
@@ -166,7 +166,7 @@ final class HostDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate,
 
     private func spawnServer() {
         guard FileManager.default.fileExists(atPath: Host.startScript) else {
-            web.loadHTMLString(page("Rakazo's code isn't at \(Host.source)."), baseURL: nil); return
+            web.loadHTMLString(page("Plain's code isn't at \(Host.source)."), baseURL: nil); return
         }
         var attr: posix_spawnattr_t?
         posix_spawnattr_init(&attr)
@@ -179,7 +179,7 @@ final class HostDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate,
         posix_spawn_file_actions_adddup2(&fa, 1, 2)
         var env = ProcessInfo.processInfo.environment
         env["HOME"] = Host.home
-        // Rakazo's bots reach the engine through these (the Mac connector).
+        // Plain's bots reach the engine through these (the Mac connector).
         env["RAKAZO_MAC_TOOLS_DIR"] = PlainPaths.directory.path
         env["RAKAZO_MAC_BOT"] = MCPBridge.rakazoID
         let argv = ["/bin/zsh", Host.startScript].map { strdup($0) } + [nil]
@@ -206,7 +206,7 @@ final class HostDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     // MARK: Menu
 
     private func menu() -> NSMenu {
-        let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "Rakazo"
+        let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "Plain"
         let main = NSMenu()
         func sub(_ title: String, _ items: [NSMenuItem]) {
             let item = NSMenuItem(); let m = NSMenu(title: title)
