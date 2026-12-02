@@ -369,6 +369,37 @@ enum WrenTools {
             let t = await MainActor.run { p.mailContext() }
             return .read(t.isEmpty ? "Nothing in their mail is waiting on them." : t)
         },
+        WrenTool(name: "inbox", summary: "Everything that arrived in the user's inboxes (every Mail account: work and personal), newest first: time, sender, subject, unread/flagged/replied, and an id for read_email. Use this for \"did I get any email/messages\". Say which accounts and time span you checked.",
+                 args: [("hours?", "how far back, default 24"), ("account?", "work, personal, or empty for all"), ("unread?", "true for unread only")]) { p, a in
+            let accounts = await MainActor.run { p.mailAccounts }
+            guard !accounts.isEmpty else { return .fail("No Mail accounts are set up in Apple Mail on this Mac.") }
+            let hours = a.int("hours") ?? 24
+            let since = Date().addingTimeInterval(-Double(hours) * 3600)
+            let want = a.s("account").lowercased()
+            let unreadOnly = a.bool("unread", default: false)
+            var sections: [String] = []
+            var failed: [String] = []
+            for acct in accounts where want.isEmpty || acct.label.lowercased() == want || acct.address.lowercased().contains(want) {
+                guard let list = AppleMail.inbox(account: acct.id, since: since, limit: 80) else { failed.append(acct.label); continue }
+                let shown = list.filter { !unreadOnly || !$0.read }.filter { !$0.automated || !unreadOnly }
+                let lines = shown.map { m -> String in
+                    var flags: [String] = []
+                    if !m.read { flags.append("unread") }
+                    if m.flagged { flags.append("flagged") }
+                    if m.replied { flags.append("replied") }
+                    if m.automated { flags.append("automated") }
+                    return "- [\(Day.dayLabel(m.received)) \(Day.hhmm(m.received))] \(m.from) — \(m.subject)\(flags.isEmpty ? "" : " (" + flags.joined(separator: ", ") + ")") id \(acct.id):\(m.rowID)"
+                }
+                sections.append("## \(acct.label) (\(acct.address)): \(shown.count) in the last \(hours)h\n" + (lines.isEmpty ? "(nothing)" : lines.joined(separator: "\n")))
+            }
+            if sections.isEmpty && !failed.isEmpty { return .fail("Mail can't be read: Plain needs Full Disk Access.") }
+            if let last = MailKeeper.lastSynced(), Date().timeIntervalSince(last) > 2 * 3600 {
+                MailKeeper.ensureRunning()
+                sections.insert("WARNING: Apple Mail last synced \(Day.dayLabel(last)) \(Day.hhmm(last)), so this is out of date. Plain has started Mail in the background; check again in a minute and tell the user plainly that the list was stale.", at: 0)
+            }
+            if !failed.isEmpty { sections.append("Couldn't read: \(failed.joined(separator: ", ")).") }
+            return .read(sections.joined(separator: "\n\n"))
+        },
         WrenTool(name: "search_mail", summary: "Search the user's mail in Apple Mail by sender or subject words, newest first, with ids for read_email.",
                  args: [("query", "a name, address or subject words"), ("days?", "how far back, default 30")]) { p, a in
             let accounts = await MainActor.run { p.mailAccounts }
