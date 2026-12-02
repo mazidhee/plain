@@ -678,6 +678,30 @@ enum WrenTools {
             try? d.write(to: dir.appendingPathComponent("\(week).json"), options: .atomic)
             return .read("Saved the recap for the week of \(week). It's on the Recap page.")
         },
+        WrenTool(name: "todo_update", summary: "Update one Things 4 to-do you're working on: append a progress line (shown to the user as Plain's progress), set its status, add checklist steps, log time spent, or complete it. Use the Things 4 id.",
+                 args: [("id", "the Things 4 id"), ("progress?", "one short line about what just happened"), ("state?", "backlog, todo, in-progress, waiting or done"), ("steps?", "checklist steps to add, one per line"), ("minutes?", "time you spent on it"), ("complete?", "true when it's done")],
+                 effect: .write) { p, a in
+            let id = a.s("id")
+            guard !id.isEmpty else { return .fail("Give the to-do's Things 4 id.") }
+            do {
+                guard let current = try await p.things.request("GET", "/tasks/\(id)") as? [String: Any] else { return .fail("No to-do \(id) in Things 4.") }
+                var body: [String: Any] = [:]
+                let line = a.s("progress")
+                if !line.isEmpty {
+                    let marker = "— Plain’s progress —"
+                    let notes = (current["notes"] as? String) ?? ""
+                    let stamp = "[\(Day.hhmm(Date()))] \(line.replacingOccurrences(of: "\n", with: " "))"
+                    body["notes"] = notes.contains(marker) ? notes + "\n" + stamp : (notes.isEmpty ? "" : notes + "\n\n") + marker + "\n" + stamp
+                }
+                if !a.s("state").isEmpty { body["state"] = a.s("state") }
+                let steps = a.s("steps").split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+                if !steps.isEmpty { body["append-checklist-items"] = steps }
+                if !body.isEmpty { _ = try await p.things.request("PATCH", "/tasks/\(id)", body: body) }
+                if let m = a.int("minutes"), m > 0 { _ = try await p.things.addTime(id, ["minutes": m, "note": line.isEmpty ? "Plain" : line]) }
+                if a.bool("complete", default: false) { try await p.things.complete(id) }
+                return .done("Updated \"\((current["title"] as? String) ?? id)\" in Things 4")
+            } catch { return .fail("Things 4 didn't take it: \(error)") }
+        },
         WrenTool(name: "class_schedule", summary: "The user's classes on a day, from the school class channel on WhatsApp and the calendar.",
                  args: [("day?", "default today")]) { p, a in
             guard let d = day(a.s("day")) else { return .fail("I couldn't read the day.") }
