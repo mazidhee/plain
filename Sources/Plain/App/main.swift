@@ -8,6 +8,21 @@ func argument(after flag: String) -> String? {
     return args[i + 1]
 }
 
+// Only these start something; anything else (like --help) prints the flags and exits, so a stray run
+// from a terminal never opens the old window or starts its own loops against the owner's real data.
+let knownFlags: Set<String> = ["--mcp", "--selftest", "--snapshot", "--engine", "--serve-tools"]
+if args.count > 1, args.dropFirst().first.map({ $0.hasPrefix("-") && !knownFlags.contains($0) && !$0.hasPrefix("-NS") && !$0.hasPrefix("-Apple") }) == true {
+    print("""
+    Plain's Mac engine. It normally runs inside the Plain app.
+      --engine         run as the app's engine (started by Plain)
+      --serve-tools    answer tool calls only, no loops (for tests; use PLAIN_DATA_DIR)
+      --selftest       run the self-tests (use PLAIN_DATA_DIR)
+      --mcp <bot>      serve tools over stdio
+      --snapshot <dir> render screenshots
+    """)
+    exit(args.contains("--help") || args.contains("-h") ? 0 : 2)
+}
+
 if let bot = argument(after: "--mcp") {
     // Plain's tools for a bot's Claude Code session, on stdio.
     MCPBridge.serve(bot: bot)
