@@ -31,6 +31,7 @@ enum SelfTest {
         rangeChecks()
         replanChecks()
         tideSyncChecks()
+        learnChecks()
         hostChecks()
         thinkingChecks()
         schoolChecks()

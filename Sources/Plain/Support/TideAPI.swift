@@ -55,12 +55,13 @@ enum TideAPI {
     struct SessionList: Decodable { var count: Int; var minutes: Int; var sessions: [Session] }
 
     enum Failure: Error, Equatable, CustomStringConvertible {
-        case noToken, notRunning, badToken, other(String)
+        case noToken, notRunning, badToken, missing, other(String)
         var description: String {
             switch self {
             case .noToken: return "Paste the token from Tide › Settings › Tools › Study data API."
             case .notRunning: return "Tide isn't open, or Share my study data is off."
             case .badToken: return "Tide refused the token. Copy it again from Tide › Settings › Tools."
+            case .missing: return "Tide doesn't have that (it's off, or an older Tide)."
             case .other(let s): return s
             }
         }
@@ -115,6 +116,7 @@ enum TideAPI {
         do { (data, response) = try await URLSession.shared.data(for: req) } catch { throw Failure.notRunning }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         if status == 401 { throw Failure.badToken }
+        if status == 404 { throw Failure.missing }
         guard status == 200 else {
             let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String
             throw Failure.other(msg ?? "Tide answered \(status).")
@@ -190,6 +192,8 @@ enum TideAPI {
         var link: String?
         /// The School revision block it places, when it came from Tide's plan.
         var tideBlock: String?
+        /// The Tide Learn item it places (`<date>#<n>`), instead of a course and a School block.
+        var learnItem: String? = nil
         /// planned, done, missed, moved.
         var state: String
         /// Minutes Tide logged inside it, once it's over.
@@ -200,6 +204,44 @@ enum TideAPI {
     static func putSchedule(from: String, to: String, blocks: [ScheduledBlock], token: String? = Keychain.tideToken) async throws {
         struct Body: Encodable { var from: String; var to: String; var blocks: [ScheduledBlock] }
         try await send("PUT", "plain/schedule", body: Body(from: from, to: to, blocks: blocks), token: token)
+    }
+
+    /// `/v1/learn/week?date=`: Tide Learn's week (the MLE path: lessons, maths, the daily interview problem,
+    /// reviews), each day's budget and its items in Tide's order. Nil when Learn is off (Tide answers 404).
+    struct LearnWeek: Decodable, Equatable {
+        struct Item: Decodable, Equatable {
+            var id: String
+            var kind: String
+            var title: String
+            var area: String?
+            var minutes: Int
+            var done: Bool
+            var link: String?
+            var peak: Bool?
+            var splittable: Bool?
+            var minChunk: Int?
+            /// "HH:mm": not before, and done by.
+            var earliest: String?
+            var latest: String?
+            /// 1 most important … 3.
+            var priority: Int?
+            /// YYYY-MM-DD.
+            var due: String?
+            var notes: String?
+        }
+        struct Day: Decodable, Equatable { var date: String; var budget: Int; var items: [Item] }
+        var weekStart: String
+        var days: [Day]
+    }
+    static func learnWeek(date: String, token: String? = Keychain.tideToken) async throws -> LearnWeek? {
+        do { return try await get("learn/week", query: [URLQueryItem(name: "date", value: date)], as: LearnWeek.self, token: token) }
+        catch Failure.missing { return nil }
+    }
+
+    /// Study minutes really free per day (after classes, work, meals, routines and buffers), today and 13 days on.
+    static func putAvailability(days: [String: Int], notes: [String: String], token: String? = Keychain.tideToken) async throws {
+        struct Body: Encodable { var days: [String: Int]; var notes: [String: String]? }
+        try await send("PUT", "plain/availability", body: Body(days: days, notes: notes.isEmpty ? nil : notes), token: token)
     }
 
     /// Ticks (or unticks) a revision block of Tide's exam plan.

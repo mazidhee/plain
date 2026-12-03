@@ -93,6 +93,15 @@ extension Planner {
         var tideDays: [String: Int] = [:]
         /// Open Things to-dos' ids (nil when Things didn't answer).
         var openThings: Set<String>?
+        /// Tide Learn's week(s) over these days (nil: Learn is off, or Tide didn't answer).
+        var learn: LearnPlanner.Week?
+        /// Learn items already on a kept plan block, so they aren't placed twice.
+        var learnKept: Set<String> = []
+        /// Minutes of study already planned and kept, per day (counts toward the total study limit).
+        var keptStudy: [String: Int] = [:]
+        var focus = LearnPlanner.Focus(from: 480, to: 660, learned: false)
+        var windowEnd: Date?
+        var examWindow: (Date, Date)? { windowStart.flatMap { s in windowEnd.map { (s, $0) } } }
     }
 
     static func fingerprint(_ fixed: [RangePlanner.Fixed]) -> String {
@@ -149,6 +158,10 @@ extension Planner {
                 r.fixed.append(.init(title: b.title, start: b.start, end: b.end, kind: .planned, id: b.id))
                 keptThings.formUnion([b.thingsID].compactMap { $0 } + (b.items ?? []).map(\.thingsID))
                 if !b.happened && b.end > now { keptTitles.append(b.title.lowercased()) }
+                if b.kind == .study {
+                    r.keptStudy[key, default: 0] += b.minutes
+                    if let item = LearnPlanner.itemID(TideSync.link(b)) { r.learnKept.insert(item) }
+                }
                 for c in School.load()?.courses ?? [] where b.kind == .study && School.names(b.title, c.code) { r.studySkip.insert("\(c.code)|\(key)") }
             }
 
@@ -343,8 +356,40 @@ extension Planner {
             }
             r.sources.append("Tide's revision plan: \(r.tide.count) block\(r.tide.count == 1 ? "" : "s") in these days")
         }
+        r.windowEnd = (exams?.window?.end).flatMap(Day.date)
+        if let s = summary { r.focus = LearnPlanner.focus(hours: s.hours, rules: rules) }
+        await readLearn(from: days.first ?? from, to: to, into: &r)
         r.sources.insert("Classes: your timetable\(r.classNotes.isEmpty ? "" : ", with the class chat's changes (" + r.classNotes.joined(separator: "; ") + ")")", at: 0)
         return r
+    }
+
+    /// Tide Learn's weeks covering from…to. A 404 means Learn is off: School only, said in the sources.
+    func readLearn(from: Date, to: Date, into r: inout RangeInputs) async {
+        var weeks: [TideAPI.LearnWeek] = []
+        var d = Calendar.current.startOfDay(for: from)
+        while d <= to {
+            do {
+                guard let w = try await TideAPI.learnWeek(date: Day.key(d)) else {
+                    if weeks.isEmpty { r.sources.append("Tide Learn: off, so School only") }
+                    break
+                }
+                weeks.append(w)
+                // The next week starts the day after this one's last; a week that doesn't reach on ends it.
+                guard let last = w.days.compactMap({ Day.date($0.date) }).max(), last >= d else { break }
+                d = Calendar.current.date(byAdding: .day, value: 1, to: last)!
+            } catch {
+                if weeks.isEmpty, (error as? TideAPI.Failure) != .noToken { r.problems.append("Tide's Learn week didn't come through (\((error as? TideAPI.Failure)?.description ?? "\(error)")), so Learn isn't in this plan.") }
+                break
+            }
+        }
+        guard !weeks.isEmpty else { return }
+        var w = LearnPlanner.week(weeks)
+        let lo = Day.key(from), hi = Day.key(to)
+        w.items = w.items.filter { let k = Day.key($0.day); return k >= lo && k <= hi }
+        r.learn = w
+        let open = w.items.filter { !$0.done }
+        r.sources.append("Tide Learn: \(open.count) item\(open.count == 1 ? "" : "s") to place (\(Day.duration(open.reduce(0) { $0 + $1.minutes })))"
+                         + (r.focus.learned ? ", focus work at \(String(format: "%02d:%02d", r.focus.from / 60, r.focus.from % 60))–\(String(format: "%02d:%02d", r.focus.to / 60, r.focus.to % 60)) from Tide's hours" : ""))
     }
 
     /// Minutes of study blocks for a course that really happened (started or ticked off) in the last 60 days.
@@ -378,8 +423,27 @@ extension Planner {
     /// Puts the inputs together into a proposal. Pure: nothing is saved or written.
     static func propose(_ r: RangeInputs, from: Date, to: Date, now: Date, fresh: Bool, rules: RangePlanner.Rules = .load()) -> RangeProposal {
         let study = StudyPlanner.plan(r.courses, windowStart: r.windowStart, today: now, from: from, to: to, rules: rules, tide: r.tide, skip: r.studySkip)
-        let result = RangePlanner.place(r.tasks + study.tasks, fixed: r.fixed, frames: r.frames, rules: rules, examFrom: r.windowStart)
-        let warnings = r.warnings + study.warnings + result.warnings
+        var result = RangePlanner.place(r.tasks + study.tasks, fixed: r.fixed, frames: r.frames, rules: rules, examFrom: r.windowStart)
+        // Tide Learn after everything else, into what's left: School is never dropped for it.
+        var learnWarning: RangePlanner.Warning?
+        if let week = r.learn {
+            let buf = Double(rules.buffer) * 60
+            var taken = r.fixed.map { $0.buffered ? ($0.start.addingTimeInterval(-buf), $0.end.addingTimeInterval(buf)) : ($0.start, $0.end) }
+            taken += result.blocks.map { $0.anchor ? ($0.start, $0.end) : ($0.start.addingTimeInterval(-buf), $0.end.addingTimeInterval(buf)) }
+            var school = r.keptStudy
+            for b in result.blocks where b.kind == .study { school[b.day, default: 0] += b.minutes }
+            let learn = LearnPlanner.place(week.items, budgets: week.budgets, frames: r.frames, taken: taken, study: school, rules: rules,
+                                           focus: r.focus, exams: r.examWindow, skip: r.learnKept)
+            result.blocks = (result.blocks + learn.blocks).sorted { $0.start < $1.start }
+            for b in learn.blocks {
+                guard let i = result.loads.firstIndex(where: { $0.day == b.day }) else { continue }
+                result.loads[i].study += b.minutes; result.loads[i].planned += b.minutes
+                let l = result.loads[i], ratio = l.free > 0 ? Double(l.planned) / Double(l.free) : 2
+                if l.status != "off" && l.status != "over" { result.loads[i].status = ratio < 0.4 ? "light" : ratio < 0.8 ? "balanced" : ratio <= 1.0 ? "full" : "over" }
+            }
+            learnWarning = LearnPlanner.warning(learn.dropped)
+        }
+        let warnings = r.warnings + study.warnings + result.warnings + [learnWarning].compactMap { $0 }
         let f = DateFormatter(); f.dateFormat = "yyyyMMdd-HHmmss"; f.locale = Locale(identifier: "en_US_POSIX")
         let work = result.blocks.filter { !$0.anchor }
         let nofit = warnings.filter { $0.level == .nofit }.count, risky = warnings.filter { $0.level == .risk || $0.level == .behind }.count
@@ -396,6 +460,8 @@ extension Planner {
         let inputs = await gatherRange(from: from, to: to, fresh: fresh, now: now)
         let p = Self.propose(inputs, from: from, to: to, now: now, fresh: fresh)
         ProposalStore.save(p)
+        // Tide sizes Learn by the free time it hears about.
+        if TideSync.mayWrite { Task { await self.syncAvailability(now: now, force: true) } }
         await MainActor.run { self.working = nil }
         return p
     }
@@ -473,7 +539,7 @@ extension Planner {
                 var x = b; x.start = e.start; x.end = e.end; return x
             }
             let fresh = list.filter { b in b.end > now }.map { b -> PlanBlock in
-                let note = [b.reason, b.link].compactMap { $0 }.joined(separator: "\n")
+                let note = [b.reason, b.link.map { LearnPlanner.link($0, block: b.id) }].compactMap { $0 }.joined(separator: "\n")
                 return PlanBlock(id: b.id, kind: b.kind, title: b.parts > 1 ? "\(b.title) (\(b.part)/\(b.parts))" : b.title, start: b.start, end: b.end, note: note,
                                  source: .wren, thingsID: b.thingsID, busy: b.kind.busyByDefault, state: .draft)
             }
@@ -504,6 +570,7 @@ extension Planner {
         ProposalStore.save(p)
         // Tide hears where its study went on the calendar.
         if TideSync.mayWrite, chosen.contains(where: { $0.kind == .study }) || !drop.isEmpty { Task { await self.syncTide() } }
+        if TideSync.mayWrite { Task { await self.syncAvailability(force: true) } }
         let where_ = Self.testRun ? "Plain's plan (test run: the calendar isn't touched)" : (writeAccount.map { "your calendar (\($0.name))" } ?? "Plain's plan (no calendar to write to)")
         var text = "Put on \(where_):\n" + lines.map { "- \($0)" }.joined(separator: "\n")
         if !moved.isEmpty { text += "\nChanged on the way (say so):\n" + moved.map { "- \($0)" }.joined(separator: "\n") }

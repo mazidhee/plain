@@ -44,7 +44,11 @@ extension Planner {
             let checked = await self.studyCheckIns(now: now)
             _ = await self.revisePlan(now: now)
             // Tide hears what's on the calendar and how it went (every half hour, or when a block was checked).
-            if !checked.isEmpty || TideSync.load().pushedAt.map({ now.timeIntervalSince($0) > 1800 }) ?? true { await self.syncTide(now: now) }
+            if !checked.isEmpty || TideSync.load().pushedAt.map({ now.timeIntervalSince($0) > 1800 }) ?? true {
+                await self.syncTide(now: now)
+                // And the free study time, only when it changed (or it's a new day).
+                await self.syncAvailability(now: now)
+            } else if TideSync.load().availabilityDay != Day.key(now) { await self.syncAvailability(now: now) }
             PlanWatch.busy = false
         }
     }
@@ -120,7 +124,31 @@ extension Planner {
         // New work counts only when it's due inside the plan's own days (not the catch-up days added for missed work).
         let newUntil = cal.date(byAdding: .day, value: 1, to: baseTo)!
         let tasks = r.tasks.filter { t in current.contains { $0.taskID == t.id } || (t.deadline ?? .distantFuture) <= newUntil || !t.due }
-        let rev = Replanner.revise(base: current, tasks: tasks, fixed: r.fixed, frames: r.frames, rules: rules, context: c)
+        // Tide Learn apart: School and the rest are revised first, then Learn goes into what's left (School is
+        // never dropped for it), against Tide's latest week: Tide moves WHAT was missed, Plain places WHEN.
+        let learnBase = current.filter { $0.taskID.hasPrefix("learn-") }
+        let learnIDs = Set(learnBase.map(\.id))
+        let others = current.filter { !$0.taskID.hasPrefix("learn-") }
+        let fixedNoLearn = r.fixed.filter { !($0.kind == .planned && $0.id.map(learnIDs.contains) == true) }
+        var rev = Replanner.revise(base: others, tasks: tasks, fixed: fixedNoLearn, frames: r.frames, rules: rules, context: c)
+        if !learnBase.isEmpty || r.learn != nil {
+            let buf = Double(rules.buffer) * 60
+            let mine = Set(current.map(\.id))
+            var taken = fixedNoLearn.filter { !($0.kind == .planned && $0.id.map(mine.contains) == true) }
+                .map { $0.buffered ? ($0.start.addingTimeInterval(-buf), $0.end.addingTimeInterval(buf)) : ($0.start, $0.end) }
+            taken += rev.blocks.map { $0.anchor ? ($0.start, $0.end) : ($0.start.addingTimeInterval(-buf), $0.end.addingTimeInterval(buf)) }
+            var school: [String: Int] = [:]
+            for b in rev.blocks where b.kind == .study { school[b.day, default: 0] += b.minutes }
+            let lr = LearnPlanner.revise(base: learnBase, week: r.learn, frames: r.frames, taken: taken, study: school, rules: rules,
+                                         focus: r.focus, exams: r.examWindow, context: c)
+            rev.blocks = (rev.blocks + lr.keep + lr.fresh).sorted { $0.start < $1.start }
+            rev.changes = (rev.changes + lr.changes).sorted { ($0.to ?? $0.from ?? .distantPast) < ($1.to ?? $1.from ?? .distantPast) }
+            rev.drops += lr.drops
+            for b in lr.fresh {
+                guard let i = rev.loads.firstIndex(where: { $0.day == b.day }) else { continue }
+                rev.loads[i].study += b.minutes; rev.loads[i].planned += b.minutes
+            }
+        }
 
         if rev.changes.isEmpty {
             s.pendingKey = nil; s.pendingSince = nil
@@ -162,6 +190,7 @@ extension Planner {
         if var p = pending { p.revisionState = "superseded"; ProposalStore.save(p) }
         ProposalStore.save(revision)
         ClaudeCLI.log("plan revised: \(headline)")
+        if TideSync.mayWrite { Task { await self.syncAvailability(now: now, force: true) } }
 
         // Small moves within a day, when the user allowed them: done, and said.
         if rules.autoApplySmallMoves, !force, Replanner.isSmall(rev.changes) {

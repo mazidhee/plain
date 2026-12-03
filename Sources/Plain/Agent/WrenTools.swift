@@ -646,8 +646,17 @@ enum WrenTools {
                 }
                 out.append(lines.joined(separator: "\n"))
             }
+            if let w = try? await TideAPI.learnWeek(date: today) {
+                var lines = ["## Tide Learn this week (Tide decides what, Plain places when; School comes first)"]
+                for d in w.days where d.date >= today {
+                    let open = d.items.filter { !$0.done }
+                    lines.append("- \(d.date) (budget \(d.budget) min): " + (open.isEmpty ? "all done" : open.map { "\($0.title) \($0.minutes)m [\($0.kind)\($0.area.map { ", \($0)" } ?? "")\($0.peak == true ? ", focus" : "")]" }.joined(separator: "; ")))
+                }
+                out.append(lines.joined(separator: "\n"))
+            } else { out.append("## Tide Learn\nOff (or Tide isn't answering): only School is planned.") }
             let sync = TideSync.load()
             if let at = sync.pushedAt { out.append("## Synced\nTide last heard Plain's study blocks \(Day.dayLabel(at)) \(Day.hhmm(at))" + (sync.problem.map { "; last try failed: \($0)" } ?? ".")) }
+            if let at = sync.availabilityAt { out.append("Tide last heard the free study time \(Day.dayLabel(at)) \(Day.hhmm(at))" + (sync.availabilityProblem.map { "; last try failed: \($0)" } ?? ".")) }
             out.append("## Opening Tide\nPut a Tide link in a study block's notes so it opens there: tide://session?mode=teach&topic=<topic> (learn), mode=quiz or mode=recall (revise), tide://exam?topic=<topic>&questions=5&minutes=45 (a timed past-question style exam), tide://practice (practice). Add scope=folder:School/<CODE> (the course's scope above) so the session opens in that course. URL-encode every value.")
             return .read(out.joined(separator: "\n\n"), step: "Checked Tide: exams, deadlines and your studying")
         },
@@ -918,7 +927,7 @@ enum WrenTools {
     }
 
     static let planning: [WrenTool] = [
-        WrenTool(name: "plan_range", summary: "THE way to plan days (one or several): Plain plans them in code from the calendar, classes, routines, meals, Tide's exams and revision plan and real study, Things to-dos with deadlines, and mail waiting. Work is ranked by deadline slack and priority, padded 20%, chunked with breaks, kept inside allowed hours; study is spaced backwards from the exams with a Tide link in each block. Returns a PROPOSAL (nothing is written) with an id, blocks with reasons, what's at risk and what didn't fit, with fixes. Show it, then plan_apply after a yes.",
+        WrenTool(name: "plan_range", summary: "THE way to plan days (one or several): Plain plans them in code from the calendar, classes, routines, meals, Tide's exams and revision plan and real study, Tide Learn's week (placed after School, in Tide's order), Things to-dos with deadlines, and mail waiting. Work is ranked by deadline slack and priority, padded 20%, chunked with breaks, kept inside allowed hours; study is spaced backwards from the exams with a Tide link in each block. Returns a PROPOSAL (nothing is written) with an id, blocks with reasons, what's at risk and what didn't fit, with fixes. Show it, then plan_apply after a yes.",
                  args: [("from?", "first day: today, tomorrow, a weekday or YYYY-MM-DD (default today)"), ("to?", "last day, at most 21 days on"), ("days?", "or how many days from 'from', default 7"),
                         ("fresh?", "true to replan the days from scratch (blocks already planned that haven't started are replaced); default keeps them"),
                         ("format?", "json for the app; default words")]) { p, a in

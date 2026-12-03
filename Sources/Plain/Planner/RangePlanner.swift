@@ -18,6 +18,10 @@ enum RangePlanner {
         /// Most minutes of each kind on one day.
         var studyMaxPerDay = 180
         var studyMaxNearExams = 300
+        /// Most study of any kind (School and Tide Learn together) on one day: what Tide is told is free at most.
+        var studyTotalMaxPerDay = 360
+        /// Tide Learn in the exam window: a short review and the interview problem, at most this long.
+        var learnMaxInExams = 45
         var workMaxPerDay = 360
         var personalMaxPerDay = 150
         var minChunk = 30

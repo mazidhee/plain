@@ -17,6 +17,12 @@ enum TideSync {
         var checked: [String] = []
         var pushedAt: Date?
         var problem: String?
+        /// What Tide was last told about free study time (a hash), on which day and when; sent again only when
+        /// the numbers change, on a new day, or after a plan, an apply or a revision.
+        var availabilityHash: String?
+        var availabilityDay: String?
+        var availabilityAt: Date?
+        var availabilityProblem: String?
     }
 
     /// Tests point this at a temp file.
@@ -85,11 +91,13 @@ enum TideSync {
             for b in p.blocks where isStudy(b) {
                 let l = link(b)
                 let parts = StudyPlanner.parts(l)
-                let course = courses.first { School.names(b.title, $0) }
                 let minutes = studied(start: b.start, end: b.end, sessions: sessions)
+                // A Tide Learn block names its item, not a course or a School block (its `block` is Plain's own id).
+                let item = LearnPlanner.itemID(l)
+                let course = item == nil ? courses.first { School.names(b.title, $0) } : nil
                 out.append(.init(id: b.id, date: Day.key(b.start), start: Day.hhmm(b.start), minutes: max(5, b.minutes), course: course,
-                                 topic: parts.topic, link: l, tideBlock: parts.block, state: state(b, studied: minutes, now: now),
-                                 studied: b.start <= now ? minutes : nil))
+                                 topic: item == nil ? parts.topic : nil, link: l, tideBlock: item == nil ? parts.block : nil, learnItem: item,
+                                 state: state(b, studied: minutes, now: now), studied: b.start <= now ? minutes : nil))
             }
         }
         return out.sorted { ($0.date, $0.start) < ($1.date, $1.start) }
@@ -108,6 +116,8 @@ enum TideSync {
         var studied: Int
         /// planned, done, missed, moved.
         var state: String
+        /// The Tide Learn item it is (`<date>#<n>`), for a Learn block.
+        var learnItem: String? = nil
     }
 
     /// Tide right now: what it's open on, and today's minutes.
@@ -135,7 +145,8 @@ enum TideSync {
         let l = link(b)
         let m = studied(start: b.start, end: b.end, sessions: sessions)
         return Item(id: b.id, title: b.title, start: b.start, end: b.end, link: l, course: courses.first { School.names(b.title, $0) },
-                    topic: StudyPlanner.parts(l).topic, planned: b.minutes, studied: b.start <= now ? m : 0, state: state(b, studied: m, now: now))
+                    topic: LearnPlanner.itemID(l) == nil ? StudyPlanner.parts(l).topic : nil, planned: b.minutes, studied: b.start <= now ? m : 0,
+                    state: state(b, studied: m, now: now), learnItem: LearnPlanner.itemID(l))
     }
 
     static func now(plan: DayPlan?, today: TideAPI.Today?, sessions: [TideAPI.Session], courses: [String], now: Date, problem: String? = nil) -> Now {
@@ -209,6 +220,49 @@ extension Planner {
         }
     }
 
+    // MARK: Free time, for Tide Learn
+
+    /// Study minutes really free each day, today and 13 days on, and what each day goes around.
+    func learnAvailability(now: Date = Date()) async -> (days: [String: Int], notes: [String: String]) {
+        let cal = Calendar.current
+        let days = (0..<14).map { cal.date(byAdding: .day, value: $0, to: cal.startOfDay(for: now))! }
+        var r = RangeInputs()
+        _ = await fixedForRange(days, fresh: false, now: now, into: &r)
+        var studyIDs = Set<String>()
+        for d in days { for b in store.load(Day.key(d))?.blocks ?? [] where b.kind == .study { studyIDs.insert(b.id) } }
+        var out = LearnPlanner.availability(frames: r.frames, fixed: r.fixed, anchors: r.tasks, studyIDs: studyIDs, rules: .load())
+        // A day with no usable time left (late tonight) is still a day: none free.
+        for d in days where out.days[Day.key(d)] == nil { out.days[Day.key(d)] = 0 }
+        return out
+    }
+
+    /// Tells Tide how much study time is free (`PUT /v1/plain/availability`): after a plan, an apply or a revision
+    /// (`force`), on a new day, and otherwise only when the numbers changed. Quiet, like the schedule.
+    @discardableResult
+    func syncAvailability(now: Date = Date(), force: Bool = false, token: String? = Keychain.tideToken) async -> String {
+        guard TideSync.mayWrite else { return "Not in a test." }
+        guard let token, !token.isEmpty else { return TideAPI.Failure.noToken.description }
+        let a = await learnAvailability(now: now)
+        return await pushAvailability(a.days, notes: a.notes, now: now, force: force, token: token)
+    }
+
+    func pushAvailability(_ days: [String: Int], notes: [String: String], now: Date, force: Bool, token: String?) async -> String {
+        guard TideSync.mayWrite else { return "Not in a test." }
+        var s = TideSync.load()
+        let h = LearnPlanner.hash(days, notes)
+        guard force || s.availabilityDay != Day.key(now) || s.availabilityHash != h else { return "Tide already has today's free time." }
+        do {
+            try await TideAPI.putAvailability(days: days, notes: notes, token: token)
+            s.availabilityHash = h; s.availabilityDay = Day.key(now); s.availabilityAt = now; s.availabilityProblem = nil
+            TideSync.save(s)
+            return "Told Tide the free study time for \(days.count) days"
+        } catch {
+            s.availabilityProblem = (error as? TideAPI.Failure)?.description ?? "\(error)"
+            TideSync.save(s)
+            return "Tide didn't take the free time: \(s.availabilityProblem!)"
+        }
+    }
+
     /// Today's studying in one look (the `study_now` tool and the app's Today page).
     func studyNow(now: Date = Date(), token: String? = Keychain.tideToken) async -> TideSync.Now {
         let plan = store.load(Day.key(now))
@@ -233,8 +287,17 @@ extension Planner {
         guard !ended.isEmpty, let sessions = try? await TideAPI.sessions(from: Calendar.current.startOfDay(for: now), token: token) else { return [] }
         let courses = School.load()?.courses.map(\.code) ?? []
         var out: [TideSync.Item] = []
+        // Tide ticks a Learn item itself when a session opened from its link ends with real study.
+        var learnDone: Set<String>?
         for b in ended {
-            let it = TideSync.item(b, sessions: sessions, courses: courses, now: now)
+            var it = TideSync.item(b, sessions: sessions, courses: courses, now: now)
+            if it.state != "done", let item = it.learnItem {
+                if learnDone == nil {
+                    let w = try? await TideAPI.learnWeek(date: key, token: token)
+                    learnDone = Set((w?.days ?? []).flatMap(\.items).filter(\.done).map(\.id))
+                }
+                if learnDone!.contains(item) { it.state = "done" }
+            }
             out.append(it)
             s.checked.append(b.id)
             if it.state == "done", let i = p.blocks.firstIndex(where: { $0.id == b.id }) { p.blocks[i].done = true }
