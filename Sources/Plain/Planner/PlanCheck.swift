@@ -224,8 +224,11 @@ extension PlanCheck {
     /// Classes are fixed, like meetings: every class you're going to that day goes on the plan as a locked
     /// block (with time to get there before an in-person one), and anything planned on top of it moves off.
     /// Returns notes for the reply.
-    static func lockClasses(_ p: inout DayPlan, on date: Date, travel: Int = UserDefaults.standard.object(forKey: "classTravelMinutes") as? Int ?? 30) -> [String] {
-        guard let t = School.load() else { return [] }
+    /// The classes really happening on a day: the timetable, corrected by the class chat's latest word (new
+    /// times, cancelled or moved classes, extra ones), without the ones the user is skipping. Shared by the
+    /// referee below and the range planner, so both see the same classes.
+    static func classSlots(on date: Date) -> (slots: [(course: SchoolTerm.Course, slot: SchoolTerm.Slot)], notes: [String]) {
+        guard let t = School.load() else { return ([], []) }
         var notes: [String] = []
         // The class chat's latest word beats the timetable: new times, cancelled or moved classes, extra ones.
         let chat = Briefs.classCache(date)?.items ?? []
@@ -250,12 +253,18 @@ extension PlanCheck {
         for c in chat where !off(c) {
             guard let course = t.courses.first(where: { School.names(c.title, $0.code) }), !slots.contains(where: { $0.course.code == course.code }),
                   !School.skipping(t, course.code, on: date), let st = c.start, let en = c.end else { continue }
-            let room = (c.room ?? "").lowercased() == "online" ? nil : c.room
+            let room = ["online", ""].contains((c.room ?? "").lowercased().trimmingCharacters(in: .whitespaces)) ? nil : c.room
             slots.append((course, SchoolTerm.Slot(weekday: wd, start: st.count == 4 ? "0" + st : st, end: en.count == 4 ? "0" + en : en, room: room,
                                                   online: (c.room ?? "").lowercased().contains("online") ? true : nil)))
             notes.append("Extra class from the chat: \(course.code) \(st)–\(en)")
         }
         slots.sort { $0.slot.start < $1.slot.start }
+        return (slots, notes)
+    }
+
+    static func lockClasses(_ p: inout DayPlan, on date: Date, travel: Int = UserDefaults.standard.object(forKey: "classTravelMinutes") as? Int ?? 30) -> [String] {
+        guard let t = School.load() else { return [] }
+        var (slots, notes) = classSlots(on: date)
         // Classes belong to the timetable alone: any class or travel block for a course that isn't exactly at its
         // slot (a copy the planner drew, or one a repair pushed later) goes, so each class appears once, on time.
         let starts: [String: [Date]] = Dictionary(grouping: slots.compactMap { cs -> (String, Date)? in Day.at(date, cs.slot.start).map { (cs.course.code, $0) } }, by: \.0).mapValues { $0.map(\.1) }

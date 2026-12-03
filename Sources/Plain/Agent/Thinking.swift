@@ -178,7 +178,8 @@ enum DayLook {
         var out: [String] = ["Looking at \(Day.dayLabel(day)) (\(key))\(today ? ", now \(Day.hhmm(Date()))" : "")."]
 
         await status("Reading your calendar")
-        out.append("## Calendar and plan\n" + (await WrenTools.run("get_day", ["day": key], planner: p)).text)
+        let calendarIssue = await MainActor.run { p.calendarProblem() }
+        out.append("## Calendar and plan\n" + (calendarIssue.map { "WARNING: \($0) Tell the user; don't treat the day as free.\n" } ?? "") + (await WrenTools.run("get_day", ["day": key], planner: p)).text)
 
         await status("Reading your class chat")
         out.append("## Classes\n" + (await Briefs.classesText(on: day, planner: p)))

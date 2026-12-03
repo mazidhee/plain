@@ -53,6 +53,16 @@ final class HostDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate,
         }
         planner.start()
         MCPBridge.writeManifest()
+        // Inside another app the engine is a new program to macOS: without asking, Calendar access stays
+        // undecided and every day looks empty, so plans land on top of meetings. Ask once, the way Plain did.
+        if Host.isEngine, ProcessInfo.processInfo.environment["PLAIN_DATA_DIR"] == nil, planner.mac.status == .notDetermined, UserDefaults.standard.object(forKey: "macCalendarOn") as? Bool ?? true {
+            Task { [planner] in
+                if await planner.mac.requestAccess() {
+                    if UserDefaults.standard.object(forKey: "macCalendarOn") == nil { planner.mac.enabled = true }
+                    await planner.refresh()
+                }
+            }
+        }
 
         if Bundle.main.bundleIdentifier != nil {
             UNUserNotificationCenter.current().delegate = self
