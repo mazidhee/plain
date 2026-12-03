@@ -99,8 +99,8 @@ extension SelfTest {
         check(EngineJobs.cron(BotRoutine.Schedule.parse("sun 18:00")!) == "0 18 * * 0", "scheduler: Sundays 18:00 is 0 18 * * 0")
         check(EngineJobs.cron(BotRoutine.Schedule.parse("weekdays 07:30")!) == "30 7 * * 1,2,3,4,5", "scheduler: weekdays 07:30")
         check(EngineJobs.cron(BotRoutine.Schedule.parse("daily 21:00")!) == "0 21 * * *" && EngineJobs.cron(BotRoutine.Schedule.parse("every 2h")!) == "0 */2 * * *"
-              && EngineJobs.cron(BotRoutine.Schedule.parse("every 15m")!) == "*/15 * * * *" && EngineJobs.cron(BotRoutine.Schedule(everyMinutes: 45)) == nil,
-              "scheduler: daily, every 2h, every 15m; every 45m can't be cron")
+              && EngineJobs.cron(BotRoutine.Schedule.parse("every 15m")!) == "*/15 * * * *" && EngineJobs.cron(BotRoutine.Schedule(everyMinutes: 45)) == "*/30 * * * *" && EngineJobs.cron(BotRoutine.Schedule(everyMinutes: 300)) == "0 */4 * * *",
+              "scheduler: daily, every 2h, every 15m; every 45m and 5h round to what cron can say")
         SchedulerOwner.now = { now }
         check(!SchedulerOwner.serverOwns, "scheduler: no flag, the engine runs its own")
         JSONFiles.save(SchedulerOwner.Flag(owner: "nod", updatedAt: now.addingTimeInterval(-60)), to: SchedulerOwner.url)

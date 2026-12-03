@@ -36,13 +36,16 @@ enum SchedulerOwner {
 }
 
 enum EngineJobs {
-    /// A cron line (minute hour day month weekday) for a ritual's rhythm; nil when cron can't say it.
+    /// A cron line (minute hour day month weekday) for a ritual's rhythm. "Every N minutes" that cron can't
+    /// say exactly becomes the nearest rhythm it can (every 45m runs every 30m); nil without a time.
     static func cron(_ s: BotRoutine.Schedule) -> String? {
         if let m = s.everyMinutes {
-            if m < 60 { return 60 % m == 0 ? "*/\(m) * * * *" : nil }
-            guard m % 60 == 0 else { return nil }
-            let h = m / 60
-            return h == 24 ? "0 0 * * *" : 24 % h == 0 ? "0 */\(h) * * *" : nil
+            if m < 60 {
+                let n = [5, 10, 15, 20, 30].min { abs($0 - m) < abs($1 - m) }!
+                return "*/\(n) * * * *"
+            }
+            let h = [1, 2, 3, 4, 6, 8, 12, 24].min { abs($0 * 60 - m) < abs($1 * 60 - m) }!
+            return h == 24 ? "0 0 * * *" : h == 1 ? "0 * * * *" : "0 */\(h) * * *"
         }
         guard let time = s.time else { return nil }
         let parts = time.split(separator: ":").compactMap { Int($0) }
