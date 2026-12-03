@@ -1,0 +1,1021 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Plain, Mac-native</title>
+<script src="shared/plain-data.js"></script>
+<style>
+/* ── Direction B: Mac-native. System metrics, one warm tint, three panes. ── */
+:root {
+  color-scheme: light;
+  --desk: #cfc9c0;
+  --desk-2: #bdb5aa;
+  --win: #ffffff;
+  --side: #efedea;
+  --raised: #ffffff;
+  --sunk: #f6f5f3;
+  --fg: #1d1c1a;
+  --fg2: #66625c;
+  --fg3: #8a857e;
+  --line: rgba(30, 25, 20, .10);
+  --line-2: rgba(30, 25, 20, .16);
+  --fill: rgba(30, 25, 20, .045);
+  --fill-2: rgba(30, 25, 20, .08);
+  --tint: #a9522c;
+  --tint-hover: #964724;
+  --tint-ink: #ffffff;
+  --tint-soft: rgba(169, 82, 44, .10);
+  --tint-text: #9a4a26;
+  --sel: rgba(30, 25, 20, .075);
+  --good: #2c8a4b;
+  --warn: #a76a00;
+  --bad: #c2412f;
+  --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a;
+  --k-tide: #2a78d6; --k-career: #138a60; --k-work: #6250d6; --k-class: #7d7871; --k-task: #a9522c; --k-life: #8a857e;
+  --shadow-win: 0 0 0 .5px rgba(0,0,0,.22), 0 22px 60px -12px rgba(40,30,20,.35), 0 6px 18px rgba(40,30,20,.12);
+  --shadow-pop: 0 0 0 .5px rgba(0,0,0,.18), 0 12px 36px -6px rgba(30,20,10,.28), 0 2px 8px rgba(30,20,10,.10);
+  --menu-bg: rgba(248, 246, 243, .94);
+  --mbar-bg: rgba(236, 232, 226, .78);
+  --mbar-fg: #1d1c1a;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --desk: #141210; --desk-2: #0d0c0b;
+    --win: #1d1c1b; --side: #262422; --raised: #262524; --sunk: #222120;
+    --fg: #edebe7; --fg2: #aaa59e; --fg3: #807b74;
+    --line: rgba(255,250,240,.09); --line-2: rgba(255,250,240,.15);
+    --fill: rgba(255,250,240,.05); --fill-2: rgba(255,250,240,.09);
+    --tint: #dc7a4e; --tint-hover: #e88a5f; --tint-ink: #1d1c1b; --tint-soft: rgba(220,122,78,.14); --tint-text: #ec9670;
+    --sel: rgba(255,250,240,.085);
+    --good: #4cbf72; --warn: #e0a23a; --bad: #ef6b58;
+    --s1: #3987e5; --s2: #d95926; --s3: #199e70;
+    --k-tide: #3987e5; --k-career: #2bb383; --k-work: #9085e9; --k-class: #8f8a83; --k-task: #dc7a4e; --k-life: #807b74;
+    --shadow-win: 0 0 0 .5px rgba(255,255,255,.12), 0 24px 70px -10px rgba(0,0,0,.7), 0 6px 18px rgba(0,0,0,.4);
+    --shadow-pop: 0 0 0 .5px rgba(255,255,255,.14), 0 14px 40px -6px rgba(0,0,0,.65), 0 2px 8px rgba(0,0,0,.35);
+    --menu-bg: rgba(40, 38, 36, .93);
+    --mbar-bg: rgba(22, 20, 19, .72);
+    --mbar-fg: #f2f0ec;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --desk: #141210; --desk-2: #0d0c0b;
+  --win: #1d1c1b; --side: #262422; --raised: #262524; --sunk: #222120;
+  --fg: #edebe7; --fg2: #aaa59e; --fg3: #807b74;
+  --line: rgba(255,250,240,.09); --line-2: rgba(255,250,240,.15);
+  --fill: rgba(255,250,240,.05); --fill-2: rgba(255,250,240,.09);
+  --tint: #dc7a4e; --tint-hover: #e88a5f; --tint-ink: #1d1c1b; --tint-soft: rgba(220,122,78,.14); --tint-text: #ec9670;
+  --sel: rgba(255,250,240,.085);
+  --good: #4cbf72; --warn: #e0a23a; --bad: #ef6b58;
+  --s1: #3987e5; --s2: #d95926; --s3: #199e70;
+  --k-tide: #3987e5; --k-career: #2bb383; --k-work: #9085e9; --k-class: #8f8a83; --k-task: #dc7a4e; --k-life: #807b74;
+  --shadow-win: 0 0 0 .5px rgba(255,255,255,.12), 0 24px 70px -10px rgba(0,0,0,.7), 0 6px 18px rgba(0,0,0,.4);
+  --shadow-pop: 0 0 0 .5px rgba(255,255,255,.14), 0 14px 40px -6px rgba(0,0,0,.65), 0 2px 8px rgba(0,0,0,.35);
+  --menu-bg: rgba(40, 38, 36, .93);
+  --mbar-bg: rgba(22, 20, 19, .72);
+  --mbar-fg: #f2f0ec;
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  font: 13px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+  color: var(--fg);
+  background: radial-gradient(120% 90% at 70% 10%, var(--desk) 0%, var(--desk-2) 100%);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+::selection { background: var(--tint-soft); color: inherit; }
+:focus-visible { outline: 2px solid color-mix(in srgb, var(--tint) 70%, transparent); outline-offset: 1px; border-radius: 6px; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: default; }
+input, textarea { font: inherit; color: inherit; caret-color: var(--tint); }
+* { scrollbar-width: thin; scrollbar-color: var(--fill-2) transparent; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: var(--fill-2); border-radius: 10px; border: 3px solid transparent; background-clip: content-box; }
+svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+svg.i.sm { width: 14px; height: 14px; }
+
+/* ── macOS menu bar ── */
+.mbar {
+  position: fixed; inset: 0 0 auto 0; height: 26px; z-index: 50;
+  display: flex; align-items: center; gap: 2px; padding: 0 10px;
+  background: var(--mbar-bg); color: var(--mbar-fg);
+  backdrop-filter: blur(30px) saturate(160%); -webkit-backdrop-filter: blur(30px) saturate(160%);
+  font-size: 13px;
+}
+.mbar .mi { padding: 2px 9px; border-radius: 5px; }
+.mbar .mi.app { font-weight: 700; }
+.mbar .sp { flex: 1; }
+.mbar .extra { height: 22px; min-width: 30px; display: grid; place-items: center; border-radius: 5px; }
+.mbar .extra.on, .mbar .extra:hover { background: color-mix(in srgb, var(--mbar-fg) 16%, transparent); }
+.mbar .extra svg { width: 18px; height: 18px; }
+.mbar .clock { padding: 0 8px; }
+
+/* ── desktop + window ── */
+.desk { position: fixed; inset: 26px 0 0 0; padding: 12px 14px 14px; }
+.win {
+  height: 100%; border-radius: 11px; overflow: hidden; background: var(--win);
+  box-shadow: var(--shadow-win);
+  display: grid; grid-template-columns: 236px minmax(0, 1fr) auto;
+}
+
+/* ── sidebar ── */
+.side { background: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+.side-top { height: 52px; display: flex; align-items: center; padding: 0 12px 0 16px; gap: 8px; flex: none; }
+.lights { display: flex; gap: 8px; }
+.lights i { width: 12px; height: 12px; border-radius: 50%; display: block; box-shadow: inset 0 0 0 .5px rgba(0,0,0,.18); }
+.lights i:nth-child(1) { background: #ff5f57; } .lights i:nth-child(2) { background: #febc2e; } .lights i:nth-child(3) { background: #28c840; }
+.side-top .sp { flex: 1; }
+.icon-btn { width: 28px; height: 26px; display: grid; place-items: center; border-radius: 6px; color: var(--fg2); }
+.icon-btn:hover { background: var(--fill-2); color: var(--fg); }
+.icon-btn.on { color: var(--tint-text); background: var(--tint-soft); }
+
+.side-scroll { flex: 1; overflow: auto; padding: 0 8px 8px; }
+.ws { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 6px; margin-bottom: 6px; }
+.ws:hover { background: var(--fill-2); }
+.mono { width: 20px; height: 20px; border-radius: 5px; display: grid; place-items: center; font-size: 11px; font-weight: 600; background: var(--tint); color: var(--tint-ink); flex: none; }
+.ws b { font-weight: 600; flex: 1; }
+.ws svg { color: var(--fg3); }
+.row {
+  display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; border-radius: 6px;
+  color: var(--fg); width: 100%; text-align: left; white-space: nowrap;
+}
+.row svg.i { color: var(--fg2); }
+.row:hover { background: var(--fill); }
+.row.on { background: var(--sel); }
+.row.on svg.i { color: var(--tint-text); }
+.row .lbl { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.row .ct { color: var(--fg2); font-size: 12px; }
+.row .kbd { color: var(--fg3); font-size: 11.5px; }
+.sec { display: flex; align-items: center; justify-content: space-between; margin: 16px 0 2px; padding: 0 8px; height: 22px; font-size: 11.5px; font-weight: 600; color: var(--fg3); }
+.sec .icon-btn { width: 22px; height: 22px; }
+.thread { height: auto; min-height: 28px; }
+.thread .t { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.thread .tm { color: var(--fg3); font-size: 11.5px; }
+.spec { height: auto; padding: 5px 8px; align-items: flex-start; }
+.spec .dot { margin-top: 6px; }
+.spec .nm { font-weight: 500; }
+.spec .st { font-size: 12px; color: var(--fg2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spec > div { min-width: 0; flex: 1; }
+.dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--fg3); }
+.dot.running { background: var(--tint); box-shadow: 0 0 0 3px var(--tint-soft); animation: pulse 1.8s ease-in-out infinite; }
+.dot.done { background: var(--good); }
+.dot.review { background: var(--warn); }
+@keyframes pulse { 50% { box-shadow: 0 0 0 5px transparent; } }
+.side-foot { border-top: 1px solid var(--line); padding: 6px 8px; display: flex; align-items: center; gap: 4px; }
+.side-foot .row { flex: 1; }
+
+/* ── pane + toolbar ── */
+.pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.tb { height: 52px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 12px 0 18px; border-bottom: 1px solid var(--line); }
+.tb .title { font-weight: 600; font-size: 13px; }
+.tb .subtitle { color: var(--fg2); font-size: 12px; }
+.tb .sp { flex: 1; }
+.seg { display: inline-flex; padding: 2px; border-radius: 7px; background: var(--fill-2); gap: 2px; }
+.seg button { height: 22px; padding: 0 11px; border-radius: 5px; font-size: 12px; color: var(--fg2); font-weight: 500; }
+.seg button.on { background: var(--raised); color: var(--fg); box-shadow: 0 0 0 .5px var(--line-2), 0 1px 2px rgba(0,0,0,.08); }
+.content { flex: 1; overflow: auto; min-height: 0; position: relative; }
+
+/* ── inspector ── */
+.insp { width: 300px; border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; background: var(--sunk); }
+.insp.hide { display: none; }
+.insp .tb { padding: 0 12px 0 16px; }
+.insp .body { flex: 1; overflow: auto; padding: 6px 0 16px; }
+.ins-sec { padding: 12px 16px 6px; font-size: 11.5px; font-weight: 600; color: var(--fg3); display: flex; justify-content: space-between; }
+.sess { margin: 0 8px; padding: 10px 10px 10px; border-radius: 8px; }
+.sess:hover { background: var(--fill); }
+.sess.open { background: var(--raised); box-shadow: 0 0 0 .5px var(--line-2), 0 1px 3px rgba(0,0,0,.05); }
+.sess-h { display: flex; align-items: center; gap: 8px; }
+.av { width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; font-size: 11px; font-weight: 600; background: var(--fill-2); color: var(--fg); flex: none; }
+.av.lead { background: var(--tint); color: var(--tint-ink); }
+.sess-h .nm { font-weight: 600; flex: 1; }
+.pill { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 7px; border-radius: 10px; font-size: 11.5px; font-weight: 500; color: var(--fg2); background: var(--fill); white-space: nowrap; }
+.pill.done { color: var(--good); background: color-mix(in srgb, var(--good) 12%, transparent); }
+.pill.review { color: var(--warn); background: color-mix(in srgb, var(--warn) 13%, transparent); }
+.pill.running { color: var(--tint-text); background: var(--tint-soft); }
+.sess .stask { margin: 6px 0 0 30px; color: var(--fg); }
+.sess .res { margin: 4px 0 0 30px; color: var(--fg2); font-size: 12px; }
+.steps { list-style: none; margin: 8px 0 0 30px; padding: 0; display: grid; gap: 5px; }
+.steps li { display: flex; gap: 7px; align-items: flex-start; color: var(--fg2); font-size: 12px; }
+.steps li svg { margin-top: 1px; color: var(--good); }
+.steps li.live { color: var(--fg); }
+.spin { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--fill-2); border-top-color: var(--tint); animation: spin .9s linear infinite; flex: none; margin: 2px 1px 0; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.sess .open-link { margin: 8px 0 0 30px; display: inline-flex; gap: 5px; align-items: center; color: var(--tint-text); font-size: 12px; font-weight: 500; }
+.tide-box { margin: 0 16px; padding: 12px; border-radius: 8px; background: var(--raised); box-shadow: 0 0 0 .5px var(--line-2); }
+.tide-box .h { display: flex; gap: 8px; align-items: center; font-weight: 600; }
+.tide-box .h svg { color: var(--k-tide); }
+.tide-box .m { color: var(--fg2); font-size: 12px; margin-top: 2px; }
+.bar { height: 5px; border-radius: 3px; background: var(--fill-2); overflow: hidden; margin-top: 9px; }
+.bar i { display: block; height: 100%; border-radius: 3px; background: var(--k-tide); }
+.kv { display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; margin-top: 12px; font-size: 12px; color: var(--fg2); }
+.kv b { color: var(--fg); font-weight: 500; text-align: right; }
+
+/* ── conversation ── */
+.thread-col { max-width: 700px; margin: 0 auto; padding: 26px 32px 30px; }
+.daysep { text-align: center; color: var(--fg3); font-size: 11.5px; margin: 0 0 20px; }
+.msg-u { display: flex; justify-content: flex-end; margin: 0 0 22px; }
+.msg-u div { max-width: 78%; background: var(--fill-2); padding: 9px 14px; border-radius: 16px; font-size: 13.5px; line-height: 1.5; }
+.msg-p { margin: 0 0 18px; font-size: 13.5px; line-height: 1.6; }
+.msg-p p { margin: 0 0 12px; max-width: 64ch; }
+.who { display: flex; align-items: center; gap: 7px; margin-bottom: 7px; font-size: 12px; color: var(--fg2); }
+.who .av { width: 18px; height: 18px; font-size: 10px; border-radius: 5px; }
+.who b { color: var(--fg); font-weight: 600; }
+
+.blk { border-radius: 10px; background: var(--raised); box-shadow: 0 0 0 .5px var(--line-2), 0 1px 2px rgba(0,0,0,.04); margin: 4px 0 16px; overflow: hidden; }
+.blk-h { display: flex; align-items: center; gap: 10px; padding: 11px 14px; }
+.blk-h .t { font-weight: 600; font-size: 13px; }
+.blk-h .s { color: var(--fg2); font-size: 12px; }
+.blk-h .sp { flex: 1; }
+
+.deleg-h { width: 100%; text-align: left; }
+.deleg-h:hover { background: var(--fill); }
+.deleg-h .chev { color: var(--fg3); transition: transform .2s cubic-bezier(.2,.8,.2,1); }
+.deleg.open .deleg-h .chev { transform: rotate(180deg); }
+.stack { display: flex; }
+.stack .av { width: 20px; height: 20px; font-size: 10px; box-shadow: 0 0 0 2px var(--raised); }
+.stack .av + .av { margin-left: -5px; }
+.deleg-body { display: none; border-top: 1px solid var(--line); }
+.deleg.open .deleg-body { display: block; }
+.drow { display: grid; grid-template-columns: 22px 1fr auto; gap: 4px 10px; padding: 11px 14px; border-top: 1px solid var(--line); width: 100%; text-align: left; }
+.drow:first-child { border-top: 0; }
+.drow:hover { background: var(--fill); }
+.drow .nm { font-weight: 600; }
+.drow .tk { color: var(--fg); margin-top: 1px; }
+.drow .av { margin-top: 1px; }
+.drow .rs { grid-column: 2 / 4; color: var(--fg2); font-size: 12px; display: flex; gap: 8px; }
+.drow .rs .tk2 { color: var(--fg3); }
+.drow .steps { grid-column: 2 / 4; margin: 4px 0 0; display: none; }
+.drow.x .steps { display: grid; }
+
+/* chart */
+.chart-wrap { padding: 2px 14px 12px; position: relative; }
+.legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--fg2); padding: 0 0 8px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 9px; height: 9px; border-radius: 2.5px; display: block; }
+.legend i.plan { width: 14px; height: 0; border-top: 1.5px dashed var(--fg2); border-radius: 0; }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.chart text { font: 11px -apple-system, BlinkMacSystemFont, sans-serif; fill: var(--fg2); font-variant-numeric: tabular-nums; }
+.chart text.strong { fill: var(--fg); font-weight: 600; }
+.chart text.dl { fill: var(--fg2); font-size: 10.5px; }
+.chart .grid { stroke: var(--line); stroke-width: 1; }
+.chart .base { stroke: var(--line-2); }
+.chart .plan { stroke: var(--fg2); stroke-width: 1.5; stroke-dasharray: 3 3; }
+.chart .hit { fill: transparent; }
+.chart .colbg { fill: var(--fill); opacity: 0; transition: opacity .12s; }
+.chart .col:hover .colbg { opacity: 1; }
+.tip {
+  position: absolute; pointer-events: none; min-width: 168px; padding: 9px 11px; border-radius: 8px; background: var(--raised);
+  box-shadow: var(--shadow-pop); font-size: 12px; opacity: 0; transform: translateY(4px); transition: opacity .12s, transform .16s cubic-bezier(.2,.8,.2,1); z-index: 5;
+}
+.tip.on { opacity: 1; transform: none; }
+.tip .th { font-weight: 600; margin-bottom: 5px; }
+.tip .tr { display: flex; align-items: center; gap: 7px; color: var(--fg2); line-height: 1.7; }
+.tip .tr i { width: 8px; height: 8px; border-radius: 2px; }
+.tip .tr b { margin-left: auto; color: var(--fg); font-weight: 500; }
+.tip .tt { border-top: 1px solid var(--line); margin-top: 5px; padding-top: 5px; }
+.chart-foot { display: flex; gap: 18px; padding: 10px 14px; border-top: 1px solid var(--line); font-size: 12px; color: var(--fg2); }
+.chart-foot b { color: var(--fg); font-weight: 600; }
+.seg.small button { height: 20px; padding: 0 9px; font-size: 11.5px; }
+table.data { width: 100%; border-collapse: collapse; font-size: 12px; }
+table.data th { text-align: right; font-weight: 500; color: var(--fg2); padding: 6px 8px; border-bottom: 1px solid var(--line); }
+table.data th:first-child, table.data td:first-child { text-align: left; }
+table.data td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+table.data tr.fut td { color: var(--fg3); }
+
+/* schedule */
+.sch-day { padding: 8px 14px 4px; font-size: 12px; font-weight: 600; color: var(--fg2); border-top: 1px solid var(--line); background: var(--sunk); }
+.sch-row { display: grid; grid-template-columns: 92px 1fr auto; gap: 12px; padding: 8px 14px; align-items: start; border-top: 1px solid var(--line); }
+.sch-day + .sch-row { border-top: 0; }
+.sch-row .tm { color: var(--fg2); font-size: 12px; padding-top: 1px; }
+.sch-row .tt { display: flex; align-items: center; gap: 7px; font-weight: 500; }
+.sch-row .nt { color: var(--fg2); font-size: 12px; margin-top: 1px; }
+.kd { width: 8px; height: 8px; border-radius: 2.5px; flex: none; }
+.tag { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 7px; border-radius: 5px; font-size: 11.5px; color: var(--k-tide); background: color-mix(in srgb, var(--k-tide) 11%, transparent); white-space: nowrap; font-weight: 500; }
+.tag svg { width: 13px; height: 13px; }
+.tag.career { color: var(--k-career); background: color-mix(in srgb, var(--k-career) 12%, transparent); }
+
+/* approval */
+.appr { padding: 13px 14px 12px; display: grid; grid-template-columns: 28px 1fr; gap: 2px 12px; }
+.appr .ic { width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center; background: var(--tint-soft); color: var(--tint-text); grid-row: span 3; }
+.appr .t { font-weight: 600; }
+.appr .d { color: var(--fg2); max-width: 60ch; }
+.appr .meta { color: var(--fg3); font-size: 12px; margin-top: 4px; display: flex; gap: 6px; align-items: center; }
+.appr-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line); background: var(--sunk); }
+.btn { height: 26px; padding: 0 12px; border-radius: 6px; font-size: 12.5px; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; background: var(--raised); box-shadow: 0 0 0 .5px var(--line-2), 0 1px 1.5px rgba(0,0,0,.07); }
+.btn:hover { background: var(--fill-2); }
+.btn.pri { background: var(--tint); color: var(--tint-ink); box-shadow: 0 1px 1.5px rgba(0,0,0,.12); }
+.btn.pri:hover { background: var(--tint-hover); }
+.btn.plain { box-shadow: none; background: transparent; color: var(--fg2); }
+.btn.plain:hover { background: var(--fill-2); color: var(--fg); }
+.btn:active { transform: translateY(.5px); }
+.toolres { display: flex; align-items: center; gap: 10px; padding: 11px 14px; }
+.toolres .ok { width: 20px; height: 20px; border-radius: 50%; background: color-mix(in srgb, var(--good) 15%, transparent); color: var(--good); display: grid; place-items: center; }
+.toolres .ok svg { width: 12px; height: 12px; stroke-width: 2; }
+.toolres .t { flex: 1; }
+.toolres .t span { color: var(--fg2); }
+
+/* tasks */
+.task { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-top: 1px solid var(--line); }
+.task:first-of-type { border-top: 0; }
+.cb { width: 16px; height: 16px; border-radius: 4.5px; box-shadow: inset 0 0 0 1.3px var(--fg3); flex: none; display: grid; place-items: center; color: transparent; }
+.cb:hover { box-shadow: inset 0 0 0 1.3px var(--fg2); }
+.cb svg { width: 11px; height: 11px; stroke-width: 2.2; }
+.task.done .cb { background: var(--tint); box-shadow: none; color: var(--tint-ink); }
+.task.done .tt { color: var(--fg3); text-decoration: line-through; }
+.task .tt { flex: 1; }
+.task .ar { color: var(--fg2); font-size: 12px; }
+.task .due { color: var(--fg2); font-size: 12px; min-width: 64px; text-align: right; }
+.task .due.u { color: var(--bad); font-weight: 500; }
+
+.working { display: flex; align-items: center; gap: 9px; color: var(--fg2); font-size: 13px; margin: 6px 0 0; }
+.working .spin { margin: 0; }
+.shimmer { background: linear-gradient(90deg, var(--fg2) 0%, var(--fg) 40%, var(--fg2) 80%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: shim 2.2s linear infinite; }
+@keyframes shim { to { background-position: -200% 0; } }
+
+/* composer */
+.composer-wrap { flex: none; padding: 0 32px 18px; }
+.composer { max-width: 700px - 64px; max-width: 636px; margin: 0 auto; border-radius: 14px; background: var(--raised); box-shadow: 0 0 0 .5px var(--line-2), 0 4px 16px -6px rgba(0,0,0,.14); padding: 11px 12px 8px 14px; }
+.composer textarea { display: block; width: 100%; border: 0; background: transparent; resize: none; outline: none; font-size: 13.5px; height: 22px; line-height: 22px; }
+.composer textarea::placeholder { color: var(--fg2); }
+.composer .cbar { display: flex; align-items: center; gap: 4px; margin-top: 8px; }
+.composer .cbar .sp { flex: 1; }
+.chip { height: 24px; padding: 0 8px; border-radius: 6px; display: inline-flex; align-items: center; gap: 5px; color: var(--fg2); font-size: 12px; }
+.chip:hover { background: var(--fill-2); color: var(--fg); }
+.send { width: 28px; height: 28px; border-radius: 50%; background: var(--tint); color: var(--tint-ink); display: grid; place-items: center; margin-left: 4px; }
+.send:hover { background: var(--tint-hover); }
+.send svg { stroke-width: 1.8; }
+.hint { text-align: center; color: var(--fg3); font-size: 11px; margin-top: 7px; }
+
+/* ── today ── */
+.today-col { max-width: 660px; margin: 0 auto; padding: 38px 36px 40px; }
+h1.big { font: 600 26px/1.2 -apple-system, "SF Pro Display", sans-serif; letter-spacing: -.015em; margin: 0 0 4px; }
+.date { color: var(--fg2); margin-bottom: 18px; }
+.lede { font-size: 15px; line-height: 1.6; margin: 0 0 24px; max-width: 58ch; text-wrap: pretty; }
+.brief { display: grid; grid-template-columns: 76px 1fr; border-top: 1px solid var(--line); }
+.brief > div { padding: 9px 0; border-bottom: 1px solid var(--line); }
+.brief .l { color: var(--fg2); font-weight: 500; }
+h2.h { font-size: 13px; font-weight: 600; margin: 32px 0 10px; display: flex; align-items: center; justify-content: space-between; }
+h2.h span { font-weight: 400; color: var(--fg2); font-size: 12px; }
+.notice { display: grid; grid-template-columns: 22px 1fr; gap: 3px 12px; padding: 13px 14px; }
+.notice + .notice { border-top: 1px solid var(--line); }
+.notice .t { font-weight: 600; }
+.notice .b { color: var(--fg2); grid-column: 2; max-width: 62ch; }
+.notice .acts { grid-column: 2; display: flex; gap: 8px; margin-top: 8px; }
+.notice .when { color: var(--fg3); font-weight: 400; font-size: 12px; margin-left: 6px; }
+.agenda { padding: 4px 0 10px; }
+.ag { display: grid; grid-template-columns: 50px 1fr; gap: 10px; padding: 7px 16px; position: relative; }
+.ag .tm { color: var(--fg2); font-size: 12px; }
+.ag .tt { display: flex; gap: 7px; align-items: center; }
+.ag .sb { color: var(--fg2); font-size: 12px; margin-left: 15px; }
+.ag.done .tt, .ag.done .tm { color: var(--fg3); }
+.ag.done .tt .kd { opacity: .45; }
+.ag.now { background: var(--tint-soft); margin: 2px 8px; padding: 9px 8px; border-radius: 8px; }
+.ag.now .tm { color: var(--tint-text); font-weight: 600; }
+.ag .bar { margin: 7px 0 0 15px; }
+.nowline { display: flex; align-items: center; gap: 8px; padding: 2px 16px; color: var(--bad); font-size: 11px; font-weight: 600; }
+.nowline::after { content: ""; flex: 1; height: 1px; background: var(--bad); }
+
+/* ── plan ── */
+.plan-banner { display: flex; align-items: center; gap: 12px; padding: 10px 18px; border-bottom: 1px solid var(--line); background: var(--sunk); }
+.plan-banner .t { flex: 1; }
+.plan-banner .t span { color: var(--fg2); }
+.week { display: grid; grid-template-columns: 52px repeat(7, minmax(0, 1fr)); position: relative; }
+.wk-h { position: sticky; top: 0; z-index: 3; background: var(--win); border-bottom: 1px solid var(--line); height: 40px; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 12px; color: var(--fg2); }
+.wk-h b { font-weight: 600; color: var(--fg); }
+.wk-h.today b { background: var(--tint); color: var(--tint-ink); border-radius: 10px; padding: 1px 7px; }
+.wk-gut { position: relative; }
+.wk-gut span { position: absolute; right: 8px; font-size: 11px; color: var(--fg3); transform: translateY(-50%); }
+.wk-col { position: relative; border-left: 1px solid var(--line); background-image: linear-gradient(var(--line) 1px, transparent 1px); background-size: 100% var(--hh); }
+.wk-col.today { background-color: color-mix(in srgb, var(--tint) 3%, transparent); }
+.ev {
+  position: absolute; left: 3px; right: 3px; border-radius: 6px; padding: 4px 7px; font-size: 11.5px; line-height: 1.3; overflow: hidden;
+  background: color-mix(in srgb, var(--k) 14%, var(--win)); color: var(--fg);
+}
+.ev .et { font-weight: 600; display: flex; gap: 5px; align-items: flex-start; }
+.ev .et svg.i { margin-top: 2px; }
+.week .ev .et span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ev.clash { background: color-mix(in srgb, var(--k) 16%, var(--win)); }
+.ev.missed .es, .ev.missed .et { white-space: nowrap; }
+.ev .es { color: var(--fg2); font-size: 11px; }
+.ev .es b { font-weight: 500; }
+.ev.done { background: color-mix(in srgb, var(--k) 7%, var(--win)); color: var(--fg2); }
+.ev.done .et { font-weight: 500; }
+.ev.missed { background: transparent; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bad) 55%, transparent); color: var(--fg2); }
+.ev.missed .et { text-decoration: line-through; font-weight: 500; }
+.ev.proposed { background: color-mix(in srgb, var(--k) 6%, var(--win)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--k) 70%, transparent); background-image: repeating-linear-gradient(135deg, transparent 0 6px, color-mix(in srgb, var(--k) 8%, transparent) 6px 7px); }
+.ev.clash { box-shadow: inset 0 0 0 1.5px var(--warn); }
+.ev.now { box-shadow: inset 0 0 0 1.5px var(--k), 0 2px 8px -2px color-mix(in srgb, var(--k) 40%, transparent); background: color-mix(in srgb, var(--k) 18%, var(--win)); }
+.ev .mini { height: 3px; border-radius: 2px; background: color-mix(in srgb, var(--k) 25%, transparent); margin-top: 4px; overflow: hidden; }
+.ev .mini i { display: block; height: 100%; background: var(--k); }
+.ev svg.i { width: 11px; height: 11px; stroke-width: 1.8; flex: none; }
+.nowbar { position: absolute; left: 0; right: 0; height: 0; border-top: 1.5px solid var(--bad); z-index: 2; }
+.nowbar::before { content: ""; position: absolute; left: -4px; top: -4.5px; width: 7px; height: 7px; border-radius: 50%; background: var(--bad); }
+.day { display: grid; grid-template-columns: 60px 1fr; position: relative; max-width: 760px; }
+.day .wk-col { border-left: 1px solid var(--line); }
+.day .ev { left: 8px; right: 30%; padding: 6px 10px; font-size: 12.5px; }
+.day .ev .es { font-size: 12px; }
+.legend-k { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--fg2); padding: 10px 16px 0; }
+.legend-k span { display: inline-flex; gap: 6px; align-items: center; }
+.sw { width: 14px; height: 10px; border-radius: 3px; display: block; }
+.weak { margin: 10px 0 0; padding: 0; list-style: none; display: grid; gap: 6px; font-size: 12px; }
+.weak li { display: flex; justify-content: space-between; color: var(--fg2); }
+.weak li b { color: var(--fg); font-weight: 500; }
+
+/* ── inbox ── */
+.inbox { display: grid; grid-template-columns: 340px 1fr; height: 100%; }
+.ib-list { border-right: 1px solid var(--line); overflow: auto; }
+.ib-grp { padding: 10px 16px 4px; font-size: 11.5px; font-weight: 600; color: var(--fg3); }
+.ib { display: grid; grid-template-columns: 10px 1fr auto; gap: 1px 8px; padding: 10px 14px 11px 10px; margin: 0 6px; border-radius: 8px; width: calc(100% - 12px); text-align: left; }
+.ib:hover { background: var(--fill); }
+.ib.on { background: var(--tint); color: var(--tint-ink); }
+.ib.on .fr, .ib.on .bd, .ib.on .tm { color: color-mix(in srgb, var(--tint-ink) 82%, transparent); }
+.ib .ud { width: 7px; height: 7px; border-radius: 50%; background: var(--tint); margin-top: 5px; }
+.ib.on .ud { background: var(--tint-ink); }
+.ib .fr { font-weight: 600; font-size: 12px; color: var(--fg2); }
+.ib .tm { color: var(--fg3); font-size: 11.5px; }
+.ib .tt { grid-column: 2 / 4; font-weight: 600; }
+.ib .bd { grid-column: 2 / 4; color: var(--fg2); font-size: 12px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ib-d { overflow: auto; }
+.ib-d .inner { max-width: 600px; padding: 30px 36px; }
+.ib-d .from { display: flex; align-items: center; gap: 10px; color: var(--fg2); font-size: 12px; }
+.ib-d .from b { color: var(--fg); font-weight: 600; font-size: 13px; }
+.ib-d h1 { font: 600 20px/1.25 -apple-system, "SF Pro Display", sans-serif; letter-spacing: -.01em; margin: 18px 0 8px; }
+.ib-d .bd { font-size: 14px; line-height: 1.6; max-width: 60ch; }
+.ib-d .acts { display: flex; gap: 8px; margin: 18px 0 26px; }
+.ib-d .why { color: var(--fg2); font-size: 12px; border-top: 1px solid var(--line); padding-top: 14px; display: flex; gap: 8px; }
+.ctx { margin-top: 22px; }
+
+/* ── notification banner ── */
+.notif {
+  position: fixed; top: 36px; right: 14px; width: 356px; z-index: 60; padding: 11px 12px 12px; border-radius: 16px;
+  background: var(--menu-bg); backdrop-filter: blur(40px) saturate(170%); -webkit-backdrop-filter: blur(40px) saturate(170%);
+  box-shadow: var(--shadow-pop); display: grid; grid-template-columns: 34px 1fr auto; gap: 1px 10px;
+  transform: translateX(calc(100% + 30px)); transition: transform .5s cubic-bezier(.16, 1, .3, 1);
+}
+.notif.on { transform: none; }
+.appicon { width: 34px; height: 34px; border-radius: 8px; grid-row: span 3; display: grid; place-items: center; background: linear-gradient(180deg, #f4efe8, #e3dbd0); color: #1d1c1a; box-shadow: inset 0 0 0 .5px rgba(0,0,0,.12); }
+.appicon svg { width: 22px; height: 22px; }
+.notif .an { font-weight: 600; font-size: 12.5px; }
+.notif .nt { color: var(--fg2); font-size: 11.5px; }
+.notif .ttl { grid-column: 2 / 4; font-weight: 600; font-size: 12.5px; }
+.notif .bd { grid-column: 2 / 4; font-size: 12.5px; color: var(--fg); line-height: 1.4; }
+.notif .na { grid-column: 1 / 4; display: flex; gap: 6px; margin-top: 10px; }
+.notif .na button { flex: 1; height: 26px; border-radius: 7px; background: var(--fill-2); font-size: 12px; font-weight: 500; }
+.notif .na button:hover { background: color-mix(in srgb, var(--fg) 14%, transparent); }
+
+/* ── menu bar extra dropdown ── */
+.menu {
+  position: fixed; top: 31px; z-index: 70; width: 320px; border-radius: 12px; padding: 6px;
+  background: var(--menu-bg); backdrop-filter: blur(40px) saturate(170%); -webkit-backdrop-filter: blur(40px) saturate(170%);
+  box-shadow: var(--shadow-pop); display: none; transform-origin: top right;
+}
+.menu.on { display: block; animation: pop .18s cubic-bezier(.16,1,.3,1); }
+@keyframes pop { from { opacity: 0; transform: scale(.97) translateY(-4px); } }
+.m-sec { padding: 8px 10px 3px; font-size: 11.5px; font-weight: 600; color: var(--fg3); }
+.m-now { margin: 2px 4px 4px; padding: 10px 11px; border-radius: 9px; background: color-mix(in srgb, var(--fg) 6%, transparent); }
+.m-now .t { font-weight: 600; display: flex; gap: 7px; align-items: center; }
+.m-now .t svg { color: var(--k-tide); }
+.m-now .s { color: var(--fg2); font-size: 12px; margin: 2px 0 0 23px; }
+.m-now .bar { margin-left: 23px; }
+.m-now .acts { display: flex; gap: 6px; margin: 10px 0 0 23px; }
+.m-now .acts .btn { height: 24px; font-size: 12px; background: var(--fill-2); box-shadow: none; }
+.m-item { display: flex; align-items: center; gap: 9px; padding: 0 10px; height: 26px; border-radius: 6px; }
+.m-item:hover { background: var(--tint); color: var(--tint-ink); }
+.m-item:hover .r, .m-item:hover .sb { color: inherit; }
+.m-item .l { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m-item .r { color: var(--fg3); font-size: 12px; }
+.m-item .sb { color: var(--fg2); }
+.m-item.tall { height: auto; padding: 6px 10px; align-items: flex-start; }
+.m-item.tall .dot { margin-top: 5px; }
+.m-sep { height: 1px; background: var(--line-2); margin: 5px 10px; }
+.m-ask { margin: 4px; display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 6px 0 10px; border-radius: 8px; background: color-mix(in srgb, var(--fg) 6%, transparent); }
+.m-ask input { flex: 1; border: 0; outline: none; background: transparent; font-size: 12.5px; }
+.m-ask input::placeholder { color: var(--fg2); }
+.m-ask .send { width: 22px; height: 22px; margin: 0; }
+.m-ask .send svg { width: 13px; height: 13px; }
+
+.fade-in { animation: fin .35s cubic-bezier(.16,1,.3,1); }
+@keyframes fin { from { opacity: 0; transform: translateY(3px); } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+@media (max-width: 1320px) { .insp { width: 272px; } .win { grid-template-columns: 216px minmax(0,1fr) auto; } }
+</style>
+</head>
+<body>
+<div class="mbar" id="mbar"></div>
+<div class="desk"><div class="win" id="win"></div></div>
+<div class="notif" id="notif" role="status" aria-live="polite"></div>
+<div class="menu" id="menu" role="menu"></div>
+
+<script>
+const D = window.PLAIN;
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+/* ── icons: one 1.4 stroke, 16 grid ── */
+const P = {
+  search: '<circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/>',
+  today: '<rect x="2.5" y="3.5" width="11" height="10" rx="2"/><path d="M2.5 6.8h11M5.5 2v2.5M10.5 2v2.5"/><circle cx="8" cy="10" r=".9" fill="currentColor" stroke="none"/>',
+  plan: '<rect x="2.5" y="3" width="11" height="10.5" rx="2"/><path d="M6.2 3v10.5M9.8 3v10.5"/>',
+  inbox: '<path d="M2.5 9.5 4.3 3.8a1 1 0 0 1 .95-.8h5.5a1 1 0 0 1 .95.8L13.5 9.5v3a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1z"/><path d="M2.5 9.5h3l1 1.5h3l1-1.5h3"/>',
+  tasks: '<circle cx="8" cy="8" r="5.5"/><path d="M5.6 8.2 7.2 9.8l3.3-3.5"/>',
+  plus: '<path d="M8 3v10M3 8h10"/>',
+  chev: '<path d="M4.5 6.5 8 10l3.5-3.5"/>',
+  updown: '<path d="M5 6.5 8 3.5l3 3M5 9.5l3 3 3-3"/>',
+  sidebar: '<rect x="2" y="3" width="12" height="10" rx="2"/><path d="M6 3v10"/>',
+  panel: '<rect x="2" y="3" width="12" height="10" rx="2"/><path d="M10 3v10"/>',
+  sliders: '<path d="M2.5 5h6.5M12.5 5h1M2.5 11h1M7 11h6.5"/><circle cx="10.7" cy="5" r="1.6"/><circle cx="5.3" cy="11" r="1.6"/>',
+  moon: '<path d="M13 9.6A5.5 5.5 0 1 1 6.4 3a4.4 4.4 0 0 0 6.6 6.6z"/>',
+  sun: '<circle cx="8" cy="8" r="2.8"/><path d="M8 1.8v1.4M8 12.8v1.4M1.8 8h1.4M12.8 8h1.4M3.6 3.6l1 1M11.4 11.4l1 1M3.6 12.4l1-1M11.4 4.6l1-1"/>',
+  clip: '<path d="M10.5 5.5 6.2 9.8a1.2 1.2 0 0 0 1.7 1.7l4.6-4.6a2.6 2.6 0 0 0-3.7-3.7L4.2 7.8a4 4 0 0 0 5.7 5.7l3.6-3.6"/>',
+  mic: '<rect x="6" y="2.5" width="4" height="7" rx="2"/><path d="M4 8a4 4 0 0 0 8 0M8 12v2"/>',
+  up: '<path d="M8 13V3.5M4 7.5l4-4 4 4"/>',
+  check: '<path d="M3.5 8.5 6.5 11.5 12.5 5"/>',
+  tide: '<path d="M2 6.2c1.5-1.4 3-1.4 4 0s2.5 1.4 4 0 2.5-1.4 4 0M2 10.4c1.5-1.4 3-1.4 4 0s2.5 1.4 4 0 2.5-1.4 4 0"/>',
+  cal: '<rect x="2.5" y="3.5" width="11" height="10" rx="2"/><path d="M2.5 6.8h11M5.5 2v2.5M10.5 2v2.5"/>',
+  mail: '<rect x="2" y="3.5" width="12" height="9" rx="1.5"/><path d="M2.6 4.5 8 8.8l5.4-4.3"/>',
+  bell: '<path d="M4 10.8V7a4 4 0 0 1 8 0v3.8l1.2 1.4H2.8z"/><path d="M6.6 14h2.8"/>',
+  clock: '<circle cx="8" cy="8" r="5.5"/><path d="M8 5v3.2l2 1.3"/>',
+  warn: '<path d="M8 2.6 14 13H2z"/><path d="M8 6.6v2.8"/><circle cx="8" cy="11.2" r=".6" fill="currentColor" stroke="none"/>',
+  dots: '<circle cx="3.5" cy="8" r=".9" fill="currentColor"/><circle cx="8" cy="8" r=".9" fill="currentColor"/><circle cx="12.5" cy="8" r=".9" fill="currentColor"/>',
+  ext: '<path d="M6.5 3.5h-3v9h9v-3M9 3h4v4M13 3 7.5 8.5"/>',
+  chart: '<path d="M3 13V9.5M6.5 13V5.5M10 13V8M13.5 13V3.5"/>',
+  table: '<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M2.5 6.5h11M2.5 9.8h11M6.5 6.5V13"/>',
+  arrow: '<path d="M3 8h10M9 4l4 4-4 4"/>',
+  pause: '<path d="M6 4.2v7.6M10 4.2v7.6"/>',
+  pen: '<path d="M10.4 3.1 12.9 5.6 6 12.5H3.5V10z"/>',
+  money: '<rect x="2" y="4" width="12" height="8" rx="1.5"/><circle cx="8" cy="8" r="1.8"/>',
+  undo: '<path d="M5.5 6.5H10a3 3 0 0 1 0 6H7M5.5 6.5 8 4M5.5 6.5 8 9"/>',
+  eye: '<path d="M1.8 8S4 3.8 8 3.8 14.2 8 14.2 8 12 12.2 8 12.2 1.8 8 1.8 8z"/><circle cx="8" cy="8" r="2"/>',
+  spark: '<path d="M8 2.5v3M8 10.5v3M2.5 8h3M10.5 8h3M4.2 4.2l1.8 1.8M10 10l1.8 1.8M4.2 11.8 6 10M10 6l1.8-1.8"/>',
+};
+const ic = (n, cls = '') => `<svg class="i ${cls}" viewBox="0 0 16 16" aria-hidden="true">${P[n]}</svg>`;
+const PLAIN_MARK = '<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3.5 10.25a5.5 5.5 0 0 1 11 0z" fill="currentColor"/><rect x="1.25" y="11.75" width="15.5" height="1.6" rx="0.8" fill="currentColor"/><rect x="5" y="14.75" width="8" height="1.6" rx="0.8" fill="currentColor"/></svg>';
+
+const AG = Object.fromEntries(D.agents.map(a => [a.id, a]));
+const agentName = id => id === 'tide' ? 'Tide' : (AG[id]?.name ?? id);
+const avatar = (id, cls = '') => `<span class="av ${id === 'plain' ? 'lead' : ''} ${cls}">${id === 'tide' ? ic('tide', 'sm') : agentName(id)[0]}</span>`;
+const kindVar = k => `var(--k-${k})`;
+const KIND_NAME = { tide: 'Study in Tide', class: 'Class', work: 'Rank', career: 'Career', life: 'Life', task: 'Task' };
+
+/* ── state ── */
+const q = new URLSearchParams(location.search);
+const S = {
+  view: q.get('view') || 'chat',
+  planMode: q.get('mode') || 'week',
+  inboxSel: 'n1',
+  delegOpen: true,
+  delegX: { career: true },
+  approved: false,
+  chartTable: false,
+  inspector: true,
+  menu: q.get('view') === 'menubar',
+  done: new Set(),
+  inboxFilter: 'all',
+  handled: new Set(),
+};
+if (S.view === 'menubar') S.view = 'chat';
+if (q.get('theme')) document.documentElement.dataset.theme = q.get('theme');
+const isDark = () => document.documentElement.dataset.theme ? document.documentElement.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+
+/* ── menu bar ── */
+function renderMbar() {
+  $('#mbar').innerHTML = `
+    <span class="mi app">Plain</span><span class="mi">File</span><span class="mi">Edit</span><span class="mi">View</span><span class="mi">Window</span><span class="mi">Help</span>
+    <span class="sp"></span>
+    <button class="extra ${S.menu ? 'on' : ''}" id="mbIcon" aria-label="Plain menu" aria-expanded="${S.menu}">${PLAIN_MARK}</button>
+    <span class="extra" aria-hidden="true">${ic('search')}</span>
+    <span class="clock">${D.now.short}&nbsp;&nbsp;${D.now.time}</span>`;
+  $('#mbIcon').onclick = e => { e.stopPropagation(); S.menu = !S.menu; renderMbar(); renderMenu(); };
+}
+
+/* ── sidebar ── */
+function sidebar() {
+  const unread = D.inbox.filter(n => n.unread && !S.handled.has(n.id)).length;
+  const nav = [['today', 'Today', 'today'], ['plan', 'Plan', 'plan'], ['inbox', 'Inbox', 'inbox'], ['tasks', 'Tasks', 'tasks']];
+  const threads = D.threads.filter(t => t.agent === 'plain');
+  const specs = D.agents.filter(a => !a.lead);
+  return `<aside class="side">
+    <div class="side-top"><div class="lights"><i></i><i></i><i></i></div><span class="sp"></span><button class="icon-btn" aria-label="Hide sidebar">${ic('sidebar')}</button></div>
+    <div class="side-scroll">
+      <button class="ws row" style="height:30px">${'<span class="mono">D</span>'}<b>Divine’s Plain</b>${ic('updown', 'sm')}</button>
+      <button class="row">${ic('search')}<span class="lbl">Search</span><span class="kbd">⌘K</span></button>
+      ${nav.map(([id, l, i]) => `<button class="row ${S.view === id ? 'on' : ''}" data-nav="${id}">${ic(i)}<span class="lbl">${l}</span>${id === 'inbox' && unread ? `<span class="ct">${unread}</span>` : ''}${id === 'tasks' ? `<span class="ct">${D.tasks.filter(t => t.when === 'Today').length}</span>` : ''}</button>`).join('')}
+      <div class="sec"><span>Plain</span><button class="icon-btn" aria-label="New conversation">${ic('plus', 'sm')}</button></div>
+      ${threads.map(t => `<button class="row thread ${S.view === 'chat' && t.active ? 'on' : ''}" data-nav="chat"><span class="t">${esc(t.title)}</span><span class="tm">${esc(t.time)}</span></button>`).join('')}
+      <div class="sec"><span>Specialists</span></div>
+      ${specs.map(a => `<button class="row spec" data-nav="chat"><span class="dot ${a.state}"></span><div><div class="nm">${a.name}</div><div class="st">${esc(a.status)}</div></div></button>`).join('')}
+    </div>
+    <div class="side-foot">
+      <button class="row">${ic('sliders')}<span class="lbl">Settings</span></button>
+      <button class="icon-btn" id="themeBtn" aria-label="Switch light and dark">${ic(isDark() ? 'sun' : 'moon')}</button>
+    </div>
+  </aside>`;
+}
+
+/* ── chat ── */
+function stateLabel(s) { return s === 'done' ? 'Done' : s === 'running' ? 'Working' : s === 'review' ? 'Needs your read' : s; }
+function delegState(d) { return d.agent === 'work' ? 'review' : d.state; }
+
+function delegation() {
+  const ds = D.chat.delegations;
+  const doneN = ds.filter(d => d.state === 'done').length;
+  return `<div class="blk deleg ${S.delegOpen ? 'open' : ''}">
+    <button class="blk-h deleg-h" id="delegToggle" aria-expanded="${S.delegOpen}">
+      <span class="stack">${ds.map(d => avatar(d.agent)).join('')}</span>
+      <span class="t">Delegated to ${ds.length} agents</span>
+      <span class="s">${doneN} done, ${ds.length - doneN} working</span>
+      <span class="sp"></span>${ic('chev', 'chev')}
+    </button>
+    <div class="deleg-body">
+      ${ds.map(d => {
+        const st = delegState(d);
+        return `<button class="drow ${S.delegX[d.agent] ? 'x' : ''}" data-dx="${d.agent}">
+          ${avatar(d.agent)}
+          <div><div class="nm">${agentName(d.agent)}</div><div class="tk">${esc(d.task)}</div></div>
+          <span class="pill ${st}">${st === 'running' ? '<span class="spin"></span>' : ''}${stateLabel(st)}</span>
+          <div class="rs"><span>${esc(d.result)}</span><span class="tk2">${esc(d.took)}</span></div>
+          <ul class="steps">${d.steps.map((s, i) => {
+            const live = d.state === 'running' && i === d.steps.length - 1;
+            return `<li class="${live ? 'live' : ''}">${live ? '<span class="spin"></span>' : ic('check', 'sm')}${esc(s)}</li>`;
+          }).join('')}</ul>
+        </button>`;
+      }).join('')}
+    </div>
+  </div>`;
+}
+
+function chartBlock() {
+  const C = D.studyChart, rows = C.rows;
+  const sKeys = C.series.map(s => s.key), col = ['var(--s1)', 'var(--s2)', 'var(--s3)'];
+  const past = rows.filter(r => !r.future);
+  const done = past.reduce((a, r) => a + sKeys.reduce((b, k) => b + (r[k] || 0), 0), 0);
+  const planSoFar = C.planned.slice(0, past.length).reduce((a, b) => a + b, 0);
+  const planAll = C.planned.reduce((a, b) => a + b, 0);
+  const fmt = n => (Math.round(n * 10) / 10).toFixed(1).replace(/\.0$/, '');
+  const head = `<div class="blk-h"><span class="t">${esc(C.title)}</span><span class="s">Hours logged in Tide, by course</span><span class="sp"></span>
+    <div class="seg small" role="tablist"><button class="${S.chartTable ? '' : 'on'}" data-ct="0">Chart</button><button class="${S.chartTable ? 'on' : ''}" data-ct="1">Table</button></div></div>`;
+  const foot = `<div class="chart-foot"><span><b>${fmt(done)} h</b> of ${fmt(planSoFar)} h planned so far</span><span><b>${fmt(planSoFar - done)} h</b> behind</span><span>${fmt(planAll)} h planned this week</span><span style="margin-left:auto;color:var(--fg3)">Thursday counts to ${D.now.time}</span></div>`;
+  if (S.chartTable) {
+    return `<div class="blk">${head}<div class="chart-wrap"><table class="data"><thead><tr><th>Day</th>${C.series.map(s => `<th>${s.name}</th>`).join('')}<th>Total</th><th>Planned</th></tr></thead><tbody>
+      ${rows.map((r, i) => { const t = sKeys.reduce((a, k) => a + (r[k] || 0), 0); return `<tr class="${r.future ? 'fut' : ''}"><td>${r.day}${r.partial ? ' (so far)' : ''}</td>${sKeys.map(k => `<td>${r.future ? '–' : fmt(r[k] || 0)}</td>`).join('')}<td>${r.future ? '–' : fmt(t)}</td><td>${fmt(C.planned[i])}</td></tr>`; }).join('')}
+    </tbody></table></div>${foot}</div>`;
+  }
+  const W = 620, H = 210, L = 30, R = 8, T = 18, B = 26, ymax = 4.5;
+  const pw = W - L - R, ph = H - T - B, cw = pw / rows.length, bw = 26;
+  const y = v => T + ph - (v / ymax) * ph;
+  let g = '';
+  for (let v = 0; v <= 4; v++) g += `<line class="${v ? 'grid' : 'base'}" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 8}" y="${y(v) + 3.5}" text-anchor="end">${v}${v === 4 ? ' h' : ''}</text>`;
+  const roundTop = (x, yy, w, h, r) => `M${x},${yy + h}V${yy + r}a${r},${r} 0 0 1 ${r},-${r}h${w - 2 * r}a${r},${r} 0 0 1 ${r},${r}V${yy + h}z`;
+  let bars = '';
+  rows.forEach((r, i) => {
+    const cx = L + cw * i + cw / 2, x = cx - bw / 2;
+    let acc = 0; const segs = sKeys.map((k, si) => ({ k, v: r[k] || 0, si })).filter(s => s.v > 0);
+    let marks = '';
+    segs.forEach((s, j) => {
+      const y0 = y(acc), y1 = y(acc + s.v); acc += s.v;
+      const top = j === segs.length - 1;
+      const h = Math.max(0, y0 - y1 - (j ? 2 : 0));
+      const yy = y1;
+      marks += top ? `<path d="${roundTop(x, yy, bw, h, Math.min(4, h))}" fill="${col[s.si]}"/>` : `<rect x="${x}" y="${yy}" width="${bw}" height="${h}" fill="${col[s.si]}"/>`;
+    });
+    const total = acc, py = y(C.planned[i]);
+    const ly = Math.abs(y(total) - py) < 14 ? Math.min(y(total), py) - 6 : y(total) - 6;
+    const label = r.future ? '' : `<text class="strong" x="${cx}" y="${ly}" text-anchor="middle">${fmt(total)}</text>`;
+    bars += `<g class="col" data-i="${i}"><rect class="colbg" x="${cx - cw / 2 + 4}" y="${T - 6}" width="${cw - 8}" height="${ph + 6}" rx="6"/>${marks}
+      <line class="plan" x1="${x - 5}" x2="${x + bw + 5}" y1="${py}" y2="${py}"/>${label}
+      <text x="${cx}" y="${H - 8}" text-anchor="middle" ${i === D.week.todayIndex ? 'class="strong"' : ''}>${r.day}</text>
+      <rect class="hit" x="${cx - cw / 2}" y="0" width="${cw}" height="${H}"/></g>`;
+  });
+  // selective direct labels: series names beside the Monday and Tuesday stacks
+  const mx = L + cw * 0 + cw / 2 + bw / 2 + 5, tx = L + cw * 1 + cw / 2 + bw / 2 + 5;
+  const r0 = rows[0], r1 = rows[1];
+  const dl = `<text class="dl" x="${mx}" y="${(y(0) + y(r0.e459)) / 2 + 3.5}">ECN 459</text>
+    <text class="dl" x="${mx}" y="${(y(r0.e459) + y(r0.e459 + r0.e451)) / 2 + 3.5}">ECN 451</text>
+    <text class="dl" x="${tx}" y="${(y(r1.e459 + r1.e451) + y(r1.e459 + r1.e451 + r1.bridge)) / 2 + 3.5}">Bridge</text>`;
+  return `<div class="blk">${head}<div class="chart-wrap">
+    <div class="legend">${C.series.map((s, i) => `<span><i style="background:${col[i]}"></i>${s.name}</span>`).join('')}<span><i class="plan"></i>Planned</span></div>
+    <div class="chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Stacked bars of study hours per day by course, with planned hours as dashes">${g}${bars}${dl}</svg></div>
+    <div class="tip" id="tip"></div></div>${foot}</div>`;
+}
+
+function scheduleBlock() {
+  let last = '', out = '';
+  D.proposal.forEach(p => {
+    if (p.day !== last) { out += `<div class="sch-day">${p.day === 'Fri 4' ? 'Friday 4' : p.day === 'Sat 5' ? 'Saturday 5' : 'Sunday 6'} December</div>`; last = p.day; }
+    out += `<div class="sch-row"><span class="tm">${p.start} – ${p.end}</span>
+      <div><div class="tt"><span class="kd" style="background:${kindVar(p.kind)}"></span>${esc(p.title)}</div><div class="nt">${esc(p.note)}</div></div>
+      ${p.kind === 'tide' ? `<span class="tag">${ic('tide')}Opens in Tide</span>` : `<span class="tag career">${ic('mic')}Voice mock</span>`}</div>`;
+  });
+  return `<div class="blk"><div class="blk-h"><span class="t">Proposed plan</span><span class="s">Fri 4 – Sun 6 December · ${D.proposal.length} blocks</span><span class="sp"></span><button class="icon-btn" aria-label="Show in Plan" data-nav="plan">${ic('plan')}</button></div>${out}</div>`;
+}
+
+function approvalBlock() {
+  const A = D.chat.approval;
+  if (S.approved) {
+    return `<div class="blk fade-in"><div class="toolres"><span class="ok">${ic('check')}</span>
+      <div class="t">Added ${D.proposal.length} blocks to ${A.calendar.split('·')[1].trim()} <span>· 14:41 · each opens its Tide session at start</span></div>
+      <button class="btn plain" id="undo">${ic('undo', 'sm')}Undo</button></div></div>`;
+  }
+  return `<div class="blk"><div class="appr"><span class="ic">${ic('cal')}</span>
+      <div class="t">${esc(A.title)}</div><div class="d">${esc(A.detail)}</div>
+      <div class="meta">${ic('cal', 'sm')}${esc(A.calendar)} · nothing is added until you say so</div></div>
+    <div class="appr-foot"><button class="btn" id="adjust">${esc(A.secondary)}</button><button class="btn pri" id="approve">${esc(A.primary)}</button></div></div>`;
+}
+
+function tasksBlock(list = D.tasks.filter(t => t.when === 'Today'), title = 'Still on today’s list', sub = 'Things') {
+  return `<div class="blk"><div class="blk-h"><span class="t">${title}</span><span class="s">${sub}</span></div>
+    ${list.map(t => `<div class="task ${S.done.has(t.title) ? 'done' : ''}"><button class="cb" data-task="${esc(t.title)}" aria-label="Complete ${esc(t.title)}">${ic('check')}</button><span class="tt">${esc(t.title)}</span><span class="ar">${t.area}</span><span class="due ${t.urgent ? 'u' : ''}">${t.due}</span></div>`).join('')}</div>`;
+}
+
+function chatView() {
+  const C = D.chat;
+  return `<section class="pane">
+    <div class="tb"><span class="title">Next four days</span><span class="subtitle">Plain · ${D.chat.delegations.length} agents on it</span><span class="sp"></span>
+      <button class="icon-btn" aria-label="Search conversation">${ic('search')}</button>
+      <button class="icon-btn ${S.inspector ? 'on' : ''}" id="inspBtn" aria-label="Show agents">${ic('panel')}</button></div>
+    <div class="content" id="scroller"><div class="thread-col">
+      <div class="daysep">Today, 14:31</div>
+      <div class="msg-u"><div>${esc(C.user1)}</div></div>
+      <div class="msg-p"><div class="who">${avatar('plain')}<b>Plain</b></div><p>${esc(C.plainIntro)}</p></div>
+      ${delegation()}
+      <div class="msg-p"><p>${esc(C.plainSummary)}</p></div>
+      ${chartBlock()}
+      ${scheduleBlock()}
+      <div id="apprSlot">${approvalBlock()}</div>
+      <div class="msg-p" style="margin-top:6px"><p>Meanwhile these are still due today. Henry’s notes go out once you’ve read them.</p></div>
+      ${tasksBlock()}
+      <div class="msg-u" style="margin-top:26px"><div>${esc(C.user2)}</div></div>
+      <div class="msg-p"><div class="who">${avatar('plain')}<b>Plain</b></div>
+        <div class="working"><span class="spin"></span><span class="shimmer">Checking the Remita portal in your browser</span></div></div>
+    </div></div>
+    <div class="composer-wrap"><div class="composer">
+      <textarea rows="1" placeholder="Ask Plain, or think out loud…" aria-label="Message Plain"></textarea>
+      <div class="cbar"><button class="icon-btn" aria-label="Attach">${ic('clip')}</button><button class="chip">${ic('today', 'sm')}Today in context</button><span class="sp"></span>
+        <button class="chip">Opus 5.5 ${ic('chev', 'sm')}</button><button class="icon-btn" aria-label="Dictate">${ic('mic')}</button><button class="send" aria-label="Send">${ic('up')}</button></div>
+    </div><div class="hint">Plain asks before it sends, pays or moves anything.</div></div>
+  </section>
+  ${inspector()}`;
+}
+
+function inspector() {
+  const ds = D.chat.delegations;
+  const T = D.tide, s = T.sessionNow;
+  return `<aside class="insp ${S.inspector ? '' : 'hide'}">
+    <div class="tb"><span class="title">Agents</span><span class="subtitle">on this conversation</span><span class="sp"></span><button class="icon-btn" aria-label="More">${ic('dots')}</button></div>
+    <div class="body">
+      <div class="sess"><div class="sess-h">${avatar('plain')}<span class="nm">Plain</span><span class="pill running"><span class="spin"></span>Leading</span></div>
+        <div class="stask">${esc(AG.plain.status)}</div><div class="res">Waiting on Career, then the Remita check</div></div>
+      ${ds.map(d => {
+        const st = delegState(d);
+        return `<div class="sess ${d.state === 'running' ? 'open' : ''}"><div class="sess-h">${avatar(d.agent)}<span class="nm">${agentName(d.agent)}</span><span class="pill ${st}">${st === 'running' ? '<span class="spin"></span>' : ''}${stateLabel(st)}</span></div>
+          <div class="stask">${esc(d.task)}</div>
+          ${d.state === 'running' ? `<ul class="steps">${d.steps.map((x, i) => `<li class="${i === d.steps.length - 1 ? 'live' : ''}">${i === d.steps.length - 1 ? '<span class="spin"></span>' : ic('check', 'sm')}${esc(x)}</li>`).join('')}</ul>` : `<div class="res">${esc(d.result)} · ${esc(d.took)}</div>`}
+          <button class="open-link">Open ${agentName(d.agent)}’s thread ${ic('arrow', 'sm')}</button></div>`;
+      }).join('')}
+      <div class="ins-sec"><span>Tide</span><span style="font-weight:400">live</span></div>
+      <div class="tide-box"><div class="h">${ic('tide')}${esc(s.title)}</div>
+        <div class="m">${s.elapsed} of ${s.total} min · ECN 459</div><div class="bar"><i style="width:${(s.elapsed / s.total) * 100}%"></i></div>
+        <div class="kv"><span>This week</span><b>${T.weekDoneH} of ${T.weekPlannedSoFarH ?? T.weekGoalH} h</b><span>Deck recall</span><b>${Math.round(T.recall * 100)}%</b><span>Weakest</span><b>${esc(T.weakest[0])}</b></div></div>
+    </div></aside>`;
+}
+
+/* ── today ── */
+function agendaPanel(title = 'Today') {
+  const nowM = D.now.minutes;
+  const toM = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+  let out = '', placed = false;
+  D.today.forEach(e => {
+    if (!placed && toM(e.start) > nowM && !e.now) { out += `<div class="nowline">${D.now.time}</div>`; placed = true; }
+    out += `<div class="ag ${e.done ? 'done' : ''} ${e.now ? 'now' : ''}"><span class="tm">${e.start}</span>
+      <div><div class="tt"><span class="kd" style="background:${kindVar(e.kind)}"></span>${esc(e.title)}</div>${e.sub ? `<div class="sb">${esc(e.sub)}</div>` : ''}
+      ${e.now ? `<div class="bar"><i style="width:${e.progress * 100}%"></i></div>` : ''}</div></div>`;
+  });
+  return `<aside class="insp"><div class="tb"><span class="title">${title}</span><span class="subtitle">${D.today.length} blocks</span><span class="sp"></span><button class="icon-btn" data-nav="plan" aria-label="Open in Plan">${ic('plan')}</button></div><div class="body agenda">${out}</div></aside>`;
+}
+
+function noticeCard(n) {
+  const icn = { noticed: 'eye', result: 'check', deadline: 'money', tide: 'tide', brief: 'today', mail: 'mail' }[n.kind];
+  return `<div class="notice"><span class="av ${n.from === 'plain' ? 'lead' : ''}" style="width:22px;height:22px">${ic(icn, 'sm')}</span>
+    <div class="t">${esc(n.title)}<span class="when">${agentName(n.from)} · ${n.time}</span></div><div class="b">${esc(n.body)}</div>
+    ${n.actions.length ? `<div class="acts">${n.actions.map((a, i) => `<button class="btn ${i === 0 ? 'pri' : ''}">${esc(a)}</button>`).join('')}</div>` : ''}</div>`;
+}
+
+function todayView() {
+  const B = D.brief;
+  const needs = D.inbox.filter(n => ['noticed', 'deadline', 'result'].includes(n.kind)).slice(0, 3);
+  return `<section class="pane">
+    <div class="tb"><span class="title">Today</span><span class="sp"></span><div class="seg"><button class="on">Today</button><button>Tomorrow</button><button>Week</button></div><span class="sp"></span><button class="icon-btn" aria-label="Refresh brief">${ic('spark')}</button></div>
+    <div class="content"><div class="today-col">
+      <h1 class="big">${esc(B.greeting)}</h1>
+      <div class="date">${D.now.day} ${D.now.date} · brief updated ${D.now.time}</div>
+      <p class="lede">${esc(B.lede)}</p>
+      <div class="brief">${B.items.map(i => `<div class="l">${i.label}</div><div>${esc(i.text)}</div>`).join('')}</div>
+      <h2 class="h">Needs you <span>${needs.length} from Plain and the agents</span></h2>
+      <div class="blk">${needs.map(noticeCard).join('')}</div>
+      <h2 class="h">Tasks <span>from Things</span></h2>
+      ${tasksBlock(D.tasks.slice(0, 4), 'Today', 'Things · 4 left')}
+    </div></div>
+  </section>${agendaPanel()}`;
+}
+
+/* ── plan ── */
+function weekGrid() {
+  const W = D.week, hh = 44, h0 = 8, h1 = 23;
+  const nowH = D.now.minutes / 60;
+  let cols = '';
+  W.days.forEach((d, i) => {
+    const evs = W.blocks.filter(b => b.d === i).map(b => {
+      const k = b.k, top = (b.s - h0) * hh + 1, ht = (b.e - b.s) * hh - 2;
+      const cls = [b.done && 'done', b.missed && 'missed', b.proposed && 'proposed', b.clash && 'clash', b.now && 'now'].filter(Boolean).join(' ');
+      const lead = b.done ? ic('check') : b.missed ? ic('warn') : b.clash ? ic('warn') : k === 'tide' ? ic('tide') : '';
+      let sub = '';
+      if (b.now) sub = `<div class="es"><b>Tide</b> · ${D.tide.sessionNow.elapsed} of ${D.tide.sessionNow.total} min</div><div class="mini"><i style="width:${D.tide.sessionNow.elapsed / D.tide.sessionNow.total * 100}%"></i></div>`;
+      else if (b.missed) sub = `<div class="es">Missed, moved</div>`;
+      else if (b.clash) sub = `<div class="es">Clashes with timed paper</div>`;
+      else if (b.proposed) sub = `<div class="es">Proposed</div>`;
+      else if (b.done && k === 'tide') sub = `<div class="es">Tide · logged</div><div class="mini"><i style="width:100%"></i></div>`;
+      const style = b.clash ? `top:${top}px;height:${ht}px;--k:${kindVar(k)};left:38%;z-index:1` : `top:${top}px;height:${ht}px;--k:${kindVar(k)}`;
+      return `<div class="ev ${cls}" style="${style}" title="${esc(b.t)}"><div class="et">${lead}<span>${esc(b.t)}</span></div>${ht > 50 || b.now || b.missed ? sub : ''}</div>`;
+    }).join('');
+    cols += `<div class="wk-col ${i === W.todayIndex ? 'today' : ''}" style="height:${(h1 - h0) * hh}px">${evs}${i === W.todayIndex ? `<div class="nowbar" style="top:${(nowH - h0) * hh}px"></div>` : ''}</div>`;
+  });
+  let gut = ''; for (let h = h0 + 1; h < h1; h++) gut += `<span style="top:${(h - h0) * hh}px">${String(h).padStart(2, '0')}:00</span>`;
+  return `<div class="week" style="--hh:${hh}px">
+    <div class="wk-h" style="border-right:0"></div>${W.days.map((d, i) => { const [a, b] = d.split(' '); return `<div class="wk-h ${i === W.todayIndex ? 'today' : ''}">${a} <b>${b}</b></div>`; }).join('')}
+    <div class="wk-gut" style="height:${(h1 - h0) * hh}px">${gut}</div>${cols}</div>`;
+}
+
+function dayGrid() {
+  const hh = 64, h0 = 7, h1 = 24;
+  const toH = t => { const [h, m] = t.split(':').map(Number); return h + m / 60; };
+  const evs = D.today.filter(e => e.start !== e.end).map(e => {
+    const s = toH(e.start), en = toH(e.end), top = (s - h0) * hh + 1, ht = Math.max(22, (en - s) * hh - 2);
+    const cls = [e.done && 'done', e.now && 'now'].filter(Boolean).join(' ');
+    const prog = e.kind === 'tide' && (e.now || e.done) ? `<div class="mini"><i style="width:${(e.progress ?? 1) * 100}%"></i></div>` : '';
+    return `<div class="ev ${cls}" style="top:${top}px;height:${ht}px;--k:${kindVar(e.kind)}"><div class="et">${e.done ? ic('check') : e.kind === 'tide' ? ic('tide') : ''}<span>${esc(e.title)}</span><span class="es" style="margin-left:auto;font-weight:400">${e.start} – ${e.end}</span></div>${ht >= 44 && e.sub ? `<div class="es">${esc(e.sub)}</div>` : ''}${ht > 50 ? prog : ''}</div>`;
+  }).join('');
+  let gut = ''; for (let h = h0 + 1; h < h1; h++) gut += `<span style="top:${(h - h0) * hh}px">${String(h).padStart(2, '0')}:00</span>`;
+  return `<div class="day" style="--hh:${hh}px"><div class="wk-gut" style="height:${(h1 - h0) * hh}px">${gut}</div><div class="wk-col" style="height:${(h1 - h0) * hh}px">${evs}<div class="nowbar" style="top:${(D.now.minutes / 60 - h0) * hh}px"></div></div></div>`;
+}
+
+function planView() {
+  const T = D.tide;
+  const proposed = D.week.blocks.filter(b => b.proposed).length;
+  return `<section class="pane">
+    <div class="tb"><span class="title">${S.planMode === 'week' ? '30 November – 6 December' : 'Thursday 3 December'}</span><span class="sp"></span>
+      <div class="seg"><button class="${S.planMode === 'day' ? 'on' : ''}" data-pm="day">Day</button><button class="${S.planMode === 'week' ? 'on' : ''}" data-pm="week">Week</button></div><span class="sp"></span>
+      <button class="btn">Today</button></div>
+    ${S.planMode === 'week' && !S.approved ? `<div class="plan-banner">${ic('spark')}<div class="t">Plain proposed ${proposed} blocks to catch up before Monday’s test <span>· one overlaps Saturday’s Bridge workshop</span></div><button class="btn" data-nav="chat">Why</button><button class="btn pri" id="approve2">Add ${proposed} blocks</button></div>` : ''}
+    <div class="content" id="planScroll">${S.planMode === 'week' ? weekGrid() : dayGrid()}</div>
+  </section>
+  <aside class="insp"><div class="tb"><span class="title">Tide</span><span class="subtitle">synced 14:39</span><span class="sp"></span><button class="icon-btn" aria-label="Open Tide">${ic('ext')}</button></div>
+    <div class="body">
+      <div class="ins-sec"><span>Running now</span></div>
+      <div class="tide-box"><div class="h">${ic('tide')}${esc(T.sessionNow.title)}</div><div class="m">${T.sessionNow.elapsed} of ${T.sessionNow.total} min · started 14:30 from your plan</div><div class="bar"><i style="width:${T.sessionNow.elapsed / T.sessionNow.total * 100}%"></i></div></div>
+      <div class="ins-sec"><span>This week</span></div>
+      <div class="tide-box"><div class="h" style="font-weight:600">${T.weekDoneH} of ${T.weekPlannedSoFarH} h so far</div><div class="m">${T.weekGoalH} h planned for the week</div>
+        <div class="bar"><i style="width:${T.weekDoneH / T.weekGoalH * 100}%"></i></div>
+        <div class="kv"><span>${esc(T.deck)}</span><b>${Math.round(T.recall * 100)}% recall</b></div>
+        <ul class="weak">${T.weakest.map((w, i) => `<li><span>${esc(w)}</span><b>${['52%', '61%', '66%'][i]}</b></li>`).join('')}</ul></div>
+      <div class="ins-sec"><span>Key</span></div>
+      <div class="legend-k" style="padding-top:0">${['tide', 'class', 'work', 'career', 'life'].map(k => `<span><i class="sw" style="background:color-mix(in srgb, ${kindVar(k)} 30%, var(--win))"></i>${KIND_NAME[k]}</span>`).join('')}
+        <span><i class="sw" style="box-shadow:inset 0 0 0 1px var(--fg2)"></i>Proposed</span><span><i class="sw" style="box-shadow:inset 0 0 0 1px var(--bad)"></i>Missed</span></div>
+      <p style="color:var(--fg2);font-size:12px;margin:14px 16px 0;line-height:1.5">Study blocks open their Tide session when they start. Minutes and recall come back here and into the plan as you go.</p>
+    </div></aside>`;
+}
+
+/* ── inbox ── */
+function inboxView() {
+  const list = D.inbox.filter(n => S.inboxFilter === 'all' || (S.inboxFilter === 'needs' ? n.actions.length > 1 : n.from !== 'plain'));
+  const sel = D.inbox.find(n => n.id === S.inboxSel) || list[0];
+  const grp = n => n.time === 'Yesterday' ? 'Yesterday' : 'Today';
+  let lastG = '', rows = '';
+  list.forEach(n => {
+    if (grp(n) !== lastG) { rows += `<div class="ib-grp">${grp(n)}</div>`; lastG = grp(n); }
+    rows += `<button class="ib ${n.id === sel.id ? 'on' : ''}" data-ib="${n.id}"><span class="ud" style="${n.unread && !S.handled.has(n.id) ? '' : 'visibility:hidden'}"></span>
+      <span class="fr">${agentName(n.from)}</span><span class="tm">${n.time}</span><span class="tt">${esc(n.title)}</span><span class="bd">${esc(n.body)}</span></button>`;
+  });
+  const why = { noticed: 'Plain noticed a change in your plan. It speaks up when something slips, not otherwise.', result: 'An agent finished work you or Plain handed it.', deadline: 'A deadline is inside two weeks and nothing has started.', tide: 'Tide logged a session against today’s plan.', brief: 'Your morning brief, every day at 07:30.', mail: 'Plain drafts replies to mail that asks something of you. Nothing is sent without your OK.' }[sel.kind];
+  const ctx = sel.id === 'n1' ? `<div class="ctx blk"><div class="blk-h"><span class="t">Friday 4 December</span><span class="s">what changes</span></div>
+      <div class="sch-row"><span class="tm">09:00 – 10:30</span><div><div class="tt"><span class="kd" style="background:var(--k-tide)"></span>ECN 459 · Instrumental variables</div><div class="nt">New · free before Rank sync at 11:00</div></div><span class="tag">${ic('tide')}Opens in Tide</span></div>
+      <div class="sch-row"><span class="tm">11:00 – 12:00</span><div><div class="tt"><span class="kd" style="background:var(--k-work)"></span>Rank sync</div><div class="nt">Unchanged</div></div><span></span></div></div>` : sel.id === 'n2' ? tasksBlock([D.tasks[0]], 'Linked to-do', 'Things') : '';
+  const done = S.handled.has(sel.id);
+  return `<section class="pane">
+    <div class="tb"><span class="title">Inbox</span><span class="subtitle">${D.inbox.filter(n => n.unread && !S.handled.has(n.id)).length} unread</span><span class="sp"></span>
+      <div class="seg"><button class="${S.inboxFilter === 'all' ? 'on' : ''}" data-if="all">All</button><button class="${S.inboxFilter === 'needs' ? 'on' : ''}" data-if="needs">Needs you</button><button class="${S.inboxFilter === 'agents' ? 'on' : ''}" data-if="agents">From agents</button></div><span class="sp"></span>
+      <button class="btn" id="demoNotif">${ic('bell', 'sm')}Preview notification</button></div>
+    <div class="content"><div class="inbox"><div class="ib-list">${rows}</div>
+      <div class="ib-d"><div class="inner fade-in" key="${sel.id}">
+        <div class="from">${avatar(sel.from)}<div><b>${agentName(sel.from)}</b><div>${sel.time === 'Yesterday' ? 'Yesterday' : 'Today at ' + sel.time}</div></div></div>
+        <h1>${esc(sel.title)}</h1><div class="bd">${esc(sel.body)}</div>
+        ${done ? `<div class="blk fade-in" style="margin:18px 0 26px"><div class="toolres"><span class="ok">${ic('check')}</span><div class="t">${esc(sel.actions[0])} <span>· done at 14:41</span></div><button class="btn plain" data-undo="${sel.id}">${ic('undo', 'sm')}Undo</button></div></div>`
+          : sel.actions.length ? `<div class="acts">${sel.actions.map((a, i) => `<button class="btn ${i === 0 ? 'pri' : ''}" ${i === 0 ? `data-act="${sel.id}"` : ''}>${esc(a)}</button>`).join('')}</div>` : '<div style="height:20px"></div>'}
+        ${ctx}
+        <div class="why" style="margin-top:22px">${ic('bell', 'sm')}<span>${why}</span></div>
+      </div></div></div></div>
+  </section>`;
+}
+
+function tasksView() {
+  const groups = ['Today', 'Sunday', 'Monday'];
+  return `<section class="pane"><div class="tb"><span class="title">Tasks</span><span class="subtitle">from Things</span><span class="sp"></span><button class="btn">${ic('plus', 'sm')}New to-do</button></div>
+    <div class="content"><div class="today-col">${groups.map(g => tasksBlock(D.tasks.filter(t => t.when === g), g, 'Things')).join('')}</div></div></section>`;
+}
+
+/* ── menu bar dropdown ── */
+function renderMenu() {
+  const M = D.menubar, el = $('#menu');
+  el.classList.toggle('on', S.menu);
+  if (!S.menu) return;
+  el.innerHTML = `
+    <div class="m-now"><div class="t">${ic('tide')}${esc(M.nowBlock.title)}</div><div class="s">${M.nowBlock.left} · Tide is running it</div>
+      <div class="bar"><i style="width:${M.nowBlock.progress * 100}%"></i></div>
+      <div class="acts"><button class="btn">${ic('pause', 'sm')}Pause</button><button class="btn">${ic('ext', 'sm')}Open in Tide</button></div></div>
+    <div class="m-sec">Next</div>
+    <div class="m-item"><span class="kd" style="background:var(--k-task)"></span><span class="l">${esc(M.next.title)}</span><span class="r">${M.next.time} · ${M.next.in}</span></div>
+    <div class="m-item"><span class="kd" style="background:var(--k-career)"></span><span class="l">BofA · Behavioural stories</span><span class="r">17:00</span></div>
+    <div class="m-sep"></div>
+    <div class="m-sec">Plain is working on</div>
+    ${M.working.map(w => `<div class="m-item tall"><span class="dot ${w.agent === 'career' ? 'running' : 'review'}"></span><span class="l"><b style="font-weight:600">${agentName(w.agent)}</b> <span class="sb">${esc(w.text)}</span></span></div>`).join('')}
+    <div class="m-sep"></div>
+    <div class="m-ask"><input placeholder="Ask Plain…" aria-label="Ask Plain"/><button class="send" aria-label="Send">${ic('up')}</button></div>
+    <div class="m-sep"></div>
+    <div class="m-item" data-nav="chat"><span class="l">Open Plain</span><span class="r">⌘O</span></div>
+    <div class="m-item" data-nav="inbox"><span class="l">Inbox</span><span class="r">${D.inbox.filter(n => n.unread).length} unread</span></div>
+    <div class="m-item"><span class="l">Pause nudges for an hour</span></div>
+    <div class="m-item"><span class="l">Settings…</span><span class="r">⌘,</span></div>
+    <div class="m-item"><span class="l">Quit Plain</span><span class="r">⌘Q</span></div>`;
+  const r = $('#mbIcon').getBoundingClientRect();
+  el.style.left = Math.min(innerWidth - 330, r.right - 300) + 'px';
+}
+
+/* ── notification banner ── */
+function showNotif() {
+  const n = D.inbox[0];
+  const el = $('#notif');
+  el.innerHTML = `<span class="appicon">${PLAIN_MARK}</span><span class="an">Plain</span><span class="nt">now</span>
+    <span class="ttl">${esc(n.title)}</span><span class="bd">${esc(n.body)}</span>
+    <div class="na"><button id="nA">${esc(n.actions[0])}</button><button id="nB">${esc(n.actions[1])}</button></div>`;
+  el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+  $('#nA').onclick = () => { S.handled.add(n.id); el.classList.remove('on'); render(); };
+  $('#nB').onclick = () => el.classList.remove('on');
+}
+
+/* ── render + wiring ── */
+function render() {
+  const views = { chat: chatView, today: todayView, plan: planView, inbox: inboxView, tasks: tasksView };
+  $('#win').innerHTML = sidebar() + (views[S.view] || chatView)();
+  $('#win').style.gridTemplateColumns = '';
+  wire();
+  renderMbar(); renderMenu();
+  const ps = $('#planScroll'); if (ps && S.planMode === 'day') ps.scrollTop = 5 * 64;
+}
+
+function wire() {
+  document.querySelectorAll('[data-nav]').forEach(b => b.onclick = e => { e.stopPropagation(); S.view = b.dataset.nav; S.menu = false; render(); });
+  $('#themeBtn').onclick = () => { document.documentElement.dataset.theme = isDark() ? 'light' : 'dark'; render(); };
+  const dt = $('#delegToggle'); if (dt) dt.onclick = () => { S.delegOpen = !S.delegOpen; render(); };
+  document.querySelectorAll('[data-dx]').forEach(b => b.onclick = () => { S.delegX[b.dataset.dx] = !S.delegX[b.dataset.dx]; render(); });
+  document.querySelectorAll('[data-ct]').forEach(b => b.onclick = () => { S.chartTable = b.dataset.ct === '1'; const y = $('#scroller').scrollTop; render(); $('#scroller').scrollTop = y; });
+  const keepScroll = fn => () => { const sc = $('#scroller'), y = sc ? sc.scrollTop : 0; fn(); render(); const s2 = $('#scroller'); if (s2) s2.scrollTop = y; };
+  const ap = $('#approve'); if (ap) ap.onclick = keepScroll(() => S.approved = true);
+  const ap2 = $('#approve2'); if (ap2) ap2.onclick = () => { S.approved = true; D.week.blocks.forEach(b => { if (b.proposed) { b.proposed = false; } }); render(); };
+  const un = $('#undo'); if (un) un.onclick = keepScroll(() => S.approved = false);
+  const ib = $('#inspBtn'); if (ib) ib.onclick = () => { S.inspector = !S.inspector; render(); };
+  document.querySelectorAll('[data-task]').forEach(b => b.onclick = () => { const t = b.dataset.task; S.done.has(t) ? S.done.delete(t) : S.done.add(t); b.closest('.task').classList.toggle('done'); });
+  document.querySelectorAll('[data-pm]').forEach(b => b.onclick = () => { S.planMode = b.dataset.pm; render(); });
+  document.querySelectorAll('[data-ib]').forEach(b => b.onclick = () => { S.inboxSel = b.dataset.ib; const n = D.inbox.find(x => x.id === b.dataset.ib); n.unread = false; render(); });
+  document.querySelectorAll('[data-if]').forEach(b => b.onclick = () => { S.inboxFilter = b.dataset.if; render(); });
+  document.querySelectorAll('[data-act]').forEach(b => b.onclick = () => { S.handled.add(b.dataset.act); render(); });
+  document.querySelectorAll('[data-undo]').forEach(b => b.onclick = () => { S.handled.delete(b.dataset.undo); render(); });
+  const dn = $('#demoNotif'); if (dn) dn.onclick = showNotif;
+  // chart tooltip
+  const tip = $('#tip');
+  if (tip) {
+    const C = D.studyChart, col = ['var(--s1)', 'var(--s2)', 'var(--s3)'];
+    document.querySelectorAll('.chart .col').forEach(g => {
+      g.onmouseenter = () => {
+        const i = +g.dataset.i, r = C.rows[i];
+        const tot = C.series.reduce((a, s) => a + (r[s.key] || 0), 0);
+        tip.innerHTML = `<div class="th">${r.day}${r.partial ? ', so far' : ''}</div>${r.future ? '<div class="tr">Not yet</div>' : C.series.map((s, k) => `<div class="tr"><i style="background:${col[k]}"></i>${s.name}<b>${(r[s.key] || 0).toFixed(1)} h</b></div>`).join('')}
+          <div class="tr tt">${r.future ? 'Planned' : 'Total · planned'}<b>${r.future ? '' : tot.toFixed(1) + ' · '}${C.planned[i]} h</b></div>`;
+        const wrap = tip.parentElement.getBoundingClientRect(), gr = g.getBoundingClientRect();
+        let x = gr.left - wrap.left + gr.width / 2 + 24; if (x + 180 > wrap.width) x = gr.left - wrap.left - 170;
+        tip.style.left = x + 'px'; tip.style.top = '40px'; tip.classList.add('on');
+      };
+      g.onmouseleave = () => tip.classList.remove('on');
+    });
+  }
+}
+document.addEventListener('click', e => { if (S.menu && !e.target.closest('#menu')) { S.menu = false; renderMbar(); renderMenu(); } });
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', render);
+render();
+if (S.view === 'inbox') setTimeout(showNotif, 500);
+if (q.get('scroll')) { const sc = $('#scroller'); if (sc) sc.scrollTop = +q.get('scroll'); }
+</script>
+</body>
+</html>
