@@ -376,7 +376,8 @@ final class Harness: ObservableObject {
             guard let p = planner else { MCPBridge.answer(r.id, "", error: true); return }
             let tomorrow = s("day").lowercased().hasPrefix("tom")
             let date = tomorrow ? Day.tomorrow() : Date()
-            MCPBridge.answer(r.id, (tomorrow ? "" : "Now: \(p.nextForText())\n\n") + p.summaryForText(of: date))
+            let missed = tomorrow ? nil : Planner.missedNote()
+            MCPBridge.answer(r.id, (tomorrow ? "" : "Now: \(p.nextForText())\n\n") + p.summaryForText(of: date) + (missed.map { "\n\n\($0)" } ?? ""))
         case "mail_waiting":
             let text = planner?.mailContext() ?? ""
             MCPBridge.answer(r.id, text.isEmpty ? "Nothing in their mail is waiting on them." : text)

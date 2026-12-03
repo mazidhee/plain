@@ -196,6 +196,7 @@ enum Briefs {
         let carried = carried(for: today)
         if !carried.isEmpty { left.append(Line(text: "Carried from yesterday: " + carried.map(\.title).joined(separator: ", "), source: "Plan")) }
         else if !last.slipped.isEmpty { left.append(Line(text: "Slipped yesterday: " + last.slipped.prefix(3).joined(separator: ", "), source: "Plan", warn: true)) }
+        if let missed = Planner.missedNote(now: now) { left.append(Line(text: missed, source: "Plan", warn: true)) }
         sections.append(Section(title: "Where you left off", symbol: "arrow.uturn.backward", lines: left))
 
         // Yesterday, from the night's note (what was planned, what really happened).
