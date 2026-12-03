@@ -1,5 +1,6 @@
 import Foundation
 import PDFKit
+import Vision
 
 /// The user's documents, known without being asked: a folder is read once (and again when files change),
 /// each document summarised in a few lines by a small model, kept in docs-index.json next to Plain's data.
@@ -8,7 +9,7 @@ enum Documents {
     struct Entry: Codable { var path: String; var modified: Date; var summary: String }
 
     static var indexURL: URL { PlainPaths.file("docs-index.json") }
-    static let readable: Set<String> = ["pdf", "docx", "doc", "rtf", "txt", "md", "markdown", "odt", "html", "pages"]
+    static let readable: Set<String> = ["pdf", "docx", "doc", "rtf", "txt", "md", "markdown", "odt", "html", "pages", "jpg", "jpeg", "png", "heic"]
 
     static func load() -> [String: Entry] { JSONFiles.load([String: Entry].self, from: indexURL) ?? [:] }
     static func save(_ index: [String: Entry]) { JSONFiles.save(index, to: indexURL) }
@@ -35,6 +36,8 @@ enum Documents {
             let data = pipe.fileHandleForReading.readDataToEndOfFile()
             p.waitUntilExit()
             out = String(decoding: data, as: UTF8.self)
+        case "jpg", "jpeg", "png", "heic":
+            out = ocr(url)
         default:
             return nil
         }
@@ -106,5 +109,16 @@ enum Documents {
             .prefix(limit)
         if !spot.isEmpty { lines.append("Also mentioned in:\n" + spot.map { "- " + $0.replacingOccurrences(of: NSHomeDirectory(), with: "~") }.joined(separator: "\n")) }
         return lines.isEmpty ? "Nothing in the documents about \"\(query)\"." : lines.joined(separator: "\n")
+    }
+
+    /// Text in a photo (an outline, a timetable, a whiteboard), read on this Mac with Vision.
+    static func ocr(_ url: URL) -> String? {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil), let image = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.usesLanguageCorrection = true
+        try? VNImageRequestHandler(cgImage: image).perform([request])
+        let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+        return lines.isEmpty ? nil : "(text read from the image)\n" + lines.joined(separator: "\n")
     }
 }

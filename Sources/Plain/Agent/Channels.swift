@@ -140,6 +140,25 @@ enum Channels {
         return rows.filter { $0.count == 3 }.map { ($0[0], $0[1], coreDate($0[2])) }
     }
 
+    /// Files shared in a WhatsApp chat (documents and images), newest first: (title, date, sender, path or nil
+    /// when the file was never downloaded to this Mac).
+    static func whatsappFiles(chat: String, since: Date, limit: Int = 40) -> [(title: String, at: Date, from: String, path: String?)]? {
+        guard let rows = AppleMail.rows(whatsappDB, """
+            SELECT IFNULL(i.ZTITLE,''), IFNULL(i.ZMEDIALOCALPATH,''), m.ZMESSAGEDATE, IFNULL(m.ZFROMJID,''), m.ZISFROMME
+            FROM ZWAMEDIAITEM i JOIN ZWAMESSAGE m ON m.Z_PK = i.ZMESSAGE JOIN ZWACHATSESSION c ON c.Z_PK = m.ZCHATSESSION
+            WHERE c.ZPARTNERNAME = ? AND m.ZMESSAGEDATE > ? AND (i.ZMEDIALOCALPATH IS NOT NULL OR i.ZTITLE IS NOT NULL)
+            ORDER BY m.ZMESSAGEDATE DESC LIMIT \(limit)
+            """, [chat, String(since.timeIntervalSinceReferenceDate)]) else { return nil }
+        let base = (whatsappDB as NSString).deletingLastPathComponent + "/Message/"
+        return rows.filter { $0.count == 5 }.compactMap { r in
+            let local = r[1].isEmpty ? nil : base + r[1]
+            let exists = local.map { FileManager.default.fileExists(atPath: $0) } ?? false
+            let title = r[0].isEmpty ? ((r[1] as NSString).lastPathComponent) : r[0]
+            guard !title.isEmpty else { return nil }
+            return (title, coreDate(r[2]), r[4] == "1" ? "You" : r[3].components(separatedBy: "@").first ?? r[3], exists ? local : nil)
+        }
+    }
+
     /// The chat that looks like the school class channel: the one picked in Settings, else the most
     /// recent whose name says class, course, school, level or department.
     static func classChannel(chosen: String) -> String? {

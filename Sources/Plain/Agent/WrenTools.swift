@@ -573,6 +573,16 @@ enum WrenTools {
             if notes.isEmpty { return .read("\(chat): no messages in that time.") }
             return .read("\(chat):\n" + notes.map { "[\(Day.dayLabel($0.at)) \(Day.hhmm($0.at))] \($0.from): \($0.text)" }.joined(separator: "\n"))
         },
+        WrenTool(name: "whatsapp_files", summary: "Files shared in a WhatsApp chat or group (course outlines, PDFs, Word files, images), newest first, with the path on this Mac to open with docs_read.",
+                 args: [("chat", "the chat or group name, or part of it"), ("days?", "how far back, default 60")]) { _, a in
+            guard let chat = Channels.whatsappChat(named: a.s("chat")) else { return .fail("No WhatsApp chat matches \"\(a.s("chat"))\".") }
+            let since = Date().addingTimeInterval(-Double(a.int("days") ?? 60) * 86400)
+            guard let files = Channels.whatsappFiles(chat: chat, since: since) else { return .fail("WhatsApp can't be read: Plain needs Full Disk Access.") }
+            if files.isEmpty { return .read("\(chat): no files shared in that time.") }
+            return .read("\(chat):\n" + files.map { f in
+                "- \(f.title) (\(f.from), \(Day.dayLabel(f.at)))" + (f.path.map { "\n  path: \($0)" } ?? "\n  not downloaded on this Mac: open it in WhatsApp to download it")
+            }.joined(separator: "\n"))
+        },
         WrenTool(name: "whatsapp_search", summary: "Search the text of all the user's WhatsApp chats and groups.",
                  args: [("text", "words to find"), ("days?", "how far back, default 30")]) { _, a in
             let since = Date().addingTimeInterval(-Double(a.int("days") ?? 30) * 86400)
