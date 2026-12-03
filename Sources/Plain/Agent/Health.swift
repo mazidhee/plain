@@ -315,6 +315,12 @@ enum Health {
                 guard let data = try? JSONFiles.encoder.encode(report), let text = String(data: data, encoding: .utf8) else { return .fail("Couldn't write the health report.") }
                 return .read(text)
             },
+            WrenTool(name: "self_check", summary: "Run Plain's full self-check (plain://diagnose) in the background: every feature end to end with nothing sent; test items it puts on the calendar, Things or Reminders weeks ahead are removed again. Takes a few minutes; health shows the result. Only when the owner asked for it.",
+                     effect: .write) { p, _ in
+                guard !Diagnose.running else { return .read("The self-check is already running.") }
+                await MainActor.run { Diagnose.run(planner: p, model: AppModel.shared) }
+                return .done("Started the self-check", "Started. It takes a few minutes; health shows the result when it's done.")
+            },
         ]
     }
 }

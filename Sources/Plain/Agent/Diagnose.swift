@@ -15,6 +15,8 @@ enum Diagnose {
         Task {
             let report = await check(planner: planner, model: model)
             try? report.write(to: PlainPaths.file("diagnose.txt"), atomically: true, encoding: .utf8)
+            // The health page reads the new result now, not in 15 minutes.
+            await Health.run(planner)
             await MainActor.run {
                 running = false
                 let failed = report.components(separatedBy: "\n").filter { $0.hasPrefix("✗") }.count
