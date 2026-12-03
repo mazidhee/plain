@@ -49,7 +49,9 @@ enum MCPBridge {
         try? d.write(to: url, options: .atomic)
     }
 
-    struct Request: Codable { var id: String; var bot: String; var tool: String; var args: String }
+    /// `key`: the caller's idempotency key for a change (Nod sends one per action). A request with a key
+    /// that already ran gets the first answer back instead of running again.
+    struct Request: Codable { var id: String; var bot: String; var tool: String; var args: String; var key: String? = nil }
     struct Response: Codable { var id: String; var text: String; var error: Bool; var image: String? }
 
     struct Tool { var name: String; var description: String; var schema: [String: Any] }
@@ -176,17 +178,45 @@ enum MCPBridge {
     // MARK: The app's side
 
     /// Takes the calls waiting for the app.
+    /// Also the engine's heartbeat: whoever takes requests says it's alive. A request whose key already
+    /// ran (or is running) is answered from the ledger and not handed out again.
     static func pending() -> [Request] {
+        EngineEvents.beat()
         let fm = FileManager.default
-        return ((try? fm.contentsOfDirectory(atPath: requests.path)) ?? []).filter { $0.hasSuffix(".json") }.compactMap { f in
+        let taken = ((try? fm.contentsOfDirectory(atPath: requests.path)) ?? []).filter { $0.hasSuffix(".json") }.compactMap { f -> Request? in
             let url = requests.appendingPathComponent(f)
             defer { try? fm.removeItem(at: url) }
             return (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(Request.self, from: $0) }
         }
+        return taken.filter { r in
+            switch ledger.admit(id: r.id, key: r.key, tool: r.tool) {
+            case .run: return true
+            case .wait: return false
+            case .replay(let text, let error): write(r.id, text, error: error, image: nil); return false
+            }
+        }
+    }
+
+    /// Drops calls left over from before that their caller has long given up on (it waits up to three
+    /// minutes). Newer ones stay, so a call made while the engine was restarting is still answered.
+    static func discardStale(olderThan seconds: TimeInterval = 180) {
+        let fm = FileManager.default
+        for f in (try? fm.contentsOfDirectory(atPath: requests.path)) ?? [] where f.hasSuffix(".json") {
+            let url = requests.appendingPathComponent(f)
+            let at = (try? fm.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date ?? .distantPast
+            if Date().timeIntervalSince(at) > seconds { try? fm.removeItem(at: url) }
+        }
     }
 
     static func answer(_ id: String, _ text: String, error: Bool = false, image: String? = nil) {
+        write(id, text, error: error, image: image)
+        for other in ledger.finish(id: id, text: text, error: error) { write(other, text, error: error, image: image) }
+    }
+
+    private static func write(_ id: String, _ text: String, error: Bool, image: String?) {
         guard let d = try? JSONEncoder().encode(Response(id: id, text: text, error: error, image: image)) else { return }
         try? d.write(to: responses.appendingPathComponent("\(id).json"), options: .atomic)
     }
+
+    static let ledger = RequestLedger(url: PlainPaths.directory.appendingPathComponent("harness/completed.json"))
 }

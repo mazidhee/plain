@@ -70,7 +70,7 @@ final class Harness: ObservableObject {
     func start(planner: Planner) {
         self.planner = planner
         hands()                     // Wren's own working session exists from the start
-        _ = MCPBridge.pending()     // calls left over from before
+        MCPBridge.discardStale()    // calls left over from before
         timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.serve() }
         if !Host.isEngine {
             routineTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in self?.runDueRoutines() }
