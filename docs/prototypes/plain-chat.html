@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Plain chat prototype</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0a0a0a; --sidebar: #0f0f0f; --card: #161616; --card2: #1d1d1d;
+    --hover: #f5f5f512; --active: #f5f5f51c; --border: #f5f5f51a;
+    --fg: #f5f5f5; --muted: #f5f5f5a8; --faint: #f5f5f570;
+    --blue: #4d9bff; --green: #00ba69; --amber: #e28600; --orange: #f08a3c;
+    --me: #2a2a2a;
+  }
+  :root[data-theme='light'] {
+    color-scheme: light;
+    --bg: #ffffff; --sidebar: #f5f5f5; --card: #f7f7f7; --card2: #efefef;
+    --hover: #1c1c1c0d; --active: #1c1c1c14; --border: #1c1c1c1a;
+    --fg: #1c1c1c; --muted: #1c1c1cad; --faint: #1c1c1c80;
+    --blue: #0b6dd3; --green: #00854a; --amber: #aa6300;
+    --me: #1c1c1c;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { display: grid; grid-template-columns: 296px 1fr; background: var(--bg); color: var(--fg);
+    font: 15px/1.55 -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  aside { display: flex; flex-direction: column; background: var(--sidebar); border-right: 1px solid var(--border); padding: 14px 10px; gap: 2px; }
+  .brand { display: flex; align-items: center; gap: 9px; padding: 4px 10px 14px; font-weight: 650; font-size: 16px; }
+  .nav a { display: flex; align-items: center; gap: 11px; padding: 7px 10px; border-radius: 9px; color: var(--fg); text-decoration: none; font-size: 14px; }
+  .nav a:hover { background: var(--hover); }
+  .grp { margin: 14px 10px 4px; font-size: 12.5px; color: var(--muted); display: flex; justify-content: space-between; }
+  .row { display: flex; gap: 11px; padding: 8px 10px; border-radius: 11px; }
+  .row.on { background: var(--active); }
+  .row img, .row .pl { width: 36px; height: 36px; border-radius: 11px; flex: none; }
+  .pl { display: grid; place-items: center; background: #1c1c1c; }
+  .row b { font-size: 14px; font-weight: 560; display: block; }
+  .row span { font-size: 12.5px; color: var(--muted); display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 190px; }
+  .row span.w { color: var(--blue); }
+
+  main { display: flex; flex-direction: column; min-width: 0; }
+  .bar { display: flex; align-items: center; gap: 10px; padding: 12px 24px; border-bottom: 1px solid var(--border); }
+  .bar img { width: 30px; height: 30px; border-radius: 9px; }
+  .bar b { font-size: 15px; }
+  .chip { padding: 2px 9px; border: 1px solid var(--border); border-radius: 999px; font-size: 12px; color: var(--muted); }
+  .bar .sp { flex: 1; }
+  .ib { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 8px; color: var(--muted); }
+  .ib:hover { background: var(--hover); color: var(--fg); }
+
+  .scroll { flex: 1; overflow-y: auto; }
+  .thread { max-width: 760px; margin: 0 auto; padding: 28px 28px 40px; display: flex; flex-direction: column; gap: 26px; }
+  .day { text-align: center; font-size: 12px; color: var(--faint); }
+  .me { align-self: flex-end; max-width: 78%; padding: 10px 16px; border-radius: 20px 20px 6px 20px; background: var(--me); color: #fff; }
+  :root[data-theme='light'] .me { color: #fff; }
+  .ai { display: flex; gap: 14px; }
+  .ai > img { width: 28px; height: 28px; border-radius: 8px; flex: none; margin-top: 2px; }
+  .ai .content { flex: 1; min-width: 0; }
+  .steps { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 10px; padding: 4px 10px 4px 8px; border-radius: 999px; background: var(--card); font-size: 12.5px; color: var(--muted); cursor: pointer; user-select: none; }
+  .steps .ok { width: 16px; height: 16px; border-radius: 8px; background: color-mix(in srgb, var(--green) 25%, transparent); color: var(--green); display: grid; place-items: center; font-size: 10px; }
+  .steps .chev { transition: transform .2s; }
+  .steps.open .chev { transform: rotate(90deg); }
+  .steplist { display: none; margin: -2px 0 12px 8px; padding-left: 14px; border-left: 2px solid var(--border); font-size: 13px; color: var(--muted); }
+  .steps.open + .steplist { display: block; }
+  .steplist div { padding: 3px 0; display: flex; gap: 8px; }
+  .steplist em { margin-left: auto; font-style: normal; color: var(--faint); font-variant-numeric: tabular-nums; }
+  .answer p { margin: 0 0 10px; }
+  .answer h4 { margin: 14px 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  .answer ul { margin: 0 0 10px; padding-left: 20px; }
+  .answer li { margin: 3px 0; }
+  .sources { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .src { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border: 1px solid var(--border); border-radius: 999px; font-size: 12px; color: var(--muted); }
+  .src i { font-style: normal; }
+  .acts { display: flex; gap: 2px; margin-top: 6px; opacity: 0; transition: opacity .15s; }
+  .ai:hover .acts { opacity: 1; }
+  .acts span { padding: 4px 8px; border-radius: 7px; font-size: 12px; color: var(--faint); cursor: pointer; }
+  .acts span:hover { background: var(--hover); color: var(--fg); }
+  .approve { margin-top: 12px; border: 1px solid var(--border); border-radius: 16px; overflow: hidden; }
+  .approve .h { display: flex; align-items: center; gap: 8px; padding: 10px 14px; background: var(--card); font-size: 13px; color: var(--muted); }
+  .approve .h b { color: var(--fg); }
+  .approve .b { padding: 12px 14px; font-size: 14px; }
+  .approve .b small { display: block; color: var(--faint); margin-bottom: 4px; }
+  .approve .f { display: flex; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--border); }
+  .btn { padding: 7px 16px; border-radius: 999px; font-size: 13.5px; border: 1px solid var(--border); background: none; color: var(--fg); }
+  .btn.p { background: var(--fg); color: var(--bg); border-color: transparent; font-weight: 600; }
+  .task { display: flex; align-items: center; gap: 12px; margin-top: 10px; padding: 10px 14px; border-radius: 14px; background: var(--card); font-size: 13.5px; }
+  .task .ring { width: 18px; height: 18px; border-radius: 9px; border: 2.5px solid var(--border); border-top-color: var(--blue); animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .task em { margin-left: auto; font-style: normal; color: var(--faint); font-size: 12px; }
+  .live { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 14px; }
+  .dots span { display: inline-block; width: 6px; height: 6px; margin-right: 3px; border-radius: 3px; background: var(--muted); animation: b 1.2s infinite; }
+  .dots span:nth-child(2) { animation-delay: .15s; } .dots span:nth-child(3) { animation-delay: .3s; }
+  @keyframes b { 0%,80%,100% { opacity: .25 } 40% { opacity: 1 } }
+
+  .composer { max-width: 760px; width: calc(100% - 56px); margin: 0 auto 22px; border: 1px solid var(--border); border-radius: 22px; background: var(--card); box-shadow: 0 8px 30px #0000002e; }
+  .composer .in { padding: 14px 18px 6px; color: var(--faint); font-size: 15px; min-height: 52px; }
+  .composer .in b { color: var(--blue); font-weight: 500; }
+  .composer .tools { display: flex; align-items: center; gap: 4px; padding: 6px 10px 10px; }
+  .composer .tools .ib { width: 30px; height: 30px; }
+  .model { margin-left: auto; padding: 4px 10px; border-radius: 999px; font-size: 12.5px; color: var(--muted); border: 1px solid var(--border); }
+  .send { width: 34px; height: 34px; border-radius: 17px; display: grid; place-items: center; background: var(--fg); color: var(--bg); margin-left: 6px; }
+  .hint { max-width: 760px; margin: -14px auto 14px; padding: 0 30px; font-size: 11.5px; color: var(--faint); }
+  .theme { position: fixed; right: 16px; bottom: 16px; padding: 6px 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--card); color: var(--fg); font: inherit; font-size: 12px; cursor: pointer; }
+</style>
+</head>
+<body>
+<aside>
+  <div class="brand"><svg width="22" height="22" viewBox="0 0 32 32"><path d="M5 31C5 24.5 5.6 19.6 7.3 15.1 9.1 10.2 12.2 5.5 16 5.5s6.9 4.7 8.7 9.6c1.7 4.5 2.3 9.4 2.3 15.9z" fill="#f08a3c"/><ellipse cx="13" cy="16" rx="1.6" ry="2.2" fill="#141414"/><ellipse cx="19" cy="16" rx="1.6" ry="2.2" fill="#141414"/></svg>Plain</div>
+  <div class="nav"><a>Today</a><a>Calendar</a><a>Tasks</a><a>Week recap</a></div>
+  <div class="grp">Agents <span>+</span></div>
+  <div class="row"><span class="pl"><svg width="24" height="24" viewBox="0 0 32 32"><path d="M6 32C6 25 6.7 20.3 8.4 16 10.2 11.3 13 7 16 7s5.8 4.3 7.6 9C25.3 20.3 26 25 26 32z" fill="#f08a3c"/></svg></span><div><b>Plain</b><span>41 emails came in over the last day</span></div></div>
+  <div class="row on"><img src="agents/cap.webp" style="filter:hue-rotate(190deg) saturate(.88)"/><div><b>School adviser</b><span class="w">Working… reading ECN 459 group</span></div></div>
+  <div class="row"><img src="agents/tie.webp" style="filter:hue-rotate(228deg) saturate(.88)"/><div><b>Work ops</b><span>Daily update drafted</span></div></div>
+</aside>
+<main>
+  <div class="bar">
+    <img src="agents/cap.webp" style="filter:hue-rotate(190deg) saturate(.88)"/>
+    <b>School adviser</b><span class="chip">Strict tutor</span>
+    <span class="sp"></span>
+    <span class="ib">⌕</span><span class="ib">⋯</span>
+  </div>
+  <div class="scroll"><div class="thread">
+    <div class="day">Today</div>
+    <div class="me">okay okay how far back am I in classes?</div>
+    <div class="ai">
+      <img src="agents/cap.webp" style="filter:hue-rotate(190deg) saturate(.88)"/>
+      <div class="content">
+        <div class="steps" onclick="this.classList.toggle('open')"><span class="ok">✓</span>Checked 2 class groups · school folder · Tide log · 7s <span class="chev">›</span></div>
+        <div class="steplist">
+          <div>Read “Economics set 2k27”, 13 Nov – today<em>1.2s</em></div>
+          <div>Read “ADVANCED MONETARY ECONOMICS ECN 459”<em>0.8s</em></div>
+          <div>Searched school folder: course plan, notes<em>0.4s</em></div>
+          <div>Checked Tide study log<em>0.3s</em></div>
+        </div>
+        <div class="answer">
+          <p>About <b>3 weeks of lectures</b> have happened and your notes show almost no study yet, so assume you're behind everywhere. Here's what matters first:</p>
+          <h4>This week</h4>
+          <ul>
+            <li><b>ECN 459 test, Mon 7 Dec.</b> Six notebook assignments he'll grade (money vs value, Patinkin, Gurley &amp; Shaw…).</li>
+            <li><b>ECN 457 assignment, Sun 6 Dec 23:49</b>, by email.</li>
+            <li><b>Register on the portal by Fri 4 Dec.</b></li>
+          </ul>
+          <h4>Behind on</h4>
+          <ul><li>ECN 451 Micro: 4 classes, outline posted 28 Nov. Your biggest risk.</li><li>ECN 455: four reading PDFs from 25 Nov.</li></ul>
+        </div>
+        <div class="sources"><span class="src"><i>💬</i>Economics set 2k27</span><span class="src"><i>💬</i>ECN 459 group</span><span class="src"><i>📄</i>course-plan.md</span><span class="src"><i>⏱</i>Tide</span></div>
+        <div class="acts"><span>Copy</span><span>Retry</span><span>Make a plan from this</span></div>
+        <div class="approve">
+          <div class="h">Plain wants to <b>add 3 study blocks</b> to your calendar</div>
+          <div class="b"><small>Thu 3 Dec</small>10:00–11:30 ECN 459 notebook assignments · 19:30–20:30 ECN 451 outline · Fri 18:00 ECN 457 assignment</div>
+          <div class="f"><button class="btn p">Add them</button><button class="btn">Edit</button><button class="btn">Not now</button></div>
+        </div>
+      </div>
+    </div>
+    <div class="me">check the ECN 459 outline file in the group</div>
+    <div class="ai">
+      <img src="agents/cap.webp" style="filter:hue-rotate(190deg) saturate(.88)"/>
+      <div class="content">
+        <div class="live"><span class="dots"><span></span><span></span><span></span></span>Reading the outline photo from 16 Nov…</div>
+        <div class="task"><span class="ring"></span>Making a catch-up plan for every course <em>step 3 of 5 · in the background</em></div>
+      </div>
+    </div>
+  </div></div>
+  <div class="composer">
+    <div class="in">Ask <b>@Work ops</b> or message School adviser…</div>
+    <div class="tools"><span class="ib">＋</span><span class="ib">🎙</span><span class="model">Sonnet 5.5 ▾</span><span class="send">↑</span></div>
+  </div>
+  <div class="hint">Enter to send · Shift+Enter new line · / for commands · @ to ask another agent</div>
+</main>
+<button class="theme" onclick="document.documentElement.dataset.theme = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light'">Light / dark</button>
+</body>
+</html>
