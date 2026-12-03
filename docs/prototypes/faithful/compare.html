@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Side by side</title>
+<style>
+:root { --bg: #FAF9F5; --text: #141413; --text-3: #73726C; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 -apple-system, system-ui, sans-serif; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 16px; }
+.pair figure { margin: 0; }
+.pair img { width: 100%; display: block; border-radius: 8px; box-shadow: 0 0 0 1px rgba(0,0,0,.08); }
+figcaption { color: var(--text-3); font-size: 13px; margin-top: 6px; }
+h2 { font-weight: 600; font-size: 15px; margin: 0; padding: 18px 16px 0; }
+</style></head><body>
+<div id="out"></div>
+<script>
+const pairs = {
+  'claude-home': ['refs/claude-home.jpg', 'Claude, new chat (Mobbin)', 'screens/plain-new-light.png', 'Plain, new chat'],
+  'claude-chat': ['refs/claude-desktop-dark-user.png', 'Claude in Ardia, dark (your screenshot)', 'screens/plain-c-next4-dark.png', 'Plain, chat, dark'],
+  'claude-artifact': ['refs/claude-artifact.jpg', 'Claude, chat beside an artifact (Mobbin)', 'screens/plain-c-next4-panel-light.png', 'Plain, chat beside the plan'],
+  'notion-page': ['refs/notion-page-cover.jpg', 'Notion, page with cover (Mobbin)', 'screens/plain-today-light.png', 'Plain, Today'],
+  'notion-board': ['refs/notion-board.jpg', 'Notion, board view (Mobbin)', 'screens/plain-tasks-light.png', 'Plain, Tasks'],
+  'notion-peek': ['refs/notion-peek.jpg', 'Notion, page peek (Mobbin)', 'screens/plain-tasks-card-c15-light.png', 'Plain, card in side peek'],
+  'notion-ai': ['refs/notion-ai-panel.jpg', 'Notion, page with AI chat docked (Mobbin)', 'screens/plain-notion-today-light.png', 'Plain, Notion-first variant'],
+};
+const k = new URLSearchParams(location.search).get('p');
+document.getElementById('out').innerHTML = Object.entries(pairs).filter(([n]) => !k || n === k).map(([n, p]) =>
+  `<h2>${n}</h2><div class="pair"><figure><img src="${p[0]}" alt=""><figcaption>${p[1]}</figcaption></figure><figure><img src="${p[2]}" alt=""><figcaption>${p[3]}</figcaption></figure></div>`).join('');
+</script></body></html>
