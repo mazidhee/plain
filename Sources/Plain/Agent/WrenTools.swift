@@ -425,7 +425,7 @@ enum WrenTools {
             if !failed.isEmpty { sections.append("Couldn't read: \(failed.joined(separator: ", ")).") }
             return .read(sections.joined(separator: "\n\n"))
         },
-        WrenTool(name: "search_mail", summary: "Search the user's mail in Apple Mail by sender or subject words, newest first, with ids for read_email.",
+        WrenTool(name: "search_mail", summary: "Search the user's mail in Apple Mail by a name, address or subject words. Matches senders AND recipients (so mail the user sent to someone is found), newest first, one line per email with ids for read_email. Search one name at a time; use a large days value (e.g. 1500) for old history.",
                  args: [("query", "a name, address or subject words"), ("days?", "how far back, default 30")]) { p, a in
             let accounts = await MainActor.run { p.mailAccounts }
             guard let hits = MailSearch.find(a.s("query"), days: a.int("days") ?? 30, accounts: accounts) else { return .fail("Mail can't be read: Plain needs Full Disk Access.") }
@@ -1016,14 +1016,19 @@ enum MailSearch {
         guard let index = AppleMail.index else { return nil }
         let like = "%\(q)%"
         guard let rows = AppleMail.rows(index, """
-            SELECT m.ROWID, IFNULL(a.comment,''), IFNULL(a.address,''), IFNULL(s.subject,''), m.date_received, mb.url FROM messages m
+            SELECT MIN(m.ROWID), IFNULL(a.comment,''), IFNULL(a.address,''), IFNULL(s.subject,''), m.date_received, MIN(mb.url),
+                   IFNULL((SELECT GROUP_CONCAT(IFNULL(NULLIF(ra.comment,''), ra.address), ', ') FROM recipients r JOIN addresses ra ON ra.ROWID = r.address WHERE r.message = MIN(m.ROWID) AND r.type = 0), '')
+            FROM messages m
             LEFT JOIN addresses a ON a.ROWID = m.sender LEFT JOIN subjects s ON s.ROWID = m.subject JOIN mailboxes mb ON mb.ROWID = m.mailbox
-            WHERE m.deleted = 0 AND m.date_received > ? AND (a.comment LIKE ? OR a.address LIKE ? OR s.subject LIKE ?)
-            ORDER BY m.date_received DESC LIMIT 15
-            """, [String(Int(Date().addingTimeInterval(-Double(days) * 86_400).timeIntervalSince1970)), like, like, like]) else { return nil }
-        return rows.filter { $0.count == 6 }.map { r in
+            WHERE m.deleted = 0 AND m.date_received > ? AND (a.comment LIKE ? OR a.address LIKE ? OR s.subject LIKE ?
+                  OR m.ROWID IN (SELECT r.message FROM recipients r JOIN addresses ra ON ra.ROWID = r.address WHERE ra.address LIKE ? OR ra.comment LIKE ?))
+            GROUP BY m.date_received, s.subject, a.address
+            ORDER BY m.date_received DESC LIMIT 25
+            """, [String(Int(Date().addingTimeInterval(-Double(days) * 86_400).timeIntervalSince1970)), like, like, like, like, like]) else { return nil }
+        return rows.filter { $0.count == 7 }.map { r in
             let acct = accounts.first { r[5].contains($0.id) }?.id ?? ""
-            return Hit(id: "\(acct):\(r[0])", from: r[1].isEmpty ? r[2] : "\(r[1]) <\(r[2])>", subject: r[3], received: Date(timeIntervalSince1970: Double(r[4]) ?? 0))
+            let from = r[1].isEmpty ? r[2] : "\(r[1]) <\(r[2])>"
+            return Hit(id: "\(acct):\(r[0])", from: r[6].isEmpty ? from : "\(from) to \(r[6])", subject: r[3], received: Date(timeIntervalSince1970: Double(r[4]) ?? 0))
         }
     }
 
