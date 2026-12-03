@@ -513,7 +513,7 @@ final class Harness: ObservableObject {
         """
         Task {
             struct Verdict: Decodable { var decision: String; var reason: String? }
-            let v = try? await ClaudeCLI.askJSON(prompt, system: Self.reviewSystem, as: Verdict.self, model: "haiku")
+            let v = try? await ClaudeCLI.askJSON(prompt, system: Self.reviewSystem, as: Verdict.self, model: "haiku", purpose: "review")
             await MainActor.run {
                 if v?.decision == "allow" { self.allow(rid, input) }
                 else { self.ask(rid, bot: b, tool: tool, input: input, why: v?.reason) }

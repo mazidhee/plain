@@ -253,7 +253,7 @@ enum Channels {
             prompt += "\nList only their courses: the timetabled ones as they stand after any change in the messages (note \"cancelled\", \"moved\", \"online\"), plus any extra class announced for that day.\n"
         }
         prompt += "\nMessages (oldest first):\n" + lines.joined(separator: "\n")
-        let a = try await ClaudeCLI.askJSON(prompt, system: classSystem, as: ClassAnswer.self, model: model)
+        let a = try await ClaudeCLI.askJSON(prompt, system: classSystem, as: ClassAnswer.self, model: model, purpose: "classes")
         return ((a.classes ?? []).compactMap(\.value), a.summary ?? "", msgs.count, a.notices ?? [])
     }
 

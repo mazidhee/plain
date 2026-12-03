@@ -123,7 +123,7 @@ enum Goals {
         if !p.dishes.isEmpty { prompt += "\nCan cook: " + p.dishes.map { "\($0.name) (\($0.minutes) min)" }.joined(separator: "; ") }
         if !p.cookingSkill.isEmpty { prompt += "\nCooking skill: \(p.cookingSkill)" }
         if !note.isEmpty { prompt += "\nNote: \(note)" }
-        let a = try await ClaudeCLI.askJSON(prompt, system: mealSystem, as: MealAnswer.self, model: planner.settings.model)
+        let a = try await ClaudeCLI.askJSON(prompt, system: mealSystem, as: MealAnswer.self, model: planner.settings.model, purpose: "meals")
         let plan = MealPlan(made: Date(), goal: p.eatingGoal.isEmpty ? goal : p.eatingGoal, days: (a.days ?? []).compactMap(\.value), shopping: a.shopping ?? [])
         guard !plan.days.isEmpty else { throw ClaudeCLI.Failure.badAnswer("no days in the meal plan") }
         JSONFiles.save(plan, to: mealURL)

@@ -77,7 +77,7 @@ enum Documents {
             \(body)
             """
             let system = "Summarise this document for the owner's personal assistant in at most 3 short lines: what it is, the key facts (course, project, people, numbers), and any dates or deadlines. Plain text, no preamble."
-            guard let summary = try? await ClaudeCLI.ask(prompt, system: system, model: "haiku", timeout: 90) else { skipped += 1; continue }
+            guard let summary = try? await ClaudeCLI.ask(prompt, system: system, model: "haiku", timeout: 90, purpose: "documents") else { skipped += 1; continue }
             index[path] = Entry(path: path, modified: modified, summary: summary.trimmingCharacters(in: .whitespacesAndNewlines))
             learned += 1
             if learned % 10 == 0 { save(index) }

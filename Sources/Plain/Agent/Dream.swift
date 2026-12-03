@@ -93,7 +93,7 @@ enum Dream {
         }
         prompt += "\n\nConversation with Wren that day:\n" + (said.isEmpty ? "(none)" : said.joined(separator: "\n"))
         do {
-            let raw = try await ClaudeCLI.ask(prompt, system: system, model: "sonnet")
+            let raw = try await ClaudeCLI.ask(prompt, system: system, model: "sonnet", purpose: "dream")
             guard let data = ClaudeCLI.extractJSON(raw), let a = try? JSONDecoder().decode(Answer.self, from: data) else { return nil }
             DailyNotes.write(key, "# \(key)\n\n" + a.note.trimmingCharacters(in: .whitespacesAndNewlines) + "\n")
             await MainActor.run {

@@ -141,7 +141,7 @@ extension Planner {
         }.joined(separator: "\n")
         let answer: Triage
         do {
-            answer = try await ClaudeCLI.askJSON(prompt, system: await MainActor.run { identity.system(Self.triageSystem) }, as: Triage.self, model: "sonnet")
+            answer = try await ClaudeCLI.askJSON(prompt, system: await MainActor.run { identity.system(Self.triageSystem) }, as: Triage.self, model: "sonnet", purpose: "triage")
         } catch {
             await MainActor.run { mailProblem = "I couldn't sort your mail with Claude: \(error)" }
             return []
@@ -245,7 +245,7 @@ extension Planner {
         with sensible wording that stays true without facts you don't have. Return only the reply text, ready to send, \
         with no subject line, no notes and no quotation marks around it.
         """)
-        guard let text = try? await ClaudeCLI.ask(prompt, system: system, model: "sonnet", timeout: 90) else { return nil }
+        guard let text = try? await ClaudeCLI.ask(prompt, system: system, model: "sonnet", timeout: 90, purpose: "mail-draft") else { return nil }
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
         await MainActor.run { self.setMail(id) { $0.draft = clean } }
         return clean
@@ -388,7 +388,7 @@ extension Planner {
             struct Answer: Decodable { var summary: String; var moves: [TidyPlan.Move] }
             let prompt = "Folder: \(folder.path)\nToday: \(Day.key(Date()))\n\n" + Tidy.describe(entries)
             do {
-                let a = try await ClaudeCLI.askJSON(prompt, system: await MainActor.run { identity.system(Tidy.system) }, as: Answer.self, model: "sonnet")
+                let a = try await ClaudeCLI.askJSON(prompt, system: await MainActor.run { identity.system(Tidy.system) }, as: Answer.self, model: "sonnet", purpose: "tidy")
                 let moves = Tidy.checked(a.moves, in: folder)
                 await MainActor.run {
                     self.working = nil

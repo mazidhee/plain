@@ -11,6 +11,7 @@ final class BotRunner {
     private var lastText = ""
     private var finished = false
     private let started = Date()
+    private var model = "sonnet"
 
     var onEvent: ((BotEvent) -> Void)?
     var onSession: ((String) -> Void)?
@@ -71,6 +72,7 @@ final class BotRunner {
             return
         }
         process.executableURL = URL(fileURLWithPath: bin)
+        self.model = model
         process.arguments = Self.arguments(bot: bot, system: system, model: model, resume: resume)
         process.environment = ClaudeCLI.childEnvironment()
         process.currentDirectoryURL = BotFiles.workspace
@@ -149,6 +151,7 @@ final class BotRunner {
         case "result":
             if let s = e["session_id"] as? String { onSession?(s) }
             let isError = e["is_error"] as? Bool ?? false
+            ClaudeCLI.recordUsage(e, model: model, purpose: "bot", started: started)
             let text = (e["result"] as? String) ?? lastText
             end(Outcome(ok: !isError, text: text.isEmpty ? lastText : text, cost: e["total_cost_usd"] as? Double ?? 0,
                         seconds: Int(Date().timeIntervalSince(started))))

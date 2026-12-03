@@ -91,6 +91,7 @@ enum CodeJobs {
             guard var j = load(id) else { return }
             j.finished = Date()
             if let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                ClaudeCLI.recordUsage(o, model: "default", purpose: "code", started: j.started)
                 j.ok = !((o["is_error"] as? Bool) ?? false) && p.terminationStatus == 0
                 j.result = (o["result"] as? String) ?? ""
                 j.sessionID = o["session_id"] as? String

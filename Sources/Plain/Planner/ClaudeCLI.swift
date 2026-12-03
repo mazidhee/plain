@@ -54,6 +54,56 @@ enum ClaudeCLI {
         }
     }
 
+    /// One line per model per call in harness/usage.jsonl (owner-only): tokens, the plan's API-price estimate,
+    /// how long it took and what it was for. Plain reads it into its usage ledger. Past 2 MB the file
+    /// becomes usage.1.jsonl and a new one starts, so at most two files are kept.
+    static func recordUsage(_ json: [String: Any], model: String, purpose: String, started: Date) {
+        let duration = (json["duration_ms"] as? Int) ?? Int(Date().timeIntervalSince(started) * 1000)
+        let call = UUID().uuidString.lowercased()
+        let failed = json["is_error"] as? Bool == true
+        let at = ISO8601DateFormatter().string(from: started)
+        var lines: [[String: Any]] = []
+        let int = { (v: Any?) -> Int in (v as? Int) ?? Int((v as? Double) ?? 0) }
+        if let models = json["modelUsage"] as? [String: [String: Any]], !models.isEmpty {
+            for (name, u) in models.sorted(by: { $0.key < $1.key }) {
+                lines.append(["id": "\(call):\(name)", "at": at, "model": name, "purpose": purpose,
+                              "input_tokens": int(u["inputTokens"]), "output_tokens": int(u["outputTokens"]),
+                              "cache_read_input_tokens": int(u["cacheReadInputTokens"]),
+                              "cache_creation_input_tokens": int(u["cacheCreationInputTokens"]),
+                              "cost_usd": (u["costUSD"] as? Double) ?? 0, "duration_ms": duration, "error": failed])
+            }
+        } else if let u = json["usage"] as? [String: Any] {
+            lines.append(["id": "\(call):\(model)", "at": at, "model": model, "purpose": purpose,
+                          "input_tokens": int(u["input_tokens"]), "output_tokens": int(u["output_tokens"]),
+                          "cache_read_input_tokens": int(u["cache_read_input_tokens"]),
+                          "cache_creation_input_tokens": int(u["cache_creation_input_tokens"]),
+                          "cost_usd": (json["total_cost_usd"] as? Double) ?? 0, "duration_ms": duration, "error": failed])
+        }
+        guard !lines.isEmpty else { return }
+        let text = lines.compactMap { try? JSONSerialization.data(withJSONObject: $0, options: [.sortedKeys]) }
+            .map { String(decoding: $0, as: UTF8.self) + "\n" }.joined()
+        usageQueue.sync { appendUsage(text) }
+    }
+
+    private static let usageQueue = DispatchQueue(label: "plain.claude.usage")
+
+    static func appendUsage(_ text: String, limit: Int = 2_000_000) {
+        let dir = PlainPaths.directory.appendingPathComponent("harness", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let url = dir.appendingPathComponent("usage.jsonl")
+        let fm = FileManager.default
+        if let size = (try? fm.attributesOfItem(atPath: url.path))?[.size] as? Int, size > limit {
+            let old = dir.appendingPathComponent("usage.1.jsonl")
+            try? fm.removeItem(at: old)
+            try? fm.moveItem(at: url, to: old)
+        }
+        if !fm.fileExists(atPath: url.path) {
+            fm.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600])
+        }
+        guard let h = try? FileHandle(forWritingTo: url) else { return }
+        h.seekToEndOfFile(); h.write(Data(text.utf8)); try? h.close()
+    }
+
     static func arguments(model: String, system: String) -> [String] {
         ["-p", "--model", model, "--output-format", "json", "--tools", "", "--strict-mcp-config",
          "--setting-sources", "", "--no-session-persistence", "--permission-mode", "dontAsk",
@@ -61,7 +111,7 @@ enum ClaudeCLI {
     }
 
     /// Runs one prompt and returns Claude's text.
-    static func ask(_ prompt: String, system: String, model: String = "opus", timeout: TimeInterval = 180) async throws -> String {
+    static func ask(_ prompt: String, system: String, model: String = "opus", timeout: TimeInterval = 180, purpose: String = "other") async throws -> String {
         guard let bin = binary else { log("no claude binary found"); throw Failure.notInstalled }
         let t0 = Date()
         let (out, err) = try await run(bin, arguments(model: model, system: system), stdin: prompt, timeout: timeout)
@@ -71,6 +121,7 @@ enum ClaudeCLI {
             if both.localizedCaseInsensitiveContains("login") || both.localizedCaseInsensitiveContains("log in") { throw Failure.notSignedIn }
             throw Failure.failed(String((err.isEmpty ? out : err).prefix(300)))
         }
+        recordUsage(json, model: model, purpose: purpose, started: t0)
         let text = json["result"] as? String ?? ""
         log("\(json["is_error"] as? Bool == true ? "error" : "ok") in \(Int(Date().timeIntervalSince(t0)))s, model \(model)\(json["is_error"] as? Bool == true ? ": \(text.prefix(300))" : "")")
         if json["is_error"] as? Bool == true {
@@ -83,7 +134,8 @@ enum ClaudeCLI {
 
     /// Asks about local image files (photos of notes, outlines, whiteboards): Claude may only use Read,
     /// only in the folders holding those files.
-    static func askAboutFiles(_ prompt: String, paths: [String], system: String, model: String = "sonnet", timeout: TimeInterval = 300) async throws -> String {
+    static func askAboutFiles(_ prompt: String, paths: [String], system: String, model: String = "sonnet", timeout: TimeInterval = 300, purpose: String = "documents") async throws -> String {
+        let t0 = Date()
         guard let bin = binary else { throw Failure.notInstalled }
         let dirs = Array(Set(paths.map { ($0 as NSString).deletingLastPathComponent }))
         var args = ["-p", "--model", model, "--output-format", "json", "--tools", "Read", "--allowedTools", "Read", "--strict-mcp-config",
@@ -92,14 +144,15 @@ enum ClaudeCLI {
         let full = prompt + "\n\nFiles:\n" + paths.map { "- " + $0 }.joined(separator: "\n")
         let (out, err) = try await run(bin, args, stdin: full, timeout: timeout)
         guard let json = try? JSONSerialization.jsonObject(with: Data(out.utf8)) as? [String: Any] else { throw Failure.failed(String((err.isEmpty ? out : err).prefix(300))) }
+        recordUsage(json, model: model, purpose: purpose, started: t0)
         let text = json["result"] as? String ?? ""
         if json["is_error"] as? Bool == true { throw Failure.failed(text.isEmpty ? "Claude stopped with an error." : text) }
         return text
     }
 
     /// Asks and decodes the first JSON object in the answer.
-    static func askJSON<T: Decodable>(_ prompt: String, system: String, as type: T.Type, model: String = "opus") async throws -> T {
-        let text = try await ask(prompt, system: system, model: model)
+    static func askJSON<T: Decodable>(_ prompt: String, system: String, as type: T.Type, model: String = "opus", purpose: String = "other") async throws -> T {
+        let text = try await ask(prompt, system: system, model: model, purpose: purpose)
         guard let data = extractJSON(text) else { throw Failure.badAnswer(String(text.prefix(200))) }
         do { return try JSONDecoder().decode(T.self, from: data) } catch { throw Failure.badAnswer("\(error)") }
     }

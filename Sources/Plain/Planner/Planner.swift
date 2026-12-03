@@ -812,7 +812,7 @@ final class Planner: ObservableObject {
             prompt += "\n\nHow today went: planned \(r.plannedFocus) min of focus, did \(r.actualFocus). Finished: \(r.done.isEmpty ? "nothing logged" : r.done.joined(separator: "; ")). "
             prompt += "Slipped: \(r.slipped.isEmpty ? "nothing" : r.slipped.map { "\($0.title) (\($0.minutes) min planned)" }.joined(separator: "; ")). Carry slipped work into the plan."
         }
-        let ans = try await ClaudeCLI.askJSON(prompt, system: identity.system(Self.system), as: DraftAnswer.self, model: settings.model)
+        let ans = try await ClaudeCLI.askJSON(prompt, system: identity.system(Self.system), as: DraftAnswer.self, model: settings.model, purpose: "plan")
         return build(ans, target: target, events: events, answers: a)
     }
 
@@ -1029,7 +1029,7 @@ final class Planner: ObservableObject {
         these headings: ## Where the time went, ## Done, ## Slipped, ## Noticed. Under 220 words. Use only the facts given.
         """
         var body: String
-        if let text = try? await ClaudeCLI.ask(facts.joined(separator: "\n"), system: system, model: settings.model), !text.isEmpty {
+        if let text = try? await ClaudeCLI.ask(facts.joined(separator: "\n"), system: system, model: settings.model, purpose: "report"), !text.isEmpty {
             body = text
         } else {
             body = "## Where the time went\n" + (r.topApps.map { "- \($0.name): \(Day.duration($0.minutes))" }.joined(separator: "\n"))
@@ -1710,7 +1710,7 @@ final class Planner: ObservableObject {
         titling.insert(c.id)
         let convo = c.messages.prefix(4).map { "\($0.role == .me ? "User" : "\(identity.displayName)"): \($0.text.prefix(400))" }.joined(separator: "\n")
         Task {
-            let raw = try? await ClaudeCLI.ask(convo, system: "Name this conversation in two to six words, like a chat title. Answer with the title only: no quotes, no full stop.", model: "haiku", timeout: 60)
+            let raw = try? await ClaudeCLI.ask(convo, system: "Name this conversation in two to six words, like a chat title. Answer with the title only: no quotes, no full stop.", model: "haiku", timeout: 60, purpose: "title")
             let title = raw?.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "\"'.")) ?? ""
             await MainActor.run {
                 self.titling.remove(c.id)
@@ -1961,7 +1961,7 @@ final class Planner: ObservableObject {
         var steps: [String] = []
         do {
             for round in 0..<rounds {
-                let raw = try await ClaudeCLI.ask(transcript, system: system, model: settings.model)
+                let raw = try await ClaudeCLI.ask(transcript, system: system, model: settings.model, purpose: "chat")
                 guard let data = ClaudeCLI.extractJSON(raw) else { throw ClaudeCLI.Failure.badAnswer(String(raw.prefix(200))) }
                 let answer: ChatAnswer
                 do { answer = try JSONDecoder().decode(ChatAnswer.self, from: data) } catch { throw ClaudeCLI.Failure.badAnswer("\(error)") }

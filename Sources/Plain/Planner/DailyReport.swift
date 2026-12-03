@@ -166,6 +166,6 @@ extension Planner {
         what they got done against the plan, one honest pattern you notice, and one small suggestion for tomorrow. \
         Plain, warm, no hype, no lists, British spelling. Use only the facts given.
         """)
-        return try? await ClaudeCLI.ask(facts, system: system, model: "sonnet", timeout: 90)
+        return try? await ClaudeCLI.ask(facts, system: system, model: "sonnet", timeout: 90, purpose: "report")
     }
 }
