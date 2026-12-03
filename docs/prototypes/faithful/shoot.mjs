@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path'; import { fileURLToPath } from 'node:u
 const here = dirname(fileURLToPath(import.meta.url));
 const sets = {
   plain: ['new', 'c/next4', 'c/next4+open', 'c/next4+panel', 'today', 'calendar', 'tasks', 'tasks/card/c15', 'search'],
+  'plain-blend': ['new', 'new/school+mention', 'c/next4', 'c/next4+panel', 'c/next4+menu', 'today', 'today~new', 'today~next4', 'today/week', 'calendar~school', 'tasks', 'tasks/card/c15', 'chats', 'settings/appearance', 'today+inbox', 'today+search'],
   'plain-notion': ['today', 'c/next4', 'tasks', 'tasks/card/c15', 'calendar', 'plan'],
 };
 const only = process.argv[2]; const themes = (process.argv[3] || 'light,dark').split(',');
@@ -19,9 +20,13 @@ for (const [file, routes] of Object.entries(sets)) {
       await p.goto(`file://${here}/${file}.html?theme=${theme}&r=${Math.random()}#${h === 'search' ? 'today' : h}`); await p.waitForTimeout(700);
       if (extra === 'open') { for (const t of await p.$$('.tool-line')) await t.click(); }
       if (extra === 'panel') await p.click('.artifact');
+      if (extra === 'mention') await p.click('[data-act="mention"]');
+      if (extra === 'menu') await p.click('.titlebtn');
+      if (extra === 'inbox') await p.click('[data-act="inbox"]');
+      if (extra === 'search') { await p.click('[data-act="search"]'); await p.keyboard.type('ecn'); }
       if (h === 'search') { await p.click('[data-act="search"]'); await p.keyboard.type('ecn'); }
       await p.waitForTimeout(400);
-      await p.screenshot({ path: join(here, 'screens', `${file}-${r.replace(/[\/+]/g, '-')}-${theme}.png`) });
+      await p.screenshot({ path: join(here, 'screens', `${file}-${r.replace(/[\/+~]/g, '-')}-${theme}.png`) });
     }
   }
 }
