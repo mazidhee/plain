@@ -26,6 +26,22 @@ struct RangeProposal: Codable, Equatable {
     var summary: String
     /// Set when the calendar or classes changed since it was made.
     var stale: Bool?
+    /// A revised plan: the proposal it revises, made by Plain when something moved.
+    var revisionOf: String?
+    /// pending (waiting for the user), accepted, dismissed, superseded (a newer revision took its place).
+    var revisionState: String?
+    /// What the revision changed against the plan it revises, and why.
+    var changes: [Replanner.Change]?
+    /// What set it off, in a few words each.
+    var triggers: [String]?
+    /// One sentence: "I moved 2 study blocks because ECN 451 moved to Thu 16:30".
+    var headline: String?
+    /// Accepted blocks the revision takes off the calendar when it's applied (moved or no longer needed).
+    var drops: [String]?
+
+    var isRevision: Bool { revisionOf != nil }
+    /// Shown to the user: not a revision they turned down or one a newer revision replaced.
+    var isLive: Bool { revisionState != "dismissed" && revisionState != "superseded" }
 }
 
 enum ProposalStore {
@@ -36,9 +52,9 @@ enum ProposalStore {
     }
     static func save(_ p: RangeProposal) {
         JSONFiles.save(p, to: directory.appendingPathComponent("\(p.id).json"))
-        // Keep the last 20.
+        // Keep the last 30 (revisions included).
         let names = ((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []).filter { $0.hasPrefix("p-") }.sorted()
-        for n in names.dropLast(20) { try? FileManager.default.removeItem(at: directory.appendingPathComponent(n)) }
+        for n in names.dropLast(30) { try? FileManager.default.removeItem(at: directory.appendingPathComponent(n)) }
     }
     static func load(_ id: String) -> RangeProposal? {
         guard let data = try? Data(contentsOf: directory.appendingPathComponent("\(id).json")) else { return nil }
@@ -48,7 +64,7 @@ enum ProposalStore {
     static func latest(covering day: String? = nil) -> RangeProposal? {
         let names = ((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []).filter { $0.hasPrefix("p-") }.sorted(by: >)
         for n in names {
-            guard let p = load(String(n.dropLast(5))) else { continue }
+            guard let p = load(String(n.dropLast(5))), p.isLive else { continue }
             if let day { if p.from <= day && day <= p.to { return p } } else { return p }
         }
         return nil
@@ -71,6 +87,10 @@ extension Planner {
         var classNotes: [String] = []
         var problems: [String] = []
         var fingerprint = ""
+        /// Minutes logged in Tide per day, YYYY-MM-DD.
+        var tideDays: [String: Int] = [:]
+        /// Open Things to-dos' ids (nil when Things didn't answer).
+        var openThings: Set<String>?
     }
 
     static func fingerprint(_ fixed: [RangePlanner.Fixed]) -> String {
@@ -124,7 +144,7 @@ extension Planner {
             }
             // What's already planned stays (or only what happened, when planning afresh).
             for b in kept {
-                r.fixed.append(.init(title: b.title, start: b.start, end: b.end, kind: .planned))
+                r.fixed.append(.init(title: b.title, start: b.start, end: b.end, kind: .planned, id: b.id))
                 keptThings.formUnion([b.thingsID].compactMap { $0 } + (b.items ?? []).map(\.thingsID))
                 if !b.happened && b.end > now { keptTitles.append(b.title.lowercased()) }
                 for c in School.load()?.courses ?? [] where b.kind == .study && School.names(b.title, c.code) { r.studySkip.insert("\(c.code)|\(key)") }
@@ -198,6 +218,7 @@ extension Planner {
         // Things 4.
         let todayIDs = Set(((try? await things.today()) ?? []).map(\.id))
         if let todos = await loadTodos() {
+            r.openThings = Set(todos.map(\.id))
             let ideaWords = ["writing", "ideas", "someday", "reading list", "blog", "essay"]
             let horizon = cal.date(byAdding: .day, value: 7, to: to)!
             let school = (try? await TideAPI.deadlines())?.deadlines ?? []
@@ -297,6 +318,7 @@ extension Planner {
             }
         }
         if let s = summary {
+            r.tideDays = Dictionary(s.days.map { ($0.date, $0.minutes) }, uniquingKeysWith: +)
             r.sources.append("Tide: \(Day.duration(s.totals.inRange)) studied in the last 60 days" + (exams?.window.map { ", exams \($0.start) to \($0.end)" } ?? ""))
             let last14 = s.days.suffix(14).reduce(0) { $0 + $1.minutes }
             if last14 == 0, !(term?.courses.isEmpty ?? true) {
@@ -397,17 +419,42 @@ extension Planner {
         let chosen = p.blocks.filter { b in
             b.state == .proposed && (day.map { b.day == $0 } ?? true) && (ids.isEmpty || ids.contains(b.id) || ids.contains(b.taskID))
         }
-        guard !chosen.isEmpty else { return .fail("Nothing to apply: those blocks are already applied or aren't in this proposal.") }
+        // A revision also takes accepted blocks off: the ones its chosen blocks replace, and work no longer needed.
+        var drop = Set<String>()
+        if p.isRevision {
+            let all = day == nil && ids.isEmpty
+            drop.formUnion(chosen.compactMap(\.replaces))
+            for c in p.changes ?? [] where c.kind == .removed && c.missed != true {
+                if let was = c.was, (p.drops ?? []).contains(was), all || day.map({ d in c.from.map(Day.key) == d }) == true || ids.contains(was) { drop.insert(was) }
+            }
+            if all { drop.formUnion(p.drops ?? []) }
+        }
+        guard !chosen.isEmpty || !drop.isEmpty else { return .fail("Nothing to apply: those blocks are already applied or aren't in this proposal.") }
+        // The days the dropped blocks sit on, from the plans themselves.
+        var dropDays = Set<String>()
+        if !drop.isEmpty, let from = Day.date(p.from), let to = Day.date(p.to) {
+            var d = Calendar.current.startOfDay(for: now) > from ? Calendar.current.startOfDay(for: now) : from
+            while d <= to {
+                if store.load(Day.key(d))?.blocks.contains(where: { drop.contains($0.id) }) == true { dropDays.insert(Day.key(d)) }
+                d = Calendar.current.date(byAdding: .day, value: 1, to: d)!
+            }
+        }
         if let todos = await loadTodos() { await MainActor.run { self.setTodos(todos) } }
         var lines: [String] = [], moved: [String] = [], skippedPast: [String] = []
-        for (key, list) in Dictionary(grouping: chosen, by: \.day).sorted(by: { $0.key < $1.key }) {
+        let byDay = Dictionary(grouping: chosen, by: \.day)
+        for key in Set(byDay.keys).union(dropDays).sorted() {
+            let list = byDay[key] ?? []
             guard let date = Day.date(key) else { continue }
             guard date >= Calendar.current.startOfDay(for: now) else { skippedPast.append(key); continue }
             let evs = await events(on: date)
             let base = store.load(key)
             var plan = DayPlan(day: key)
             plan.answers = base?.answers ?? .init()
-            let existing = (base?.isApproved == true ? base!.blocks : []).filter { !$0.isFixed && $0.state != .removed && (p.keptExisting || $0.happened || $0.start < now) }
+            let existing = (base?.isApproved == true ? base!.blocks : []).filter { !$0.isFixed && $0.state != .removed && !drop.contains($0.id) && (p.keptExisting || $0.happened || $0.start < now) }.map { b -> PlanBlock in
+                // A block the user moved on the calendar stays where they put it.
+                guard let eid = b.eventID, let e = evs.first(where: { $0.id == eid && $0.madeByPlain }), e.start != b.start || e.end != b.end else { return b }
+                var x = b; x.start = e.start; x.end = e.end; return x
+            }
             let fresh = list.filter { b in b.end > now }.map { b -> PlanBlock in
                 let note = [b.reason, b.link].compactMap { $0 }.joined(separator: "\n")
                 return PlanBlock(id: b.id, kind: b.kind, title: b.parts > 1 ? "\(b.title) (\(b.part)/\(b.parts))" : b.title, start: b.start, end: b.end, note: note,
@@ -424,10 +471,19 @@ extension Planner {
                 } else { moved.append("\(b.title) on \(Day.dayLabel(b.start)) didn't fit once the calendar was checked") }
             }
             let checks = await MainActor.run { self.planChecks[key] ?? [] }
-            lines.append("\(Day.dayLabel(date)): \(list.count) block\(list.count == 1 ? "" : "s")" + (checks.filter { $0.hasPrefix("✗") }.isEmpty ? "" : " (" + checks.filter { $0.hasPrefix("✗") }.joined(separator: "; ") + ")"))
-            for i in p.blocks.indices where list.contains(where: { $0.id == p.blocks[i].id }) { p.blocks[i].state = .accepted }
+            let dropped = (base?.blocks ?? []).filter { drop.contains($0.id) }.count
+            lines.append("\(Day.dayLabel(date)): \(list.count) block\(list.count == 1 ? "" : "s")" + (dropped > 0 ? ", \(dropped) taken off" : "")
+                         + (checks.filter { $0.hasPrefix("✗") }.isEmpty ? "" : " (" + checks.filter { $0.hasPrefix("✗") }.joined(separator: "; ") + ")"))
+            for i in p.blocks.indices where list.contains(where: { $0.id == p.blocks[i].id }) {
+                p.blocks[i].state = .accepted
+                // The proposal keeps the time the block really got, so a later look doesn't take the checker's
+                // nudge for the user moving it.
+                if let s = saved?.blocks.first(where: { $0.id == p.blocks[i].id }) { p.blocks[i].start = s.start; p.blocks[i].end = s.end; p.blocks[i].day = Day.key(s.start) }
+            }
             if !p.applied.contains(key) { p.applied.append(key) }
         }
+        for i in p.blocks.indices where drop.contains(p.blocks[i].id) { p.blocks[i].state = .dropped }
+        if p.isRevision { p.revisionState = "accepted" }
         ProposalStore.save(p)
         let where_ = Self.testRun ? "Plain's plan (test run: the calendar isn't touched)" : (writeAccount.map { "your calendar (\($0.name))" } ?? "Plain's plan (no calendar to write to)")
         var text = "Put on \(where_):\n" + lines.map { "- \($0)" }.joined(separator: "\n")
@@ -442,6 +498,10 @@ extension Planner {
     static func describe(_ p: RangeProposal) -> String {
         var out: [String] = []
         out.append("Proposal \(p.id) for \(p.from) to \(p.to): \(p.summary). NOTHING IS ON THE CALENDAR YET. Show the user the plan and the warnings; only after they say yes, call plan_apply with this id (optionally a day or block ids).")
+        if p.isRevision {
+            out.append("REVISED PLAN (\(p.revisionState ?? "pending")) of \(p.revisionOf ?? ""): \(p.headline ?? "")\nChanges (only these differ from the plan it revises; accepting applies them and takes the old blocks off):\n"
+                       + (p.changes ?? []).map { "- " + Replanner.line($0) }.joined(separator: "\n"))
+        }
         if p.stale == true { out.append("STALE: the calendar or classes changed since this was made. Make a new one with plan_range.") }
         out.append("Read: " + p.sources.joined(separator: "; "))
         if !p.problems.isEmpty { out.append("PROBLEMS (tell the user plainly):\n" + p.problems.map { "- \($0)" }.joined(separator: "\n")) }

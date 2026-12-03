@@ -36,6 +36,11 @@ enum RangePlanner {
         var maxPartsPerDay = 2
         /// Things areas that count as work.
         var workAreas = ["work"]
+        /// Days missed work is spread over when it has no later deadline of its own.
+        var catchUpDays = 3
+        /// When the plan has to change, small moves (up to two blocks, within their own day, by up to three
+        /// hours) are made without asking. Off unless the user turns it on.
+        var autoApplySmallMoves = false
 
         static var url: URL { PlainPaths.file("planning.json") }
 
@@ -61,6 +66,8 @@ enum RangePlanner {
         var start: Date
         var end: Date
         var kind: Kind
+        /// The plan block it is, for what's already planned (so a re-plan can tell its own blocks apart).
+        var id: String?
         /// Keeps `buffer` minutes free on both sides (meetings and classes, not travel or routines).
         var buffered: Bool { kind == .event || kind == .class }
     }
@@ -115,6 +122,12 @@ enum RangePlanner {
         var state: State = .proposed
         /// Set when the calendar changed under it after the proposal was made.
         var conflict: String?
+        /// The deadline of the work it belongs to, so a re-plan knows how far it may move.
+        var deadline: Date?
+        /// In a revised plan: the block (already accepted) this one takes the place of.
+        var replaces: String?
+        /// The user moved it on the calendar themselves: a re-plan never moves it.
+        var handPlaced: Bool?
         var minutes: Int { Int(end.timeIntervalSince(start) / 60) }
     }
 
@@ -202,15 +215,22 @@ enum RangePlanner {
 
     // MARK: Placing
 
-    static func place(_ tasks: [Task], fixed: [Fixed], frames: [Frame], rules r: Rules, examFrom: Date? = nil) -> Result {
+    /// `kept`: blocks of an earlier plan that stay where they are (a re-plan): nothing goes on them or their
+    /// break, and their minutes count toward each day's limit.
+    static func place(_ tasks: [Task], fixed: [Fixed], frames: [Frame], rules r: Rules, examFrom: Date? = nil, kept: [Block] = []) -> Result {
         let cal = Calendar.current
         let buf = Double(r.buffer) * 60
         var taken: [(Date, Date)] = fixed.map { $0.buffered ? ($0.start.addingTimeInterval(-buf), $0.end.addingTimeInterval(buf)) : ($0.start, $0.end) }
+        taken += kept.map { $0.anchor ? ($0.start, $0.end) : ($0.start.addingTimeInterval(-buf), $0.end.addingTimeInterval(buf)) }
         var blocks: [Block] = []
         var warnings: [Warning] = []
         var later: [String] = []
         var load: [String: [Bucket: Int]] = [:]
         var partsOn: [String: Int] = [:]
+        for k in kept where !k.anchor {
+            load[k.day, default: [:]][bucket(k.kind), default: 0] += k.minutes
+            partsOn["\(k.taskID)|\(k.day)", default: 0] += 1
+        }
         var left: [String: Int] = Dictionary(tasks.map { ($0.id, $0.minutes) }, uniquingKeysWith: { a, _ in a })
         let frameFor: [String: Frame] = Dictionary(frames.map { (Day.key($0.day), $0) }, uniquingKeysWith: { a, _ in a })
         let order = Dictionary(tasks.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -222,7 +242,7 @@ enum RangePlanner {
             let key = Day.key(s)
             blocks.append(Block(id: "\(t.id)#\(blocks.filter { $0.taskID == t.id }.count + 1)", taskID: t.id, day: key, kind: t.kind,
                                 title: t.title, start: s, end: e, reason: [t.reason, note].compactMap { $0 }.joined(separator: " · "),
-                                link: t.link, thingsID: t.thingsID, course: t.course, anchor: t.anchor))
+                                link: t.link, thingsID: t.thingsID, course: t.course, anchor: t.anchor, deadline: t.deadline))
             // Anchors (meals, routines) need no break after them; work does.
             taken.append((s, t.anchor ? e : e.addingTimeInterval(buf)))
             if !t.anchor { load[key, default: [:]][bucket(t.kind), default: 0] += mins(s, e) }
@@ -301,13 +321,17 @@ enum RangePlanner {
                 let maxC = pick.splittable ? r.maxChunk : want
                 let minC = pick.splittable ? min(r.minChunk, want) : want
                 guard capLeft >= minC else { continue }
-                for g in free(lo, hi) {
+                // A gap that holds the whole chunk first, so work isn't cut into a scrap and a rest when a
+                // single sitting fits later the same day.
+                let whole = min(want, maxC, capLeft)
+                let gaps = free(lo, hi)
+                for g in gaps.filter({ mins($0.0, $0.1) >= whole }) + gaps.filter({ mins($0.0, $0.1) < whole }) {
                     let space = mins(g.0, g.1)
                     var take = min(want, maxC, space, capLeft)
-                    // Never leave a scrap under 15 minutes for later.
-                    let rest = want - take
-                    if rest > 0 && rest < 15 {
-                        if space >= want && capLeft >= want { take = want } else { take -= 15 - rest }
+                    // Never leave a scrap shorter than a chunk for later.
+                    let rest = want - take, least = pick.splittable ? max(15, min(r.minChunk, want / 2)) : 15
+                    if rest > 0 && rest < least {
+                        if space >= want && capLeft >= want { take = want } else { take -= least - rest }
                     }
                     guard take >= minC, take > 0 else { continue }
                     add(pick, g.0, g.0.addingTimeInterval(Double(take) * 60))
@@ -371,7 +395,7 @@ enum RangePlanner {
             let keptMin = inDay.filter { $0.kind == .planned }.reduce(0) { $0 + mins(max(f.lo, $1.start), min(f.hi, $1.end)) }
             let busy = fixed.map { ($0.start, $0.end) }
             let freeMin = DayPlacer.free(busy, lo: f.lo, hi: f.hi).reduce(0) { $0 + mins($1.0, $1.1) } + keptMin
-            let mine = blocks.filter { $0.day == key && !$0.anchor }
+            let mine = (blocks + kept).filter { $0.day == key && !$0.anchor }
             let byB: (Bucket) -> Int = { b in mine.filter { bucket($0.kind) == b }.reduce(0) { $0 + $1.minutes } }
             let planned = keptMin + mine.reduce(0) { $0 + $1.minutes }
             let ratio = freeMin > 0 ? Double(planned) / Double(freeMin) : (planned > 0 ? 2 : 0)

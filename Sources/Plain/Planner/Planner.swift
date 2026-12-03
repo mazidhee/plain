@@ -293,6 +293,7 @@ final class Planner: ObservableObject {
         if own { Heartbeat.tick(self, now: now) }
         checkBacksDue(now)
         captureTick()
+        planWatchTick(now)
         if own { TeamsWatch.tick(self, now: now) }
         ritualsTick(now)
         if own {

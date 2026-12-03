@@ -868,7 +868,7 @@ enum WrenTools {
             await MainActor.run { p.memory.learn([a.s("line")]) }
             return .done("Remembered: \(a.s("line"))")
         },
-    ] + planning
+    ] + planning + replanning
 
     // MARK: Planning 2.0
 
@@ -948,6 +948,9 @@ extension WrenTools {
         case "look_at_day": return "Looking at everything for your day"
         case "plan_range", "plan_proposal": return "Planning your days"
         case "plan_apply": return "Putting the plan on your calendar"
+        case "plan_changes", "plan_recheck": return "Checking your plan"
+        case "plan_dismiss": return "Keeping your plan as it was"
+        case "capture_accept", "capture_dismiss": return "Updating your plan"
         case "workload": return "Checking your workload"
         case "check_back", "cancel_check_back": return "Setting a check-in"
         case "recall": return "Looking through your notes"
