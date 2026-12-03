@@ -405,7 +405,9 @@ final class Harness: ObservableObject {
         default:
             guard let p = planner, WrenTools.named(r.tool) != nil else { MCPBridge.answer(r.id, "No tool \(r.tool).", error: true); return }
             Task {
-                let result = await WrenTools.run(r.tool, args, planner: p)
+                let result = await ArdiaCLI.$sessionKey.withValue(args["_session"] as? String) {
+                    await WrenTools.run(r.tool, args, planner: p)
+                }
                 MCPBridge.answer(r.id, result.text, error: !result.ok)
             }
         }

@@ -128,9 +128,15 @@ enum ArdiaCLI {
     }
     /// Self-tests keep their session state in a folder of their own.
     static var sessionOverride: URL?
+    /// The chat or background task a call comes from (the app passes it as `_session`): each one gets its
+    /// own session folder, so its own tab, and two tasks never drive the same tab.
+    @TaskLocal static var sessionKey: String?
     static var session: URL {
         if let sessionOverride { return sessionOverride }
-        let d = PlainPaths.directory.appendingPathComponent("ardia-session", isDirectory: true)
+        var d = PlainPaths.directory.appendingPathComponent("ardia-session", isDirectory: true)
+        if let key = sessionKey?.filter({ $0.isLetter || $0.isNumber || $0 == "-" }).prefix(64), !key.isEmpty {
+            d = d.appendingPathComponent(String(key), isDirectory: true)
+        }
         try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
         return d
     }

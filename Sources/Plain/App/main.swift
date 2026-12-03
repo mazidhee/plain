@@ -187,7 +187,8 @@ if let bot = argument(after: "--mcp") {
         for r in MCPBridge.pending() {
             let raw = (try? JSONSerialization.jsonObject(with: Data(r.args.utf8)) as? [String: Any]) ?? [:]
             Task {
-                let result = WrenTools.named(r.tool) == nil ? ToolResult.fail("No tool \(r.tool).") : await WrenTools.run(r.tool, raw, planner: planner)
+                let key = (try? JSONSerialization.jsonObject(with: Data(r.args.utf8)) as? [String: Any])?["_session"] as? String
+                let result = WrenTools.named(r.tool) == nil ? ToolResult.fail("No tool \(r.tool).") : await ArdiaCLI.$sessionKey.withValue(key) { await WrenTools.run(r.tool, raw, planner: planner) }
                 MCPBridge.answer(r.id, result.text, error: !result.ok)
             }
         }
