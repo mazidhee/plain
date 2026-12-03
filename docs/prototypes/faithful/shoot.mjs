@@ -6,6 +6,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const sets = {
   plain: ['new', 'c/next4', 'c/next4+open', 'c/next4+panel', 'today', 'calendar', 'tasks', 'tasks/card/c15', 'search'],
   'plain-blend': ['new', 'new/school+mention', 'c/next4', 'c/next4+panel', 'c/next4+menu', 'today', 'today~new', 'today~next4', 'today/week', 'calendar~school', 'tasks', 'tasks/card/c15', 'chats', 'settings/appearance', 'today+inbox', 'today+search'],
+  'plain-own': ['new', 'new/school+mention', 'c/next4', 'c/next4+panel', 'c/next4+menu', 'today', 'today~new', 'today~next4', 'today/week', 'calendar~school', 'tasks', 'tasks/card/c15', 'chats', 'settings/appearance', 'today+inbox', 'today+search'],
   'plain-notion': ['today', 'c/next4', 'tasks', 'tasks/card/c15', 'calendar', 'plan'],
 };
 const only = process.argv[2]; const themes = (process.argv[3] || 'light,dark').split(',');

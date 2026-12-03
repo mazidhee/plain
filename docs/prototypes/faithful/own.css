@@ -1,0 +1,140 @@
+/* Plain's own identity, laid over plain.css + blend.css. Every screen and flow is the blend's; only the look changes.
+   Dark first (Plain's original near-black), Geist for everything, Instrument Serif only for the Today title,
+   the ghost's orange used sparingly, a big pill composer, own icons, the agent characters as faces. */
+:root {
+  --sans: 'Geist', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --display: 'Instrument Serif', Georgia, serif;
+  --reply-font: var(--sans); --reply-size: 15.5px;
+
+  --bg: #FFFFFF; --side: #F7F7F7; --raised: #FFFFFF; --bubble: #F1F1F1;
+  --text: #0A0A0A; --text-2: #0A0A0AC7; --text-3: #0A0A0A85; --text-4: #0A0A0A52;
+  --line: #0A0A0A17; --line-2: #0A0A0A0D; --hover: #0A0A0A0A; --active: #0A0A0A12;
+  --accent: #E0711F; --accent-ink: #FFFFFF;
+  --ink-btn: #0A0A0A; --ink-btn-text: #FFFFFF;
+  --shadow-composer: 0 1px 2px rgba(0,0,0,.04), 0 8px 24px rgba(0,0,0,.05);
+  --shadow-card: 0 0 0 1px #0A0A0A12, 0 1px 2px rgba(0,0,0,.04);
+  --shadow-pop: 0 0 0 1px #0A0A0A14, 0 12px 32px rgba(0,0,0,.12);
+}
+:root[data-theme="dark"] {
+  --bg: #0A0A0A; --side: #0F0F0F; --raised: #161616; --bubble: #1E1E1E;
+  --text: #F5F5F5; --text-2: #F5F5F5C2; --text-3: #F5F5F587; --text-4: #F5F5F552;
+  --line: #F5F5F51A; --line-2: #F5F5F50F; --hover: #F5F5F50D; --active: #F5F5F517;
+  --accent: #F08A3C; --accent-ink: #0A0A0A;
+  --ink-btn: #F5F5F5; --ink-btn-text: #0A0A0A;
+  --shadow-composer: 0 0 0 1px #F5F5F51A, 0 12px 40px rgba(0,0,0,.5);
+  --shadow-card: 0 0 0 1px #F5F5F514;
+  --shadow-pop: 0 0 0 1px #F5F5F51F, 0 16px 48px rgba(0,0,0,.6);
+  --n-grey: #F5F5F514; --n-grey-ink: #F5F5F5C2; --n-grey-dot: #F5F5F580;
+  --n-blue: #4A8FE733; --n-blue-ink: #A9CBF5; --n-blue-dot: #5B9BEA;
+  --n-green: #3FB97033; --n-green-ink: #9EDDB6; --n-green-dot: #3FB970;
+  --n-orange: #F08A3C2E; --n-orange-ink: #F6B98A; --n-orange-dot: #F08A3C;
+  --n-col-grey: #F5F5F505; --n-col-blue: #4A8FE70D; --n-col-orange: #F08A3C0B; --n-col-green: #3FB9700B;
+}
+body { font-family: var(--sans); font-size: 14px; letter-spacing: -.003em; }
+::selection { background: #F08A3C40; }
+svg.i { stroke-width: 1.7; }
+
+/* Sidebar: quieter, rounder, the ghost as the mark */
+.side { width: 264px; border-right-color: var(--line); }
+.word { font: 600 16px/1 var(--sans); letter-spacing: -.02em; display: flex; align-items: center; gap: 9px; }
+.word img { width: 24px; height: 24px; border-radius: 7px; }
+.row { height: 34px; border-radius: 10px; color: var(--text-2); }
+.row.on { background: var(--active); color: var(--text); font-weight: 500; }
+.row .new-ic { background: var(--accent); color: var(--accent-ink); border-radius: 8px; width: 22px; height: 22px; }
+.sec { font-size: 11.5px; letter-spacing: .01em; color: var(--text-4); font-weight: 500; padding-top: 20px; }
+.dot { background: var(--accent); }
+.spin { border-top-color: var(--accent); }
+.acct-av { background: var(--accent); color: var(--accent-ink); }
+.side-foot { border-top-color: var(--line-2); }
+
+/* Agent faces: the ghost characters, one accessory and colour each */
+.ini.face { background: none; padding: 0; overflow: hidden; border-radius: 6px; }
+.ini.face img { width: 100%; height: 100%; display: block; object-fit: cover; }
+.row .ini.face { width: 20px; height: 20px; }
+.card .ini.face { width: 16px; height: 16px; border-radius: 5px; }
+.note .ini.face, .set .ini.face { width: 24px; height: 24px; border-radius: 7px; }
+.pop .mi .ini.face { width: 20px; height: 20px; }
+.agent-face { width: 26px; height: 26px; border-radius: 8px; flex: none; margin-top: 1px; }
+
+/* Home: Plain's ghost, Geist headline, the pill composer */
+.greet { font: 600 30px/1.2 var(--sans); letter-spacing: -.03em; display: flex; flex-direction: column; align-items: center; gap: 18px; font-variation-settings: normal; }
+.greet img { width: 56px; height: 56px; border-radius: 16px; }
+.chip { border-radius: 999px; height: 34px; padding: 0 14px; border-color: var(--line); color: var(--text-2); }
+
+/* The composer is one big pill; it grows into a rounded box when the draft wraps */
+.composer { display: flex; align-items: flex-end; gap: 6px; border-radius: 28px; padding: 8px; border: 1px solid var(--line); background: var(--raised); box-shadow: var(--shadow-composer); }
+.composer:focus-within { border-color: #F5F5F533; }
+:root:not([data-theme="dark"]) .composer:focus-within { border-color: #0A0A0A2E; }
+.composer textarea { flex: 1; min-width: 0; padding: 10px 4px; font: 15.5px/1.45 var(--sans); align-self: center; }
+.composer .comp-row { display: contents; }
+.composer .cbtn { width: 40px; height: 40px; border-radius: 50%; border: 0; color: var(--text-3); flex: none; }
+.composer .cbtn:hover { background: var(--hover); color: var(--text); }
+.composer .model { height: 40px; border-radius: 999px; padding: 0 12px; font-size: 13.5px; color: var(--text-2); flex: none; }
+.composer .model span { display: none; }
+.composer .listening { align-self: center; margin: 0 4px; }
+.composer .sp { display: none; }
+.send { width: 40px; height: 40px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); flex: none; transition: transform .15s cubic-bezier(.2,.8,.2,1); }
+.send:hover { filter: none; transform: scale(1.06); }
+.send svg { width: 20px; height: 20px; stroke-width: 2; }
+.composer .mic { background: var(--active); color: var(--text); }
+.composer .mic.on { background: var(--accent); color: var(--accent-ink); }
+.aside-chat .composer { border-radius: 24px; padding: 6px; }
+.aside-chat .composer .cbtn, .aside-chat .composer .send { width: 34px; height: 34px; }
+.aside-chat .composer .model { height: 34px; padding: 0 8px; font-size: 13px; }
+.aside-chat .composer textarea { font-size: 14px; padding: 7px 2px; }
+.disclaim { color: var(--text-4); }
+
+/* Conversation */
+.msg-user div { background: var(--bubble); border-radius: 22px; padding: 10px 18px; font: 15px/1.5 var(--sans); }
+.msg-ai { font: 400 15.5px/1.72 var(--sans); color: var(--text); }
+.msg-ai b { font-weight: 600; color: var(--text); }
+.tool-line { color: var(--text-3); border-radius: 999px; padding: 4px 10px 4px 8px; }
+.tool-body { border-radius: 14px; background: var(--raised); }
+.tool-body .quote { font: 14.5px/1.6 var(--sans); }
+.artifact { border-radius: 16px; background: var(--raised); }
+.artifact .tile { border-radius: 10px; background: var(--active); color: var(--accent); border: 0; }
+.btn-ink, .btn-line, .btn-new { border-radius: 999px; }
+.btn-ink { padding: 0 16px; }
+.titlebtn, .ghost, .seg, .vtab, .tab { border-radius: 999px; }
+.panel { background: var(--bg); border-left-color: var(--line); }
+.plan-title { font: 600 22px/1.25 var(--sans); letter-spacing: -.02em; }
+.plan-sum { font: 15px/1.6 var(--sans); }
+
+/* Today: the one place a serif appears */
+.page h1 { font: 400 52px/1.05 var(--display); letter-spacing: -.01em; font-variation-settings: normal; margin-top: 40px; }
+.page .prose p { font: 16.5px/1.7 var(--sans); }
+.page h2 { font: 600 17px/1.3 var(--sans); letter-spacing: -.01em; }
+.todo .cb { border-radius: 5px; border-color: var(--text-4); }
+.todo.done .cb { background: var(--text-3); border-color: transparent; }
+:root[data-theme="dark"] .todo .cb svg { color: #0A0A0A; }
+.todo.now .tm { color: var(--accent); font-weight: 500; }
+.caption { font-family: var(--sans); font-style: normal; color: var(--text-4); }
+.cover { height: 220px; }
+:root[data-theme="dark"] .cover { filter: brightness(.82) saturate(.9); }
+
+/* Pages, board, calendar, history, settings */
+.db-head h1, .cal-head h1 { letter-spacing: -.03em; }
+.colm { border-radius: 14px; }
+.card { border-radius: 12px; }
+.peek { border-radius: 16px 0 0 16px; }
+.peek-body h1 { letter-spacing: -.03em; }
+.cal-days .today em { background: var(--accent); color: var(--accent-ink); }
+.ev { border-radius: 6px; }
+.hist-head h1 { font: 600 28px/1.2 var(--sans); letter-spacing: -.03em; }
+.hist-search { border-radius: 999px; }
+.modal { border-radius: 18px; }
+.modal-nav .row { border-radius: 10px; }
+.switch.on { background: var(--accent); }
+.switch.on i { background: #fff; }
+.flyout { border-radius: 16px; }
+.toast { border-radius: 999px; padding: 10px 18px; }
+.pop { border-radius: 14px; }
+.pop .mi { border-radius: 8px; }
+.cmd { border-radius: 20px; }
+.cmd-list .mi { border-radius: 10px; }
+
+/* Composer order: attach and @ on the left, the draft, then model and the action button (Grok-like pill) */
+.composer [data-act="attach"] { order: 0; } .composer [data-act="mention"] { order: 1; }
+.composer textarea { order: 2; } .composer .listening { order: 3; } .composer .model { order: 4; }
+.composer .send, .composer .mic { order: 5; }
+.greet .ini.face { width: 56px; height: 56px; border-radius: 16px; }
