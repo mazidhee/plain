@@ -25,6 +25,8 @@ final class IMessageBridge: ObservableObject {
     /// Texts seen lately, so the sent and received copies of one self-message count once.
     private var recent: [(String, Date)] = []
     let dbPath = (NSHomeDirectory() as NSString).appendingPathComponent("Library/Messages/chat.db")
+    /// One send at a time, so a reply split into a few texts arrives in order.
+    private let sending = DispatchQueue(label: "plain.imessage.send")
 
     init(planner: Planner) {
         self.planner = planner
@@ -209,12 +211,13 @@ final class IMessageBridge: ObservableObject {
         try? FileManager.default.moveItem(at: tmp, to: dir.appendingPathComponent("\(UUID().uuidString).json"))
     }
 
-    /// Sends what Plain left in the outbox, oldest first.
+    /// Sends the oldest text Plain left in the outbox (names start with the time they were written).
+    /// One per tick, so a reply split into a few texts arrives a beat apart, like someone typing.
     func sendOutbox() {
-        let files = ((try? FileManager.default.contentsOfDirectory(at: Self.outbox, includingPropertiesForKeys: [.creationDateKey])) ?? [])
+        let files = ((try? FileManager.default.contentsOfDirectory(at: Self.outbox, includingPropertiesForKeys: nil)) ?? [])
             .filter { $0.pathExtension == "json" }
-            .sorted { ((try? $0.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast) < ((try? $1.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast) }
-        for f in files {
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+        for f in files.prefix(1) {
             defer { try? FileManager.default.removeItem(at: f) }
             guard let d = try? Data(contentsOf: f), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
                   let text = o["text"] as? String, !text.isEmpty else { continue }
@@ -234,7 +237,7 @@ final class IMessageBridge: ObservableObject {
             send "\(escaped)" to participant "\(target)" of svc
         end tell
         """
-        DispatchQueue.global().async {
+        sending.async {
             var err: NSDictionary?
             NSAppleScript(source: script)?.executeAndReturnError(&err)
             if let err {
