@@ -134,12 +134,12 @@ enum ArdiaCLI {
     static let looks: Set<String> = ["open", "goto", "navigate", "visit", "read", "read-urls", "snapshot", "snap", "links", "query", "form",
                                      "get", "text", "tab", "back", "forward", "reload", "refresh", "scroll", "wait", "is", "find", "a11y", "here"]
 
-    static func run(_ args: [String], input: String? = nil, timeout: TimeInterval = 120) -> (ok: Bool, out: String) {
+    static func run(_ args: [String], input: String? = nil, timeout: TimeInterval = 120, directory: URL? = nil) -> (ok: Bool, out: String) {
         guard let bin = binary else { return (false, "The ardia command isn't installed.") }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: bin)
         p.arguments = ["browse"] + args
-        p.currentDirectoryURL = session
+        p.currentDirectoryURL = directory ?? session
         var env = ProcessInfo.processInfo.environment
         env["PATH"] = (env["PATH"] ?? "") + ":/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin"
         p.environment = env

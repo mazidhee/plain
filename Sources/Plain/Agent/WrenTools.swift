@@ -565,13 +565,19 @@ enum WrenTools {
             let r = ArdiaCLI.run(words)
             return r.ok ? .read(r.out, step: "Looking in Ardia") : .fail(r.out)
         },
-        WrenTool(name: "web_act", summary: "Act in the user's own browser (Ardia, signed in) in your background tab: one batch of `ardia browse` steps, one per line, using refs from web_look (click @e10, fill @e11 \"text\", select @e12 Option, check @e13, press Enter, upload @e14 /path). End with form or read to see the result. Steps that submit, register, pay, send or delete only after the user said yes to exactly that.",
+        WrenTool(name: "web_act", summary: "Act in the user's own browser (Ardia, signed in) in your background tab: one batch of `ardia browse` steps, one per line, using refs from web_look (click @e10, fill @e11 \"text\", select @e12 Option, check @e13, press Enter, upload @e14 /path). End with form or read to see the result. When a control you need is disabled or missing, first try the obvious step that would bring it up (press Play on a video, expand a section, scroll, close a dialog or banner, wait for the page to load), look again, and only then report it as a blocker. Steps that submit, register, pay, send or delete only after the user said yes to exactly that.",
                  args: [("steps", "the batch, one step per line"), ("why", "what this does, in a few words, for the user")],
                  effect: .write, unavailable: { _ in ArdiaCLI.binary == nil ? "The ardia command isn't installed" : nil }) { _, a in
             let steps = a.s("steps")
             guard !steps.isEmpty else { return .fail("Give the steps, one per line.") }
             let r = ArdiaCLI.run(["batch", "--bail"], input: steps + "\n", timeout: 300)
             return r.ok ? .done(a.s("why").isEmpty ? "Did it in Ardia" : a.s("why"), r.out) : .fail(r.out)
+        },
+        WrenTool(name: "media_transcribe", summary: "Transcribe a video or audio recording on this Mac, with timestamps, plus frames every few minutes and the names read on screen (meeting tiles, slides). For a Google Drive video, first try Drive's own transcript in the browser (web_look open, web_act press Play, open Transcript, web_look read --scroll -s <panel>); use this when there is none. It downloads through the owner's signed-in browser into Plain's folder, hears it with Apple's on-device speech and reads frames on the Mac: nothing leaves the Mac. Results are kept, so asking again is instant.",
+                 args: [("source", "the recording's link (Google Drive or another page the owner can open) or a file path on the Mac"), ("every?", "minutes between frames, default 2")]) { _, a in
+            let r = await Media.transcribe(a.s("source"), everyMinutes: Double(a.s("every")) ?? 2)
+            guard let result = r.result else { return .fail(r.problem ?? "Couldn't transcribe it.") }
+            return .read(Media.format(result), step: "Transcribed the recording")
         },
         WrenTool(name: "whatsapp_read", summary: "Read a WhatsApp chat or group by name (the user's own WhatsApp on this Mac): its recent messages, oldest first.",
                  args: [("chat", "the chat or group name, or part of it"), ("days?", "how far back, default 3")]) { _, a in

@@ -35,6 +35,7 @@ enum SelfTest {
         schoolChecks()
         agentParts()
         sendChecks()
+        mediaChecks()
         agent()
         misc()
         textingStyle()
