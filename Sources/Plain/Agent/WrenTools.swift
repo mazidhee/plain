@@ -679,7 +679,7 @@ enum WrenTools {
             let photos = files.filter { f in f.path.map { ["jpg", "jpeg", "png", "heic", "webp"].contains(($0 as NSString).pathExtension.lowercased()) } ?? false }
             let missing = files.filter { $0.path == nil }.count
             let pick = Array(photos.prefix(a.int("limit") ?? 40)).reversed()
-            if pick.isEmpty { return .read("\(chat): no photos on this Mac in that time" + (missing > 0 ? " (\(missing) not downloaded: open the chat in WhatsApp to download them)." : ".")) }
+            if pick.isEmpty { return .read("\(chat): no photos on this Mac in that time" + (missing > 0 ? " (\(missing) not downloaded yet: whatsapp_files lists them, and whatsapp_download fetches one)." : ".")) }
             let read = await Documents.transcribe(pick.compactMap(\.path))
             let byPath = Dictionary(read.map { ($0.path, $0.text) }, uniquingKeysWith: { a, _ in a })
             var out = ["\(chat): \(pick.count) photos, \(read.count) read" + (missing > 0 ? ", \(missing) not downloaded" : "")]
@@ -688,14 +688,15 @@ enum WrenTools {
             }
             return .read(out.joined(separator: "\n\n"), step: "Read \(read.count) photos from \(chat)")
         },
-        WrenTool(name: "whatsapp_files", summary: "Files shared in a WhatsApp chat or group (course outlines, PDFs, Word files, images), newest first, with the path on this Mac to open with docs_read.",
+        WrenTool(name: "whatsapp_files", summary: "Files shared in a WhatsApp chat or group (course outlines, PDFs, Word files, images), newest first, with the path on this Mac to open with docs_read. A file not downloaded yet comes with the whatsapp_download call that fetches it.",
                  args: [("chat", "the chat or group name, or part of it"), ("days?", "how far back, default 60")]) { _, a in
             guard let chat = Channels.whatsappChat(named: a.s("chat")) else { return .fail("No WhatsApp chat matches \"\(a.s("chat"))\".") }
             let since = Date().addingTimeInterval(-Double(a.int("days") ?? 60) * 86400)
             guard let files = Channels.whatsappFiles(chat: chat, since: since) else { return .fail("WhatsApp can't be read: Plain needs Full Disk Access.") }
             if files.isEmpty { return .read("\(chat): no files shared in that time.") }
             return .read("\(chat):\n" + files.map { f in
-                "- \(f.title) (\(f.from), \(Day.dayLabel(f.at)))" + (f.path.map { "\n  path: \($0)" } ?? "\n  not downloaded on this Mac: open it in WhatsApp to download it")
+                "- \(f.title) (\(f.from), \(Day.dayLabel(f.at)))" + (f.path.map { "\n  path: \($0)" }
+                    ?? "\n  not downloaded to this Mac yet: call \(WhatsAppDownload.call(chat: chat, file: f.title, message: f.message)), then docs_read the path it returns")
             }.joined(separator: "\n"))
         },
         WrenTool(name: "whatsapp_search", summary: "Search the text of all the user's WhatsApp chats and groups.",
@@ -726,6 +727,10 @@ enum WrenTools {
                     }
                 }
             }
+        },
+        WrenTool(name: "whatsapp_download", summary: "Download a file shared in a WhatsApp chat that isn't on this Mac yet, so docs_read can read it. Use the chat and file (and message id when given) exactly as whatsapp_files lists them. If it's already here it just returns the path; otherwise it opens the chat in the WhatsApp app (search only: it never types in the message box or sends anything), presses the file's download button and waits up to a minute. Returns JSON with path.",
+                 args: [("chat", "the chat or group name as whatsapp_files shows it (or its jid)"), ("file", "the file's name as whatsapp_files lists it"), ("message?", "the message id from whatsapp_files, when given")]) { _, a in
+            await WhatsAppDownload.run(chat: a.s("chat"), message: a.s("message"), file: a.s("file"))
         },
         WrenTool(name: "alert", summary: "Get something in front of the owner now. level normal: a notification. important: a time-sensitive notification and a sound. urgent: also a loud alarm repeating and a card over every app (through Focus and quiet hours) until they press Acknowledge or Snooze 5 min, or you call alert_ack; it stops by itself after 30 minutes. The same key never rings twice at once: raising it again updates the words. Returns JSON {key, level, state, shown}.",
                  args: [("title", "short headline"), ("body", "what happened and what to do"), ("level?", "normal, important or urgent; default normal"), ("key?", "your id for this alert, to update, check or stop it"), ("link?", "a link the card's Open button opens")], effect: .write) { _, a in
@@ -843,7 +848,16 @@ enum WrenTools {
         },
         WrenTool(name: "docs_read", summary: "Read the text of one of the user's documents (PDF, Word, text, Markdown, Pages).",
                  args: [("path", "the file's path")]) { _, a in
-            guard let t = Documents.text(a.s("path")) else { return .fail("Couldn't read \(a.s("path")).") }
+            guard let t = Documents.text(a.s("path")) else {
+                let path = (a.s("path") as NSString).expandingTildeInPath
+                if !FileManager.default.fileExists(atPath: path) {
+                    if path.contains("group.net.whatsapp") {
+                        return .fail("\(path) isn't on this Mac: that WhatsApp file hasn't been downloaded. Call whatsapp_download with its chat and file name (whatsapp_files lists both, with the exact call), then docs_read the path it returns.")
+                    }
+                    return .fail("There's no file at \(path). If it was shared on WhatsApp, whatsapp_files lists it and whatsapp_download fetches it to this Mac.")
+                }
+                return .fail("Couldn't read \(a.s("path")).")
+            }
             return .read(t)
         },
         WrenTool(name: "save_recap", summary: "Save the week's recap as a report for Plain's Recap page (only Plain's own page; nothing is sent). recap is JSON: {\"title\": e.g. \"Divine's Week Recap\", \"lead\": one strong sentence, \"summary\": a short paragraph, \"days\": [{\"name\": \"Monday — Cleared the decks\", \"items\": [{\"title\": the thing, \"tag\"?: school|work|project|life, \"detail\": first sentence is the point, then context}]}], \"next\"?: [{\"title\", \"detail\"}] for the week ahead}.",
@@ -1030,6 +1044,7 @@ extension WrenTools {
         case "mac_context": return "Looking back at your days"
         case "mail_waiting", "search_mail", "read_email": return "Reading your mail"
         case "teams_messages": return "Checking Teams"
+        case "whatsapp_download": return "Downloading it from WhatsApp"
         case "alert", "alert_ack", "alert_status": return "Alerting you"
         case "teams_draft": return "Typing it in Teams"
         case "teams_send": return "Sending on Teams"
