@@ -117,6 +117,7 @@ enum StudyPlanner {
                                            reason: "From Tide's revision plan", source: "tide", due: true))
         }
 
+        var behind: [(Course, String)] = []
         for (index, c) in courses.enumerated() {
             let need = needed(c, r)
             let done = min(need, c.studied)
@@ -156,10 +157,7 @@ enum StudyPlanner {
             status.append(Status(code: c.code, title: c.title, needed: need, done: done, left: left, exam: Day.key(examDay), examKnown: c.exam != nil,
                                  lastDay: Day.key(last), sessions: days.count, everyDays: gapNow, perSession: shown, status: state))
             if c.missed > 0 && left > 0 {
-                warnings.append(.init(id: "behind-\(c.code)", level: .behind, title: "You're behind on \(c.code)",
-                                      detail: "\(c.missed) session\(c.missed == 1 ? "" : "s") didn't happen. I've spread the \(Day.duration(left)) left over the \(days.count) session\(days.count == 1 ? "" : "s") still to come, about \(Day.duration(shown)) each.",
-                                      fixes: [.init(label: "Start one now", ask: "Start a \(c.code) session in Tide now"),
-                                              .init(label: "Add a catch-up", ask: "Add a \(c.code) catch-up session this weekend")]))
+                behind.append((c, "\(c.code): \(c.missed) missed, now about \(Day.duration(shown)) a session for the \(Day.duration(left)) left"))
             }
             guard !tideCourses.contains(c.code) else { continue }
             for (i, d) in days.enumerated() where d >= from && d <= to && !skip.contains("\(c.code)|\(Day.key(d))") {
@@ -174,6 +172,17 @@ enum StudyPlanner {
                                                priority: c.risk >= 3 ? 1 : c.risk == 2 ? 2 : 3, splittable: minutes[i] > r.maxChunk, link: link, course: c.code,
                                                reason: why.joined(separator: " · "), source: "study", due: true))
             }
+        }
+
+        // Missed sessions, said once: what was missed, and how what's left is spread over the sessions to come.
+        if !behind.isEmpty {
+            let codes = behind.map(\.0.code)
+            let names = codes.count == 1 ? codes[0] : codes.dropLast().joined(separator: ", ") + " and " + codes.last!
+            let first = behind.max { $0.0.risk < $1.0.risk }!.0
+            warnings.append(.init(id: "behind-study", level: .behind, title: "You're behind on \(names)",
+                                  detail: "Study sessions didn't happen, so I've spread what's left over the sessions still to come. " + behind.map(\.1).joined(separator: "; ") + ".",
+                                  fixes: [.init(label: "Start \(first.code) now", ask: "Start a \(first.code) session in Tide now"),
+                                          .init(label: "Add a catch-up", ask: "Add a catch-up study session this weekend for \(names)")]))
         }
 
         // Is there room for all of it before the exams, at the daily limit?

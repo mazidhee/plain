@@ -176,6 +176,23 @@ if let bot = argument(after: "--mcp") {
     }
     while !finished { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
     exit(0)
+} else if args.contains("--serve-tools") {
+    // The app's tool calls answered on a copy (PLAIN_DATA_DIR), for testing the app against a scratch engine:
+    // the manifest and the request folder, nothing else (no mail triage, reminders, check-backs or sends).
+    guard ProcessInfo.processInfo.environment["PLAIN_DATA_DIR"] != nil else { print("--serve-tools needs PLAIN_DATA_DIR."); exit(1) }
+    _ = NSApplication.shared
+    let planner = Planner.shared
+    MCPBridge.writeManifest()
+    Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { _ in
+        for r in MCPBridge.pending() {
+            let raw = (try? JSONSerialization.jsonObject(with: Data(r.args.utf8)) as? [String: Any]) ?? [:]
+            Task {
+                let result = WrenTools.named(r.tool) == nil ? ToolResult.fail("No tool \(r.tool).") : await WrenTools.run(r.tool, raw, planner: planner)
+                MCPBridge.answer(r.id, result.text, error: !result.ok)
+            }
+        }
+    }
+    RunLoop.main.run()
 } else if args.contains("--repair-check") {
     // The launch repair on a copy (PLAIN_DATA_DIR): prints today's classes before and after.
     _ = NSApplication.shared
