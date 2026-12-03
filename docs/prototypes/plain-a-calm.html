@@ -719,7 +719,7 @@ function send() {
   conv.insertAdjacentHTML('beforeend', `<div class="msg-u"><div>${v.replace(/</g, '&lt;')}</div></div><div class="msg-p" id="pending"><div class="who">${mono('plain')}<b>Plain</b><span class="num">14:41</span></div><span class="thinking"><i></i><i></i><i></i></span></div>`);
   $('#chatScroll').scrollTop = 1e6;
   setTimeout(() => {
-    $('#pending').innerHTML = `<div class="who">${mono('plain')}<b>Plain</b><span class="num">14:41</span></div><p>Only the RRR. The fee is ₦185,000 and closes Fri 11 Dec. Generating the RRR takes about five minutes on the school portal; I can open it at 15:30, which is already on your plan.</p><div class="approve"><span class="ic">${ic('flag')}</span><span class="t">Open the Remita portal at 15:30</span><span class="d">I’ll fill your matric number and stop before anything is paid.</span><span class="acts"><button class="btn pri sm">Do that</button><button class="btn sec sm">Remind me tonight</button></span></div>`;
+    $('#pending').innerHTML = `<div class="who">${mono('plain')}<b>Plain</b><span class="num">14:41</span></div><p>Only the RRR. The fee is ₦185,000 and closes tomorrow, Fri 4 Dec. Generating the RRR takes about five minutes on the school portal; I can open it at 15:30, which is already on your plan.</p><div class="approve"><span class="ic">${ic('flag')}</span><span class="t">Open the Remita portal at 15:30</span><span class="d">I’ll fill your matric number and stop before anything is paid.</span><span class="acts"><button class="btn pri sm">Do that</button><button class="btn sec sm">Remind me tonight</button></span></div>`;
     $('#pending').removeAttribute('id'); $('#chatScroll').scrollTop = 1e6;
   }, 1100);
 }

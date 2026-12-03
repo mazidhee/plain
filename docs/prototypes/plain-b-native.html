@@ -553,7 +553,7 @@ const P = {
   spark: '<path d="M8 2.5v3M8 10.5v3M2.5 8h3M10.5 8h3M4.2 4.2l1.8 1.8M10 10l1.8 1.8M4.2 11.8 6 10M10 6l1.8-1.8"/>',
 };
 const ic = (n, cls = '') => `<svg class="i ${cls}" viewBox="0 0 16 16" aria-hidden="true">${P[n]}</svg>`;
-const PLAIN_MARK = '<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3.5 10.25a5.5 5.5 0 0 1 11 0z" fill="currentColor"/><rect x="1.25" y="11.75" width="15.5" height="1.6" rx="0.8" fill="currentColor"/><rect x="5" y="14.75" width="8" height="1.6" rx="0.8" fill="currentColor"/></svg>';
+const PLAIN_MARK = '<svg viewBox="0 0 18 18" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M9 2c3.5 0 5.4 2.75 5.75 6.35.2 2.05.75 3.45 1.6 4.6.85 1.15.55 3.05-1.2 3.05H2.85c-1.75 0-2.05-1.9-1.2-3.05.85-1.15 1.4-2.55 1.6-4.6C3.6 4.75 5.5 2 9 2zM7 6.4c-.6 0-1 .72-1 1.6s.4 1.6 1 1.6 1-.72 1-1.6-.4-1.6-1-1.6zm4 0c-.6 0-1 .72-1 1.6s.4 1.6 1 1.6 1-.72 1-1.6-.4-1.6-1-1.6zM4.15 16c-.05-1.1.25-2.05.95-2.75l-.55-.5c-.85.85-1.25 2-1.2 3.25zm9.7 0c.05-1.1-.25-2.05-.95-2.75l.55-.5c.85.85 1.25 2 1.2 3.25z"/></svg>';
 
 const AG = Object.fromEntries(D.agents.map(a => [a.id, a]));
 const agentName = id => id === 'tide' ? 'Tide' : (AG[id]?.name ?? id);
