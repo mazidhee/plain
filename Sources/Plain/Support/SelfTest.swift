@@ -33,6 +33,7 @@ enum SelfTest {
         thinkingChecks()
         schoolChecks()
         agentParts()
+        sendChecks()
         agent()
         misc()
         textingStyle()

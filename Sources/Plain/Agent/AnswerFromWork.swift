@@ -58,29 +58,33 @@ struct TeamsDraft: Codable, Equatable {
 }
 
 enum TeamsReply {
-    /// Opens the chat with the reply typed in (and presses Return once Teams is in front) when we know the
-    /// person's address; for a channel thread, the reply is put on the clipboard and Teams is opened.
+    /// After the owner pressed Send on the card showing this exact reply to a person: types it in their
+    /// Teams chat, reads the box back and sends only what was checked (TeamsSend). When Teams can't be driven, the reply goes
+    /// on the clipboard and Teams opens for the owner to paste it; nothing is sent blind.
     static func send(_ d: TeamsDraft, done: @escaping (Bool, String) -> Void) {
         guard Outbound.allow("Teams", to: d.to, d.text) else { done(true, "Test run: not sent"); return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(d.text, forType: .string)
-        if let email = d.email, var c = URLComponents(string: "msteams://teams.microsoft.com/l/chat/0/0") {
-            c.queryItems = [URLQueryItem(name: "users", value: email), URLQueryItem(name: "message", value: d.text)]
-            if let url = c.url, NSWorkspace.shared.open(url) {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
-                    guard NSWorkspace.shared.frontmostApplication?.localizedName?.lowercased().contains("teams") == true else {
-                        done(false, "Teams opened with the reply ready (it's on your clipboard too). Press Return there to send."); return
-                    }
-                    let src = CGEventSource(stateID: .hidSystemState)
-                    for down in [true, false] { CGEvent(keyboardEventSource: src, virtualKey: 0x24, keyDown: down)?.post(tap: .cghidEventTap) }
-                    done(true, "Sent on Teams to \(d.to)")
-                }
-                return
+        Task.detached {
+            // Only a one-to-one chat (a person with an address): a channel thread's reply would become a new post.
+            let (draft, _, failure) = d.email == nil
+                ? (nil, nil, "It's a reply in a channel thread, which Plain doesn't post itself.")
+                : await TeamsSend.prepare(to: d.to, text: d.text, mentions: [])
+            var outcome: (Bool, String)
+            if let draft {
+                let r = await TeamsSend.send(draft: draft.id, to: draft.to, text: draft.text)
+                outcome = (r.ok && !r.text.hasPrefix("Not sent"), r.step ?? r.text)
+            } else {
+                outcome = (false, "")
+            }
+            let result = outcome
+            await MainActor.run {
+                if draft != nil { done(result.0, result.1); return }
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(d.text, forType: .string)
+                let teams = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.microsoft.teams2") ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.microsoft.teams")
+                if let teams { NSWorkspace.shared.openApplication(at: teams, configuration: .init()) }
+                done(false, "\(failure) The reply to \(d.to) is on your clipboard and Teams is open: paste it in the thread (⌘V) and send.")
             }
         }
-        let teams = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.microsoft.teams2") ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.microsoft.teams")
-        if let teams { NSWorkspace.shared.openApplication(at: teams, configuration: .init()) }
-        done(false, "The reply to \(d.to) is on your clipboard and Teams is open: paste it in the thread (⌘V) and send.")
     }
 }
 

@@ -76,7 +76,7 @@ enum WrenTools {
     static func run(_ name: String, _ raw: [String: Any], planner: Planner) async -> ToolResult {
         guard let t = named(name) else { return .fail("There's no tool called \(name).") }
         if let why = t.unavailable(planner) { return .fail(why) }
-        if Planner.testRun, t.effect == .write, ["add_event", "move_event", "delete_event", "add_todo", "tick_todo", "set_alarm", "cancel_alarm", "carry_over", "keep_awake"].contains(name) {
+        if Planner.testRun, t.effect == .write, ["add_event", "move_event", "delete_event", "add_todo", "tick_todo", "set_alarm", "cancel_alarm", "carry_over", "keep_awake", "teams_draft", "teams_send", "mail_send"].contains(name) {
             return .done("(test run) would \(name): \(Planner.argText(raw))")
         }
         let r = await t.run(planner, Args(raw: raw))
@@ -681,6 +681,22 @@ enum WrenTools {
                 }
             }
         },
+        WrenTool(name: "teams_draft", summary: "Type a Teams message into a chat or channel without sending it: opens it in the Teams app (Teams on the web in Ardia if the app can't), types the text, turns each @Name listed in mentions into a real mention tag picked from Teams' list, and reads the message box back. Returns a draft id. Nothing is sent; teams_send sends it after the owner approves. Read how the owner wrote to them before (teams_messages) and match it.",
+                 args: [("to", "the person, group chat or channel name as Teams shows it"), ("text", "the exact message; write @Full Name where a mention goes"), ("mentions?", "names to tag, comma-separated, each written as @Name in text")], effect: .write) { _, a in
+            await TeamsSend.draft(to: a.s("to"), text: a.s("text"), mentions: a.list("mentions"))
+        },
+        WrenTool(name: "teams_send", summary: "Send the Teams message teams_draft typed and read back, from the owner's own account. Only after the owner approved this exact text. It checks the box still holds it, sends, and looks for it in the thread.",
+                 args: [("draft", "the draft id from teams_draft"), ("to", "the same to as the draft"), ("text", "exactly the draft's text")], effect: .write) { _, a in
+            await TeamsSend.send(draft: a.s("draft"), to: a.s("to"), text: a.s("text"))
+        },
+        WrenTool(name: "mail_send", summary: "Send a new email through Apple Mail from one of its accounts on this Mac (never another connected account), after the owner approved this exact email. Mail checks its copy before sending; then Plain looks for it in Sent.",
+                 args: [("to", "email addresses, comma-separated (find them with search_mail)"), ("cc?", "email addresses, comma-separated"), ("subject", "the subject"), ("body", "the exact email"), ("from?", "the account: Work, Personal or its address; default work")], effect: .write) { p, a in
+            let accounts = await MainActor.run { p.mailAccounts }
+            switch MailSend.plan(to: a.list("to"), cc: a.list("cc"), subject: a.s("subject"), body: a.s("body"), from: a.s("from"), accounts: accounts) {
+            case .no(let why): return .fail("Not sent: \(why)")
+            case .ok(let plan): return await MailSend.send(plan)
+            }
+        },
         WrenTool(name: "save_brief", summary: "Save today's brief for the Today page (only Plain's own page; nothing is sent). brief is JSON: {\"summary\": one warm sentence about the day, \"focus\": [{\"title\", \"why\", \"ask\": what to tell the assistant to start it}] (1-3, the things that matter most), \"needsYou\": [{\"from\", \"what\", \"source\": mail|whatsapp|teams|school}], \"comingUp\": [{\"when\": YYYY-MM-DD, \"what\"}] (next 14 days), \"note\"?: anything else}.",
                  args: [("brief", "the JSON"), ("day?", "YYYY-MM-DD, default today")]) { _, a in
             let raw = a.raw["brief"]
@@ -952,6 +968,9 @@ extension WrenTools {
         case "mac_context": return "Looking back at your days"
         case "mail_waiting", "search_mail", "read_email": return "Reading your mail"
         case "teams_messages": return "Checking Teams"
+        case "teams_draft": return "Typing it in Teams"
+        case "teams_send": return "Sending on Teams"
+        case "mail_send": return "Sending the email"
         case "class_schedule", "whatsapp_chats", "set_class_channel": return "Checking your class channel"
         case "brief": return "Putting the brief together"
         case "meal_plan": return "Planning meals"

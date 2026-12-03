@@ -186,9 +186,12 @@ enum AppleMail {
     }
 
     /// A new email. `send` false opens it in Mail instead.
-    static func compose(account: String, from: String, to: [String], subject: String, text: String, send: Bool, done: @escaping (String?) -> Void) {
-        if send, !Outbound.allow("Mail", to: to.joined(separator: ", "), "\(subject): \(text)") { done(nil); return }
-        let recipients = to.map { "make new to recipient at end of to recipients with properties {address:\"\(esc($0))\"}" }.joined(separator: "\n            ")
+    static func compose(account: String, from: String, to: [String], cc: [String] = [], subject: String, text: String, send: Bool, done: @escaping (String?) -> Void) {
+        if send, !Outbound.allow("Mail", to: (to + cc).joined(separator: ", "), "\(subject): \(text)") { done(nil); return }
+        let recipients = (to.map { "make new to recipient at end of to recipients with properties {address:\"\(esc($0))\"}" }
+            + cc.map { "make new cc recipient at end of cc recipients with properties {address:\"\(esc($0))\"}" }).joined(separator: "\n            ")
+        // Before sending, Mail's own copy is read back: the recipients and subject must be as written.
+        let check = "if (count of to recipients of m) is not \(to.count) or (count of cc recipients of m) is not \(cc.count) or subject of m is not \"\(esc(subject))\" then error \"Mail didn't take the email as written, so it wasn't sent.\""
         let script = """
         tell application "Mail"
             set m to make new outgoing message with properties {subject:"\(esc(subject))", content:"\(esc(text))", visible:\(send ? "false" : "true")}
@@ -196,7 +199,7 @@ enum AppleMail {
                 \(from.isEmpty ? "" : "set sender to \"\(esc(from))\"")
                 \(recipients)
             end tell
-            \(send ? "send m" : "activate")
+            \(send ? check + "\n            send m" : "activate")
         end tell
         """
         run(script, done)
