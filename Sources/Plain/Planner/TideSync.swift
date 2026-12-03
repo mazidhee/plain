@@ -95,6 +95,19 @@ enum TideSync {
                 // A Tide Learn block names its item, not a course or a School block (its `block` is Plain's own id).
                 let item = LearnPlanner.itemID(l)
                 let course = item == nil ? courses.first { School.names(b.title, $0) } : nil
+                let items = LearnPlanner.itemIDs(l)
+                if items.count > 1 {
+                    // A grouped sitting: each item in it, one after another, sharing the block's minutes.
+                    let each = max(5, b.minutes / items.count)
+                    for (i, it) in items.enumerated() {
+                        let s = b.start.addingTimeInterval(Double(i * each) * 60)
+                        let got = studied(start: s, end: s.addingTimeInterval(Double(each) * 60), sessions: sessions)
+                        out.append(.init(id: i == 0 ? b.id : "\(b.id)~\(i + 1)", date: Day.key(s), start: Day.hhmm(s), minutes: each, course: nil,
+                                         topic: nil, link: l, tideBlock: nil, learnItem: it,
+                                         state: state(b, studied: minutes, now: now), studied: s <= now ? got : nil))
+                    }
+                    continue
+                }
                 out.append(.init(id: b.id, date: Day.key(b.start), start: Day.hhmm(b.start), minutes: max(5, b.minutes), course: course,
                                  topic: item == nil ? parts.topic : nil, link: l, tideBlock: item == nil ? parts.block : nil, learnItem: item,
                                  state: state(b, studied: minutes, now: now), studied: b.start <= now ? minutes : nil))

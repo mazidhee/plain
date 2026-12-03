@@ -53,6 +53,55 @@ enum LearnPlanner {
         return q.first { $0.name == "item" }?.value.flatMap { $0.isEmpty ? nil : $0 }
     }
 
+    /// Every Learn item a block's link names: a grouped block names its first item and the rest as `with`.
+    static func itemIDs(_ link: String?) -> [String] {
+        guard let first = itemID(link), let q = URLComponents(string: link!)?.queryItems else { return [] }
+        return [first] + q.filter { $0.name == "with" }.compactMap { $0.value.flatMap { $0.isEmpty ? nil : $0 } }
+    }
+
+    // MARK: Grouping
+
+    /// Small Learn items in a row become one coherent sitting: "Tide Learn · Dicts, sets, functions" for 50
+    /// minutes instead of three fragments with breaks between. Items keep Tide's order and their own minutes
+    /// (the breaks between them go: it's one sitting); the block links to the first and names the rest, so
+    /// Tide still hears about each item. A group holds at most `maxChunk` minutes.
+    static func group(_ blocks: [RangePlanner.Block], rules r: RangePlanner.Rules, small: Int = 30) -> [RangePlanner.Block] {
+        let sorted = blocks.sorted { $0.start < $1.start }
+        var out: [RangePlanner.Block] = []
+        var run: [RangePlanner.Block] = []
+        func isSmall(_ b: RangePlanner.Block) -> Bool { b.taskID.hasPrefix("learn-") && b.parts == 1 && b.minutes <= small && itemID(b.link) != nil }
+        func flush() {
+            defer { run = [] }
+            guard run.count > 1 else { out += run; return }
+            var g = run[0]
+            let total = run.reduce(0) { $0 + $1.minutes }
+            g.end = g.start.addingTimeInterval(Double(total) * 60)
+            let names = run.map { short($0.title) }
+            g.title = "Tide Learn · " + names.enumerated().map { i, n in i == 0 ? n : n.prefix(1).lowercased() + n.dropFirst() }.joined(separator: ", ")
+            g.link = run.dropFirst().reduce(run[0].link ?? "") { l, b in l + "&with=" + StudyPlanner.encode(itemID(b.link) ?? "") }
+            g.reason = "From Tide Learn · \(run.count) items in one sitting: " + run.map(\.title).joined(separator: "; ")
+            out.append(g)
+        }
+        for b in sorted {
+            if isSmall(b), let last = run.last, last.day == b.day,
+               b.start.timeIntervalSince(last.end) <= Double(r.buffer + 5) * 60,
+               run.reduce(0, { $0 + $1.minutes }) + b.minutes <= r.maxChunk {
+                run.append(b)
+                continue
+            }
+            flush()
+            if isSmall(b) { run = [b] } else { out.append(b) }
+        }
+        flush()
+        return out.sorted { $0.start < $1.start }
+    }
+
+    /// A Learn title without its kind in front ("Lesson: Dicts" → "Dicts").
+    static func short(_ title: String) -> String {
+        let t = title.replacingOccurrences(of: "^(lesson|review|practice|maths?|problem|reading)\\s*[:·-]\\s*", with: "", options: [.regularExpression, .caseInsensitive])
+        return t.isEmpty ? title : t
+    }
+
     static func week(_ weeks: [TideAPI.LearnWeek]) -> Week {
         var w = Week()
         var seen = Set<String>()
@@ -133,6 +182,7 @@ enum LearnPlanner {
             }
             var cap = min(budgets[key] ?? list.reduce(0) { $0 + $1.minutes }, max(0, r.studyTotalMaxPerDay - (study[key] ?? 0)))
             if exam { cap = min(cap, r.learnMaxInExams) }
+            if f.light < 1 { cap = Int(Double(cap) * f.light) }
             let free = DayPlacer.free(taken, lo: wl, hi: wh).reduce(0) { $0 + RangePlanner.mins($1.0, $1.1) }
             cap = min(cap, free)
             // Too much for the day: the least important go first.
@@ -270,13 +320,14 @@ enum LearnPlanner {
         var missedItems = Set<String>()
         for var b in base.sorted(by: { $0.start < $1.start }) where b.state != .dropped && !c.gone.contains(b.id) {
             let id = String(b.taskID.dropFirst("learn-".count))
+            let all = Set([id] + itemIDs(b.link))
             if let m = c.handMoved[b.id] { b.start = m.start; b.end = m.end; b.day = Day.key(m.start); b.handPlaced = true }
             if b.end <= now {
                 out.keep.append(b)
-                if c.happened.contains(b.id) { covered.insert(id) } else { missedItems.insert(id) }
+                if c.happened.contains(b.id) { covered.formUnion(all) } else { missedItems.formUnion(all) }
                 continue
             }
-            if b.start < now || b.handPlaced == true || week == nil { out.keep.append(b); covered.insert(id); continue }
+            if b.start < now || b.handPlaced == true || week == nil { out.keep.append(b); covered.formUnion(all); continue }
             guard let item = items[id], !item.done else {
                 let why = items[id]?.done == true ? "done in Tide" : "Tide took it off its week"
                 if b.state == .accepted { out.drops.append(b.id) } else if let rep = b.replaces { out.drops.append(rep) }
@@ -292,7 +343,7 @@ enum LearnPlanner {
                 continue
             }
             out.keep.append(b)
-            covered.insert(id)
+            covered.formUnion(all)
         }
         guard let week else { return out }
         let today = Calendar.current.startOfDay(for: now)

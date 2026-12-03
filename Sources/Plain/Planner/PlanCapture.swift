@@ -7,7 +7,7 @@ import Foundation
 /// Mac); `parse` is pure.
 enum PlanCapture {
     struct Item: Codable, Equatable, Identifiable {
-        enum Kind: String, Codable { case test, deadline, classChange, request }
+        enum Kind: String, Codable { case test, deadline, classChange, request, meetingMove }
         var id: String
         var kind: Kind
         /// What it would be called in Things or on the calendar.
@@ -195,13 +195,27 @@ enum PlanCapture {
             let title = "\(what) moved" + (p.map { " to \($0)" } ?? "") + (at.isEmpty ? "" : (p == nil ? " to " : ", ") + at)
             return item(.classChange, title, place: p)
         }
+        // A meeting moved or cancelled (Teams, mail): "moved the sync to 15:00", "standup is now 3pm".
+        let meeting = first("\\b(sync|stand-?up|meeting|call|1:1|one-on-one|demo|review|check-?in|catch-?up|retro|huddle)\\b", lower)
+        if !isClass, let mw = meeting, moved || cancelled || has("\\b(push|pushed|move|is now|now at)\\b", lower), cancelled || time != nil {
+            let word = mw[1].lowercased()
+            let who = from.components(separatedBy: " · ").first ?? from
+            let title = cancelled && !moved ? "\(word.prefix(1).uppercased() + word.dropFirst()) cancelled" + (when.map { " \(label($0))" } ?? "")
+                : "\(word.prefix(1).uppercased() + word.dropFirst()) moved to " + [when.map(label), time?.0].compactMap { $0 }.joined(separator: " ")
+            var i = item(.meetingMove, title, place: place(in: clean), cancelled: cancelled && !moved ? true : nil)
+            i.from = who
+            i.course = word
+            return i
+        }
         // A test date.
         if let t = test, when != nil, !has("\\b(results?|scores?|graded|marks)\\b", lower) {
             let word = t[1].lowercased().hasPrefix("quiz") ? "quiz" : t[1].lowercased().hasPrefix("exam") ? "exam" : "test"
             return item(.test, [code, word].compactMap { $0 }.joined(separator: " "), place: place(in: clean))
         }
         // An assignment or submission deadline.
-        if due, when != nil {
+        // A polite ask to the owner ("could you send the report by Friday") is a request, not a class deadline.
+        let asked = requests && has("\\b(can you|could you|would you|can u|could u|pls|please|plz|kindly|need you to)\\b", lower)
+        if due, when != nil, !asked {
             let h = how(in: clean)
             if !has("\\b(assignments?|term paper|essay|project|report|homework|coursework)\\b", lower), let f = first("\\bthe ([\\w' ]{3,40}?) form\\b", clean) {
                 return item(.deadline, "Fill out the \(f[1]) form", how: h)
@@ -279,6 +293,10 @@ enum PlanCapture {
             let who = n.from.components(separatedBy: " · ").first ?? n.from
             if let i = parse(n.text, sent: n.at, app: "Teams", chat: nil, from: who, agent: "work", requests: true, me: me) { found.append(i) }
         }
+        // Mail waiting on the owner: what the subject and the start of the message say.
+        for m in await MainActor.run(body: { p.openMail }) where m.received >= since {
+            if let i = parse("\(m.subject). \(m.snippet)", sent: m.received, app: "Mail", chat: nil, from: m.from, agent: "work", requests: true, me: me) { found.append(i) }
+        }
         return found
     }
 
@@ -291,6 +309,7 @@ enum PlanCapture {
         case .deadline: offer = "a to-do with the deadline \(when)"
         case .classChange: offer = i.cancelled == true ? "the class taken off the plan" : "an event at the new time"
         case .request: offer = "a to-do" + (when.isEmpty ? "" : " due \(when)")
+        case .meetingMove: offer = i.cancelled == true ? "the time freed on the plan" : "the plan moved around the new time"
         }
         return "[\(i.agent)] \(i.title)\(when.isEmpty ? "" : ", \(when)") → \(offer). From \(from): \"\(i.quote.prefix(160))\" id=\(i.id)"
     }

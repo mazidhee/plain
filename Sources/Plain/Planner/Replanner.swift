@@ -106,7 +106,7 @@ enum Replanner {
                                           detail: "You put it at \(Day.hhmm(b.start)) on \(Day.dayLabel(b.start)), and it now clashes with \(f.title). I left it where you put it.",
                                           fixes: [.init(label: "Move it for me", ask: "Move \(b.title) on \(Day.dayLabel(b.start)) so it doesn't clash with \(f.title)")]))
                 } else {
-                    released.append((b, "\(f.title) is \(Day.dayLabel(f.start)) \(Day.range(f.start, f.end)) now", false))
+                    released.append((b, f.why ?? "\(f.title) is \(Day.dayLabel(f.start)) \(Day.range(f.start, f.end)) now", false))
                 }
                 continue
             }

@@ -159,6 +159,21 @@ enum WrenTools {
                     if let n = b.note { o["note"] = n }
                     return o
                 }
+                // The flow: what's planned and proposed, with the gaps between labelled (breaks, transitions, free
+                // time), from waking to bed, so the day reads as one continuous plan.
+                let (wakeAt, bedAt) = await MainActor.run { (p.profile.isEmpty ? p.settings.dayStart : p.profile.wake, p.profile.isEmpty ? p.settings.dayEnd : p.profile.bed) }
+                if d >= Calendar.current.startOfDay(for: Date()), let wake = Day.at(d, wakeAt), let bed = Day.at(d, bedAt) {
+                    var busy = blocks.map { DayFlow.Busy(title: $0.title, start: $0.start, end: $0.end, focus: [.study, .work, .focus, .class].contains($0.kind)) }
+                    if let prop = ProposalStore.latest(covering: key) {
+                        busy += prop.blocks.filter { $0.day == key && $0.state == .proposed && $0.conflict == nil }
+                            .map { DayFlow.Busy(title: $0.title, start: $0.start, end: $0.end, focus: [.study, .work, .focus].contains($0.kind)) }
+                    }
+                    let rules = RangePlanner.Rules.load()
+                    for f in DayFlow.fill(busy, from: wake, to: bed, buffer: rules.buffer, breakAfter: rules.breakAfter, breakMinutes: rules.breakMinutes) {
+                        items.append(["id": "flow-\(key)-\(Int(f.start.timeIntervalSince1970))", "title": f.title, "kind": f.kind.rawValue, "start": iso.string(from: f.start),
+                                      "end": iso.string(from: f.end), "fill": true, "fromCalendar": false, "planned": false])
+                    }
+                }
                 items += evs.filter(\.isAllDay).map { ["id": $0.id, "title": $0.title, "kind": "allday", "start": iso.string(from: $0.start), "end": iso.string(from: $0.end), "allDay": true, "fromCalendar": true, "planned": false] }
                 days.append(["day": key, "items": items])
                 d = next
@@ -960,6 +975,18 @@ enum WrenTools {
             guard let (from, to) = range(a) else { return .fail("Give from and to as days (at most 21 days), or from and days.") }
             let proposal = await p.planRange(from: from, to: to, fresh: a.bool("fresh", default: false))
             return a.s("format") == "json" ? .read(Planner.json(proposal)) : .read(Planner.describe(proposal), step: "Planned \(Day.dayLabel(from)) to \(Day.dayLabel(to)) as a proposal")
+        },
+        WrenTool(name: "plan_month", summary: "Plan the month with foresight: the next 7 days in full detail as a proposal (every minute from waking to bed accounted for: work, study, classes, travel, meals, breaks, free time), and the whole month as an outline: each day's classes, meetings, holidays (Christmas, New Year, Nigerian public holidays, the university's break), deadlines (Things, Tide School, the chats, the exams) and budgets for study, Tide Learn, work and personal time, lighter on holidays and ramping up into the exams. Nothing is written to the calendar; the detailed days are accepted on the Calendar page (plan_apply). cached:true returns the saved month without planning again.",
+                 args: [("from?", "first day, default today"), ("days?", "how many days, default 30"), ("fresh?", "true to replan the detailed days from scratch"),
+                        ("cached?", "true: the saved month plan as it is"), ("format?", "json for the app; default words")]) { p, a in
+            if a.bool("cached", default: false) {
+                guard let o = MonthPlanner.load() else { return a.s("format") == "json" ? .read("null") : .read("No month plan yet. Make one with plan_month.") }
+                return a.s("format") == "json" ? .read(MonthPlanner.json(o)) : .read(MonthPlanner.describe(o))
+            }
+            let from = a.s("from").isEmpty ? Date() : (day(a.s("from")) ?? Date())
+            let (o, proposal) = await p.planMonth(from: from, days: Int(a.s("days")) ?? 30, fresh: a.bool("fresh", default: false))
+            return a.s("format") == "json" ? .read(MonthPlanner.json(o))
+                : .read(MonthPlanner.describe(o) + "\n\nTHE DETAILED DAYS:\n" + Planner.describe(proposal), step: "Planned the month from \(Day.dayLabel(from))")
         },
         WrenTool(name: "plan_proposal", summary: "The latest plan proposal (or one by id, or the newest covering a day), checked against the calendar now: says if it's stale and which blocks now clash.",
                  args: [("id?", "proposal id"), ("day?", "a day it should cover"), ("format?", "json for the app; default words")]) { p, a in

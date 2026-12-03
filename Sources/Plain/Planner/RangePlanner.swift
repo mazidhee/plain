@@ -45,6 +45,22 @@ enum RangePlanner {
         /// When the plan has to change, small moves (up to two blocks, within their own day, by up to three
         /// hours) are made without asking. Off unless the user turns it on.
         var autoApplySmallMoves = false
+        /// Energy: hard study goes in the focus hours, light admin (to-dos, replies) after lunch.
+        var focusFrom = "08:00", focusTo = "12:30"
+        var adminFrom = "13:30", adminTo = "16:30"
+        /// A labelled break after this many minutes of focus in a row (fewer, well-placed breaks).
+        var breakAfter = 90
+        var breakMinutes = 15
+        /// Days planned in detail; the rest of a month plan is coarse (budgets and key blocks).
+        var detailDays = 7
+        /// Deep work a day on urgent work (the rest of the day is learning and other things).
+        var deepWorkPerDay = 150
+        /// The owner's own holidays and breaks (over the built-in ones); empty breaks keep Plain's guess.
+        var holidays: [Holidays.Entry]? = nil
+        var breaks: [Holidays.Break]? = nil
+        /// Family time on holidays, and how light a light day is (fraction of the usual study and work).
+        var familyFrom = "12:00", familyTo = "18:00"
+        var lightDay = 0.5
 
         static var url: URL { PlainPaths.file("planning.json") }
 
@@ -72,12 +88,20 @@ enum RangePlanner {
         var kind: Kind
         /// The plan block it is, for what's already planned (so a re-plan can tell its own blocks apart).
         var id: String?
+        /// Why it is where it is when a message moved it: "Leke moved the sync to 15:00 on Teams".
+        var why: String? = nil
         /// Keeps `buffer` minutes free on both sides (meetings and classes, not travel or routines).
         var buffered: Bool { kind == .event || kind == .class }
     }
 
     /// The usable part of a day: after the morning routine, before the wind-down (and not before now).
-    struct Frame: Equatable { var day: Date; var lo: Date; var hi: Date }
+    struct Frame: Equatable {
+        var day: Date; var lo: Date; var hi: Date
+        /// How much of the usual study and work the day takes (a light day like Christmas Eve: 0.5; a holiday: 0.25).
+        var light: Double = 1
+        /// A public holiday or family day: no work is placed.
+        var noWork = false
+    }
 
     /// A piece of work to place.
     struct Task: Codable, Equatable, Identifiable {
@@ -198,7 +222,7 @@ enum RangePlanner {
         switch b {
         case .study: (from, to) = (r.studyFrom, r.studyTo)
         case .work:
-            guard r.workDays.contains(Calendar.current.component(.weekday, from: f.day)) else { return nil }
+            guard !f.noWork, r.workDays.contains(Calendar.current.component(.weekday, from: f.day)) else { return nil }
             (from, to) = (r.workFrom, r.workTo)
         case .personal: (from, to) = (r.personalFrom, r.personalTo)
         }
@@ -207,7 +231,11 @@ enum RangePlanner {
         return hi > lo ? (lo, hi) : nil
     }
 
-    static func cap(_ b: Bucket, on day: Date, _ r: Rules, examFrom: Date?) -> Int {
+    static func cap(_ b: Bucket, on day: Date, _ r: Rules, examFrom: Date?, light: Double = 1) -> Int {
+        Int(Double(baseCap(b, on: day, r, examFrom: examFrom)) * light)
+    }
+
+    static func baseCap(_ b: Bucket, on day: Date, _ r: Rules, examFrom: Date?) -> Int {
         switch b {
         case .study:
             if let e = examFrom, let d = Calendar.current.dateComponents([.day], from: day, to: e).day, d <= r.nearExamDays { return r.studyMaxNearExams }
@@ -215,6 +243,29 @@ enum RangePlanner {
         case .work: return r.workMaxPerDay
         case .personal: return r.personalMaxPerDay
         }
+    }
+
+    // MARK: Energy
+
+    /// The order to try a day's gaps in: one that holds the whole chunk before a scrap, and within those the
+    /// hours the work suits first: hard study in the focus hours, light admin after lunch. A gap that starts
+    /// before the preferred hours is used from where they start, so the morning is kept for focus.
+    static func energyOrder(_ gaps: [(Date, Date)], kind: BlockKind, whole: Int, day: Date, _ r: Rules) -> [(Date, Date)] {
+        let pref: (Date, Date)? = {
+            switch kind {
+            case .study, .focus: return Day.at(day, r.focusFrom).flatMap { a in Day.at(day, r.focusTo).map { (a, $0) } }
+            case .todo: return Day.at(day, r.adminFrom).flatMap { a in Day.at(day, r.adminTo).map { (a, $0) } }
+            default: return nil
+            }
+        }()
+        let fits = gaps.filter { mins($0.0, $0.1) >= whole }, scraps = gaps.filter { mins($0.0, $0.1) < whole }
+        guard let (pa, pb) = pref else { return fits + scraps }
+        var inside: [(Date, Date)] = [], rest: [(Date, Date)] = []
+        for g in fits {
+            let s = max(g.0, pa)
+            if s < pb, mins(s, g.1) >= whole { inside.append((s, g.1)) } else { rest.append(g) }
+        }
+        return inside + rest + scraps
     }
 
     // MARK: Placing
@@ -264,7 +315,7 @@ enum RangePlanner {
                 guard let (wl, wh) = window(bucket(t.kind), f, r) else { return sum }
                 let a = max(wl, t.notBefore ?? wl), b = min(wh, t.deadline ?? wh)
                 guard b > a else { return sum }
-                let capLeft = cap(bucket(t.kind), on: f.day, r, examFrom: examFrom) - (load[Day.key(f.day)]?[bucket(t.kind)] ?? 0)
+                let capLeft = cap(bucket(t.kind), on: f.day, r, examFrom: examFrom, light: f.light) - (load[Day.key(f.day)]?[bucket(t.kind)] ?? 0)
                 return sum + min(max(0, capLeft), free(a, b).reduce(0) { $0 + mins($1.0, $1.1) })
             }
         }
@@ -319,7 +370,7 @@ enum RangePlanner {
                 let key = Day.key(f.day), b = bucket(pick.kind)
                 guard (partsOn["\(pick.id)|\(key)"] ?? 0) < (pick.splittable ? r.maxPartsPerDay : 1),
                       let (wl, wh) = window(b, f, r) else { continue }
-                let capLeft = cap(b, on: f.day, r, examFrom: examFrom) - (load[key]?[b] ?? 0)
+                let capLeft = cap(b, on: f.day, r, examFrom: examFrom, light: f.light) - (load[key]?[b] ?? 0)
                 let lo = max(wl, pick.notBefore ?? wl), hi = min(wh, pick.deadline ?? wh)
                 guard hi > lo else { continue }
                 let maxC = pick.splittable ? r.maxChunk : want
@@ -328,8 +379,8 @@ enum RangePlanner {
                 // A gap that holds the whole chunk first, so work isn't cut into a scrap and a rest when a
                 // single sitting fits later the same day.
                 let whole = min(want, maxC, capLeft)
-                let gaps = free(lo, hi)
-                for g in gaps.filter({ mins($0.0, $0.1) >= whole }) + gaps.filter({ mins($0.0, $0.1) < whole }) {
+                let gaps = energyOrder(free(lo, hi), kind: pick.kind, whole: whole, day: f.day, r)
+                for g in gaps {
                     let space = mins(g.0, g.1)
                     var take = min(want, maxC, space, capLeft)
                     // Never leave a scrap shorter than a chunk for later.

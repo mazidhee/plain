@@ -34,6 +34,7 @@ extension Planner {
     }
 
     func planWatchTick(_ now: Date) {
+        monthTick(now)
         guard !isPreview, !PlanWatch.busy, awake(now) else { return }
         let s = Replanner.loadWatch()
         if let last = s.lastCheck, now.timeIntervalSince(last) < 10 * 60, now >= last { return }
@@ -150,6 +151,13 @@ extension Planner {
             }
         }
 
+        // What a message changed (a class cancelled, a meeting moved) is said with the revision, once: only
+        // messages found since the plan was made.
+        let fresh = Set(PlanCapture.load().filter { ($0.found ?? $0.at) > base.made }.map { PlanSignals.source($0) })
+        let told = r.signalChanges.filter { c in fresh.contains { c.why.contains($0) } }
+        if !told.isEmpty, !rev.changes.isEmpty || told.contains(where: { $0.kind == .removed }) {
+            rev.changes = (rev.changes + told).sorted { ($0.to ?? $0.from ?? .distantPast) < ($1.to ?? $1.from ?? .distantPast) }
+        }
         if rev.changes.isEmpty {
             s.pendingKey = nil; s.pendingSince = nil
             if let missedDay { s.missedDone = missedDay }
@@ -160,7 +168,7 @@ extension Planner {
         let key = Replanner.key(rev.changes)
         if let p = pending, Replanner.key(p.changes ?? []) == key { if let missedDay { s.missedDone = missedDay }; return p }
         let soon = now.addingTimeInterval(2 * 3600)
-        let urgent = rev.changes.contains { ($0.from ?? $0.to ?? .distantFuture) < soon && ($0.from ?? $0.to ?? .distantPast) > now }
+        let urgent = !told.isEmpty || rev.changes.contains { ($0.from ?? $0.to ?? .distantFuture) < soon && ($0.from ?? $0.to ?? .distantPast) > now }
         guard force || Replanner.decide(&s, key: key, now: now, urgent: urgent || missedSince != nil) else { return pending }
         if force { s.lastKey = key; s.lastAt = now }
         if let missedDay { s.missedDone = missedDay }
@@ -187,6 +195,7 @@ extension Planner {
         revision.triggers = triggers
         revision.headline = headline
         revision.drops = rev.drops
+        revision.flow = Self.flow(frames: r.frames, fixed: r.fixed, blocks: older + rev.blocks, rules: rules)
         if var p = pending { p.revisionState = "superseded"; ProposalStore.save(p) }
         ProposalStore.save(revision)
         ClaudeCLI.log("plan revised: \(headline)")
@@ -235,6 +244,8 @@ extension Planner {
         let source = "From \(item.app)\(item.chat.map { " (\($0))" } ?? ""), \(item.from), \(Day.dayLabel(item.at)) \(Day.hhmm(item.at)): \"\(item.quote)\""
         var did: String
         switch item.kind {
+        case .meetingMove:
+            did = "Noted: \(item.title). The plan goes around the new time"
         case .classChange:
             guard item.cancelled != true else { did = "Noted: \(item.title)"; break }
             guard let d = item.day.flatMap(Day.date), let t = item.time, let s = Day.at(d, t) else { return .fail("It doesn't say when, so there's no time to put on the calendar.") }

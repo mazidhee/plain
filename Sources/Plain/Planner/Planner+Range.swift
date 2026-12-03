@@ -40,6 +40,9 @@ struct RangeProposal: Codable, Equatable {
     var headline: String?
     /// Accepted blocks the revision takes off the calendar when it's applied (moved or no longer needed).
     var drops: [String]?
+    /// The detailed days as one continuous flow: the transitions, breaks and free time between everything,
+    /// labelled, from waking to bed. Shown, never written to the calendar.
+    var flow: [DayFlow.Item]?
 
     var isRevision: Bool { revisionOf != nil }
     /// Shown to the user: not a revision they turned down or one a newer revision replaced.
@@ -101,6 +104,11 @@ extension Planner {
         var keptStudy: [String: Int] = [:]
         var focus = LearnPlanner.Focus(from: 480, to: 660, learned: false)
         var windowEnd: Date?
+        /// What the messages changed, in a line each, and as changes to tell the owner about.
+        var signals: [String] = []
+        var signalChanges: [Replanner.Change] = []
+        /// Things to-dos from Tide (tagged tide), by task id: title, and whether it's Learn's week plan or the drill.
+        var tideTodos: [String: (title: String, learning: Bool, drill: Bool)] = [:]
         var examWindow: (Date, Date)? { windowStart.flatMap { s in windowEnd.map { (s, $0) } } }
     }
 
@@ -131,7 +139,17 @@ extension Planner {
             let kept = (existing?.isApproved == true ? existing!.blocks : []).filter { b in
                 b.source == .wren && b.state != .removed && b.kind != .class && (!fresh || b.happened || b.start < now)
             }
-            if let frame { r.frames.append(frame) }
+            // Holidays and breaks: no classes in a break or on a holiday, no work on a holiday, family first on
+            // Christmas and New Year, and a lighter load on the eves.
+            let rules = RangePlanner.Rules.load()
+            let special = Holidays.on(d, rules: rules)
+            if var frame {
+                Holidays.shape(&frame, special, rules)
+                r.frames.append(frame)
+            }
+            if let h = special.holiday, h.kind == "family", let a = Day.at(d, rules.familyFrom), let b = Day.at(d, rules.familyTo) {
+                r.fixed.append(.init(title: "Family time · \(h.title)", start: a, end: b, kind: .routine))
+            }
 
             // Calendar events (not the ones Plain wrote: those are plan blocks, kept or replaced below).
             let evs = await events(on: d).filter { !$0.madeByPlain && $0.busy && !$0.title.hasPrefix("Skipping: ") }
@@ -139,7 +157,8 @@ extension Planner {
             for e in evs { r.fixed.append(.init(title: e.title, start: e.start, end: e.end, kind: isClass(e) ? .class : .event)) }
             // Classes, with time to get there for the ones in person.
             let travel = UserDefaults.standard.object(forKey: "classTravelMinutes") as? Int ?? 30
-            let (slots, notes) = PlanCheck.classSlots(on: d)
+            var (slots, notes) = PlanCheck.classSlots(on: d)
+            if special.noClasses { slots = []; notes = [] }
             for n in notes where !r.classNotes.contains(n) { r.classNotes.append(n) }
             var lastInPerson: Date?
             for (c, s) in slots {
@@ -160,7 +179,7 @@ extension Planner {
                 if !b.happened && b.end > now { keptTitles.append(b.title.lowercased()) }
                 if b.kind == .study {
                     r.keptStudy[key, default: 0] += b.minutes
-                    if let item = LearnPlanner.itemID(TideSync.link(b)) { r.learnKept.insert(item) }
+                    r.learnKept.formUnion(LearnPlanner.itemIDs(TideSync.link(b)))
                 }
                 for c in School.load()?.courses ?? [] where b.kind == .study && School.names(b.title, c.code) { r.studySkip.insert("\(c.code)|\(key)") }
             }
@@ -208,6 +227,13 @@ extension Planner {
                 if isWorkout { workout = true }
             }
         }
+        // What the messages say: a cancelled class frees its time, a moved meeting sits at its new time, and
+        // tests, deadlines and requests with a day are work due by then (said with where they came from).
+        let sig = PlanSignals.apply(PlanCapture.load(), fixed: r.fixed, days: days, now: now)
+        r.fixed = sig.fixed
+        r.tasks += sig.tasks
+        r.signals += sig.notes
+        r.signalChanges += sig.changes
         return (eventCount, keptThings, keptTitles)
     }
 
@@ -271,6 +297,10 @@ extension Planner {
                 if t.isUrgent { why.append("urgent in Things") } else if t.isImportant { why.append("high priority in Things") }
                 if inToday { why.append("in Things Today") }
                 if t.trackedMinutes > 0 { why.append("\(Day.duration(t.trackedMinutes)) done so far") }
+                if t.tags.contains(where: { $0.lowercased() == "tide" }) {
+                    let tags = Set(t.tags.map { $0.lowercased() })
+                    r.tideTodos["things-\(t.id)"] = (t.title, tags.contains("learning"), tags.contains("drill"))
+                }
                 r.tasks.append(.init(id: "things-\(t.id)", title: t.title, kind: kind, minutes: RangePlanner.pad(est, rules),
                                      notBefore: t.startDate, deadline: due, priority: overdue || t.isUrgent ? 1 : t.isImportant ? 2 : 3,
                                      splittable: est > rules.maxChunk, thingsID: t.id, reason: why.isEmpty ? "Open in Things" : why.joined(separator: " · "),
@@ -359,8 +389,32 @@ extension Planner {
         r.windowEnd = (exams?.window?.end).flatMap(Day.date)
         if let s = summary { r.focus = LearnPlanner.focus(hours: s.hours, rules: rules) }
         await readLearn(from: days.first ?? from, to: to, into: &r)
+        Self.dedupeTide(&r)
+        if !r.signals.isEmpty { r.sources.append("Messages: " + r.signals.joined(separator: "; ")) }
         r.sources.insert("Classes: your timetable\(r.classNotes.isEmpty ? "" : ", with the class chat's changes (" + r.classNotes.joined(separator: "; ") + ")")", at: 0)
         return r
+    }
+
+    /// Tide puts its work in Things too (tagged tide): the week plan's to-dos are the same items as Tide Learn's
+    /// week, and the daily drill is one short sitting. With Learn on, the week-plan copies and any to-do with a
+    /// Learn item's title go (Learn places them, once); the drill stays, as a short morning study block.
+    static func dedupeTide(_ r: inout RangeInputs) {
+        guard !r.tideTodos.isEmpty else { return }
+        let learnTitles = Set((r.learn?.items ?? []).map { norm($0.title) })
+        r.tasks.removeAll { t in
+            guard let x = r.tideTodos[t.id] else { return false }
+            if x.drill { return false }
+            return (r.learn != nil && x.learning) || learnTitles.contains(norm(x.title))
+        }
+        for i in r.tasks.indices {
+            guard let x = r.tideTodos[r.tasks[i].id] else { continue }
+            r.tasks[i].kind = .study
+            if x.drill { r.tasks[i].minutes = min(r.tasks[i].minutes, 20); r.tasks[i].splittable = false; r.tasks[i].priority = 1 }
+        }
+    }
+
+    static func norm(_ s: String) -> String {
+        s.lowercased().replacingOccurrences(of: "[^a-z0-9 ]", with: "", options: .regularExpression).trimmingCharacters(in: .whitespaces)
     }
 
     /// Tide Learn's weeks covering from…to. A 404 means Learn is off: School only, said in the sources.
@@ -432,8 +486,9 @@ extension Planner {
             taken += result.blocks.map { $0.anchor ? ($0.start, $0.end) : ($0.start.addingTimeInterval(-buf), $0.end.addingTimeInterval(buf)) }
             var school = r.keptStudy
             for b in result.blocks where b.kind == .study { school[b.day, default: 0] += b.minutes }
-            let learn = LearnPlanner.place(week.items, budgets: week.budgets, frames: r.frames, taken: taken, study: school, rules: rules,
+            var learn = LearnPlanner.place(week.items, budgets: week.budgets, frames: r.frames, taken: taken, study: school, rules: rules,
                                            focus: r.focus, exams: r.examWindow, skip: r.learnKept)
+            learn.blocks = LearnPlanner.group(learn.blocks, rules: rules)
             result.blocks = (result.blocks + learn.blocks).sorted { $0.start < $1.start }
             for b in learn.blocks {
                 guard let i = result.loads.firstIndex(where: { $0.day == b.day }) else { continue }
@@ -450,9 +505,26 @@ extension Planner {
         var summary = "\(work.count) block\(work.count == 1 ? "" : "s") over \(r.frames.count) day\(r.frames.count == 1 ? "" : "s")"
         if risky > 0 { summary += ", \(risky) at risk" }
         if nofit > 0 { summary += ", \(nofit) that didn't fit" }
-        return RangeProposal(id: "p-\(f.string(from: now))-\(UUID().uuidString.prefix(4).lowercased())", made: now, from: Day.key(from), to: Day.key(to), keptExisting: !fresh,
-                             blocks: result.blocks, fixed: r.fixed.filter { $0.kind != .planned }, warnings: warnings, days: result.loads, later: result.later, study: study.status,
-                             sources: r.sources, problems: r.problems, fingerprint: r.fingerprint, summary: summary)
+        var p = RangeProposal(id: "p-\(f.string(from: now))-\(UUID().uuidString.prefix(4).lowercased())", made: now, from: Day.key(from), to: Day.key(to), keptExisting: !fresh,
+                              blocks: result.blocks, fixed: r.fixed.filter { $0.kind != .planned }, warnings: warnings, days: result.loads, later: result.later, study: study.status,
+                              sources: r.sources, problems: r.problems, fingerprint: r.fingerprint, summary: summary)
+        p.flow = flow(frames: r.frames, fixed: r.fixed, blocks: result.blocks, rules: rules)
+        return p
+    }
+
+    /// The first `detailDays` days as a continuous flow (DayFlow): from the morning routine (or the frame's
+    /// start) to the end of the wind-down, every gap labelled.
+    static func flow(frames: [RangePlanner.Frame], fixed: [RangePlanner.Fixed], blocks: [RangePlanner.Block], rules: RangePlanner.Rules) -> [DayFlow.Item] {
+        var out: [DayFlow.Item] = []
+        for f in frames.sorted(by: { $0.day < $1.day }).prefix(rules.detailDays) {
+            let key = Day.key(f.day)
+            let mine = blocks.filter { $0.day == key && $0.state != .dropped }
+            let from = min(f.lo, mine.filter { $0.taskID.hasPrefix("morning-") }.map(\.start).min() ?? f.lo)
+            let to = max(f.hi, mine.filter { $0.taskID.hasPrefix("winddown-") }.map(\.end).max() ?? f.hi)
+            let busy = DayFlow.busy(day: key, fixed: fixed, blocks: mine)
+            out += DayFlow.fill(busy, from: from, to: to, buffer: rules.buffer, breakAfter: rules.breakAfter, breakMinutes: rules.breakMinutes)
+        }
+        return out
     }
 
     func planRange(from: Date, to: Date, fresh: Bool, now: Date = Date()) async -> RangeProposal {

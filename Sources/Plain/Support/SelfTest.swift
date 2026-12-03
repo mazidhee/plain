@@ -30,6 +30,7 @@ enum SelfTest {
         placerChecks()
         rangeChecks()
         replanChecks()
+        monthChecks()
         tideSyncChecks()
         learnChecks()
         hostChecks()
