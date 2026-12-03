@@ -121,4 +121,39 @@ enum Documents {
         let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
         return lines.isEmpty ? nil : "(text read from the image)\n" + lines.joined(separator: "\n")
     }
+
+    /// Photos transcribed by Claude (handwriting included), cached by path so each photo is read once.
+    static var photoCacheURL: URL { PlainPaths.file("photo-text.json") }
+
+    static func transcribe(_ paths: [String]) async -> [(path: String, text: String)] {
+        var cache = JSONFiles.load([String: String].self, from: photoCacheURL) ?? [:]
+        let todo = paths.filter { cache[$0] == nil }
+        let batches = stride(from: 0, to: todo.count, by: 5).map { Array(todo[$0..<min($0 + 5, todo.count)]) }
+        let system = "You transcribe photos of handwritten or printed notes for the owner's assistant. For each file, read it with Read and write its text faithfully, keeping headings, numbering and lists. Mark unreadable words as [?]. Output exactly, for each file in order: a line '=== <full path>' then the transcription. No commentary."
+        await withTaskGroup(of: [(String, String)].self) { group in
+            var running = 0
+            var it = batches.makeIterator()
+            func add() -> Bool {
+                guard let b = it.next() else { return false }
+                group.addTask {
+                    guard let out = try? await ClaudeCLI.askAboutFiles("Transcribe these photos.", paths: b, system: system) else { return [] }
+                    var found: [(String, String)] = []
+                    for part in out.components(separatedBy: "=== ").dropFirst() {
+                        let lines = part.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
+                        let path = String(lines.first ?? "").trimmingCharacters(in: .whitespaces)
+                        if b.contains(path) { found.append((path, lines.count > 1 ? String(lines[1]).trimmingCharacters(in: .whitespacesAndNewlines) : "")) }
+                    }
+                    return found
+                }
+                return true
+            }
+            while running < 4, add() { running += 1 }
+            for await found in group {
+                for (p, t) in found where !t.isEmpty { cache[p] = t }
+                _ = add()
+            }
+        }
+        JSONFiles.save(cache, to: photoCacheURL)
+        return paths.compactMap { p in cache[p].map { (p, $0) } }
+    }
 }

@@ -625,6 +625,23 @@ enum WrenTools {
             out.append("## Opening Tide\nPut a Tide link in a study block's notes so it opens there: tide://session?mode=teach&topic=<topic> (learn), mode=quiz or mode=recall (revise), tide://exam?topic=<topic>&questions=5&minutes=45 (a timed past-question style exam), tide://practice (practice). URL-encode the topic.")
             return .read(out.joined(separator: "\n\n"), step: "Checked Tide: exams, deadlines and your studying")
         },
+        WrenTool(name: "whatsapp_photos", summary: "Reads the photos shared in a WhatsApp chat or group (handwritten notes, course outlines, slides, timetables): transcribes each one, handwriting included, newest first. Use when someone sent notes or an outline as pictures.",
+                 args: [("chat", "the chat or group name, or part of it"), ("days?", "how far back, default 14"), ("limit?", "most photos to read, default 40")]) { _, a in
+            guard let chat = Channels.whatsappChat(named: a.s("chat")) else { return .fail("No WhatsApp chat matches \"\(a.s("chat"))\".") }
+            let since = Date().addingTimeInterval(-Double(a.int("days") ?? 14) * 86400)
+            guard let files = Channels.whatsappFiles(chat: chat, since: since, limit: 200) else { return .fail("WhatsApp can't be read: Plain needs Full Disk Access.") }
+            let photos = files.filter { f in f.path.map { ["jpg", "jpeg", "png", "heic", "webp"].contains(($0 as NSString).pathExtension.lowercased()) } ?? false }
+            let missing = files.filter { $0.path == nil }.count
+            let pick = Array(photos.prefix(a.int("limit") ?? 40)).reversed()
+            if pick.isEmpty { return .read("\(chat): no photos on this Mac in that time" + (missing > 0 ? " (\(missing) not downloaded: open the chat in WhatsApp to download them)." : ".")) }
+            let read = await Documents.transcribe(pick.compactMap(\.path))
+            let byPath = Dictionary(read.map { ($0.path, $0.text) }, uniquingKeysWith: { a, _ in a })
+            var out = ["\(chat): \(pick.count) photos, \(read.count) read" + (missing > 0 ? ", \(missing) not downloaded" : "")]
+            for (i, f) in pick.enumerated() {
+                out.append("### Photo \(i + 1) (\(f.from.allSatisfy(\.isNumber) ? chat : f.from), \(Day.dayLabel(f.at)) \(Day.hhmm(f.at)))\n" + (f.path.flatMap { byPath[$0] } ?? "(couldn't read this one)"))
+            }
+            return .read(out.joined(separator: "\n\n"), step: "Read \(read.count) photos from \(chat)")
+        },
         WrenTool(name: "whatsapp_files", summary: "Files shared in a WhatsApp chat or group (course outlines, PDFs, Word files, images), newest first, with the path on this Mac to open with docs_read.",
                  args: [("chat", "the chat or group name, or part of it"), ("days?", "how far back, default 60")]) { _, a in
             guard let chat = Channels.whatsappChat(named: a.s("chat")) else { return .fail("No WhatsApp chat matches \"\(a.s("chat"))\".") }

@@ -81,6 +81,22 @@ enum ClaudeCLI {
         return text
     }
 
+    /// Asks about local image files (photos of notes, outlines, whiteboards): Claude may only use Read,
+    /// only in the folders holding those files.
+    static func askAboutFiles(_ prompt: String, paths: [String], system: String, model: String = "sonnet", timeout: TimeInterval = 300) async throws -> String {
+        guard let bin = binary else { throw Failure.notInstalled }
+        let dirs = Array(Set(paths.map { ($0 as NSString).deletingLastPathComponent }))
+        var args = ["-p", "--model", model, "--output-format", "json", "--tools", "Read", "--allowedTools", "Read", "--strict-mcp-config",
+                    "--setting-sources", "", "--no-session-persistence", "--permission-mode", "dontAsk", "--system-prompt", system]
+        for d in dirs { args += ["--add-dir", d] }
+        let full = prompt + "\n\nFiles:\n" + paths.map { "- " + $0 }.joined(separator: "\n")
+        let (out, err) = try await run(bin, args, stdin: full, timeout: timeout)
+        guard let json = try? JSONSerialization.jsonObject(with: Data(out.utf8)) as? [String: Any] else { throw Failure.failed(String((err.isEmpty ? out : err).prefix(300))) }
+        let text = json["result"] as? String ?? ""
+        if json["is_error"] as? Bool == true { throw Failure.failed(text.isEmpty ? "Claude stopped with an error." : text) }
+        return text
+    }
+
     /// Asks and decodes the first JSON object in the answer.
     static func askJSON<T: Decodable>(_ prompt: String, system: String, as type: T.Type, model: String = "opus") async throws -> T {
         let text = try await ask(prompt, system: system, model: model)
