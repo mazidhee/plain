@@ -72,9 +72,11 @@ extension Planner {
     /// Runs one due ritual at a time, as a quiet Wren turn.
     func ritualsTick(_ now: Date) {
         guard working == nil, !checkingBack, !capturing, !ritualRunning else { return }
+        // Plain's server runs rituals as its own schedules (EngineJobs): never here too.
+        guard !SchedulerOwner.serverOwns else { return }
         var all = Rituals.load()
         guard let i = all.firstIndex(where: { r in
-            !r.paused && (r.forceNext || (r.schedule.due(now, last: r.runs.first(where: { $0.summary != "__run_now__" })?.start) && r.runs.first?.status != .running))
+            !r.paused && r.movedTo == nil && (r.forceNext || (r.schedule.due(now, last: r.runs.first(where: { $0.summary != "__run_now__" })?.start) && r.runs.first?.status != .running))
         }) else { return }
         if all[i].forceNext { all[i].runs.removeFirst(); Rituals.save(all) }
         let ritual = all[i]

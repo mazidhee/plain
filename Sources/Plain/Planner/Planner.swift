@@ -296,6 +296,7 @@ final class Planner: ObservableObject {
         planWatchTick(now)
         if own { TeamsWatch.tick(self, now: now) }
         ritualsTick(now)
+        Health.tickIfDue(self, now: now)
         if own {
             Dream.runIfDue(self, now: now)
             Briefs.tick(self, now: now)

@@ -940,7 +940,7 @@ enum WrenTools {
             await MainActor.run { p.memory.learn([a.s("line")]) }
             return .done("Remembered: \(a.s("line"))")
         },
-    ] + planning + replanning
+    ] + planning + replanning + Health.tools + EngineJobs.tools
 
     // MARK: Planning 2.0
 

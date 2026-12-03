@@ -124,6 +124,8 @@ struct BotRoutine: Codable, Identifiable, Equatable {
     var paused = false
     var runs: [Run] = []
     var created = Date()
+    /// The Plain server schedule that runs this ritual now (see EngineJobs); the engine leaves it alone.
+    var movedTo: String?
 
     struct Run: Codable, Equatable, Identifiable {
         enum Status: String, Codable { case running, succeeded, failed }

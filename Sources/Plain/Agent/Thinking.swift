@@ -303,6 +303,8 @@ extension Planner {
     /// message, a question, or a fix to the plan; or stays quiet if all is well.
     func checkBacksDue(_ now: Date) {
         guard working == nil, !checkingBack else { return }
+        // Plain's server runs check-backs as its own schedules (EngineJobs): never here too.
+        guard !SchedulerOwner.serverOwns else { return }
         let due = CheckBacks.takeDue(now)
         guard !due.isEmpty else { return }
         checkingBack = true
