@@ -163,7 +163,9 @@ enum WrenTools {
                 days.append(["day": key, "items": items])
                 d = next
             }
-            let data = (try? JSONSerialization.data(withJSONObject: ["days": days])) ?? Data()
+            var body: [String: Any] = ["days": days]
+            if let why = await MainActor.run(body: { p.calendarProblem() }) { body["calendarProblem"] = why }
+            let data = (try? JSONSerialization.data(withJSONObject: body)) ?? Data()
             return .read(String(decoding: data, as: UTF8.self))
         },
         WrenTool(name: "get_day", summary: "The plan and calendar for a day: each block and event with its id, time, to-dos and whether they're done.",
@@ -833,6 +835,44 @@ enum WrenTools {
             await MainActor.run { p.memory.learn([a.s("line")]) }
             return .done("Remembered: \(a.s("line"))")
         },
+    ] + planning
+
+    // MARK: Planning 2.0
+
+    /// "today", "tomorrow", a weekday or YYYY-MM-DD; `days` counts from `from` when `to` is empty.
+    static func range(_ a: Args, defaultDays: Int = 7) -> (Date, Date)? {
+        guard let from = day(a.s("from")) else { return nil }
+        if !a.s("to").isEmpty { guard let to = day(a.s("to")), to >= from, to.timeIntervalSince(from) <= 21 * 86400 else { return nil }; return (from, to) }
+        let n = max(1, min(21, a.int("days") ?? defaultDays))
+        return (from, Calendar.current.date(byAdding: .day, value: n - 1, to: from)!)
+    }
+
+    static let planning: [WrenTool] = [
+        WrenTool(name: "plan_range", summary: "THE way to plan days (one or several): Plain plans them in code from the calendar, classes, routines, meals, Tide's exams and revision plan and real study, Things to-dos with deadlines, and mail waiting. Work is ranked by deadline slack and priority, padded 20%, chunked with breaks, kept inside allowed hours; study is spaced backwards from the exams with a Tide link in each block. Returns a PROPOSAL (nothing is written) with an id, blocks with reasons, what's at risk and what didn't fit, with fixes. Show it, then plan_apply after a yes.",
+                 args: [("from?", "first day: today, tomorrow, a weekday or YYYY-MM-DD (default today)"), ("to?", "last day, at most 21 days on"), ("days?", "or how many days from 'from', default 7"),
+                        ("fresh?", "true to replan the days from scratch (blocks already planned that haven't started are replaced); default keeps them"),
+                        ("format?", "json for the app; default words")]) { p, a in
+            guard let (from, to) = range(a) else { return .fail("Give from and to as days (at most 21 days), or from and days.") }
+            let proposal = await p.planRange(from: from, to: to, fresh: a.bool("fresh", default: false))
+            return a.s("format") == "json" ? .read(Planner.json(proposal)) : .read(Planner.describe(proposal), step: "Planned \(Day.dayLabel(from)) to \(Day.dayLabel(to)) as a proposal")
+        },
+        WrenTool(name: "plan_proposal", summary: "The latest plan proposal (or one by id, or the newest covering a day), checked against the calendar now: says if it's stale and which blocks now clash.",
+                 args: [("id?", "proposal id"), ("day?", "a day it should cover"), ("format?", "json for the app; default words")]) { p, a in
+            let found = !a.s("id").isEmpty ? ProposalStore.load(a.s("id")) : ProposalStore.latest(covering: a.s("day").isEmpty ? nil : day(a.s("day")).map(Day.key))
+            guard let found else { return a.s("format") == "json" ? .read("null") : .read("No plan proposal yet. Make one with plan_range.") }
+            let checked = await p.checkProposal(found)
+            return a.s("format") == "json" ? .read(Planner.json(checked)) : .read(Planner.describe(checked))
+        },
+        WrenTool(name: "plan_apply", summary: "Put an approved proposal on the calendar and the day plans: all of it, one day, or chosen blocks. Only after the user said yes to it. Re-checks the calendar and says exactly what was written and what moved.",
+                 args: [("id", "the proposal id"), ("day?", "only this day, YYYY-MM-DD"), ("ids?", "only these block ids, comma-separated")], effect: .write) { p, a in
+            await p.applyProposal(a.s("id"), day: a.s("day").isEmpty ? nil : day(a.s("day")).map(Day.key), ids: a.list("ids"))
+        },
+        WrenTool(name: "workload", summary: "How full the coming days are: free hours against the work, study and personal time they need, and what's at risk. Reads only; nothing is planned or saved.",
+                 args: [("days?", "how many days from today, default 7"), ("from?", "first day, default today")]) { p, a in
+            guard let (from, to) = range(a) else { return .fail("Give days as a number up to 21.") }
+            let inputs = await p.gatherRange(from: from, to: to, fresh: false)
+            return .read(Planner.workloadText(Planner.propose(inputs, from: from, to: to, now: Date(), fresh: false)), step: "Checked your workload")
+        },
     ]
 }
 
@@ -873,6 +913,9 @@ extension WrenTools {
         switch tool {
         case "get_day": return "Looking at your day"
         case "look_at_day": return "Looking at everything for your day"
+        case "plan_range", "plan_proposal": return "Planning your days"
+        case "plan_apply": return "Putting the plan on your calendar"
+        case "workload": return "Checking your workload"
         case "check_back", "cancel_check_back": return "Setting a check-in"
         case "recall": return "Looking through your notes"
         case "browser_tabs", "browser_open", "browser_read", "browser_do": return "Using your browser"

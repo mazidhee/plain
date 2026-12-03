@@ -162,6 +162,20 @@ if let bot = argument(after: "--mcp") {
     }
     while !finished { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
     exit(0)
+} else if let tool = argument(after: "--tool-check") {
+    // One of Wren's tools on a copy (PLAIN_DATA_DIR), without starting the engine's loops:
+    // `--tool-check plan_range '{"days":"7"}'`. Prints what the tool returned. Test runs never write the calendar.
+    _ = NSApplication.shared
+    let planner = Planner.shared
+    let raw = (args.firstIndex(of: tool).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil }).flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] } ?? [:]
+    var finished = false
+    Task {
+        let r = await WrenTools.run(tool, raw, planner: planner)
+        print(r.ok ? r.text : "FAILED: \(r.text)")
+        finished = true
+    }
+    while !finished { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+    exit(0)
 } else if args.contains("--repair-check") {
     // The launch repair on a copy (PLAIN_DATA_DIR): prints today's classes before and after.
     _ = NSApplication.shared
