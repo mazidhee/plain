@@ -38,6 +38,7 @@ enum SelfTest {
         mediaChecks()
         webChecks()
         fakeDriveChecks()
+        browserDriverChecks()
         agent()
         misc()
         textingStyle()

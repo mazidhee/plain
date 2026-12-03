@@ -126,7 +126,10 @@ enum ArdiaCLI {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         return [home + "/.local/bin/ardia", "/opt/homebrew/bin/ardia", "/usr/local/bin/ardia"].first { FileManager.default.isExecutableFile(atPath: $0) }
     }
+    /// Self-tests keep their session state in a folder of their own.
+    static var sessionOverride: URL?
     static var session: URL {
+        if let sessionOverride { return sessionOverride }
         let d = PlainPaths.directory.appendingPathComponent("ardia-session", isDirectory: true)
         try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
         return d
@@ -142,36 +145,46 @@ enum ArdiaCLI {
     /// Self-tests stand in for the ardia command here: (arguments, stdin) → (exit 0, output).
     static var fake: (([String], String?) -> (ok: Bool, out: String))?
 
-    /// Runs `ardia browse <args>`. Output is cut at `cap` characters (nil keeps all of it, for --json).
+    /// Runs `ardia browse <args>` against Ardia itself. Everything else goes through `Browser.run`, which
+    /// picks Ardia or a Chromium browser (Dia) by the owner's setting. Output is cut at `cap` characters
+    /// (nil keeps all of it, for --json).
     static func run(_ args: [String], input: String? = nil, timeout: TimeInterval = 120, directory: URL? = nil, cap: Int? = 14_000) -> (ok: Bool, out: String) {
         if let fake { let r = fake(args, input); return (r.ok, cap.map { String(r.out.prefix($0)) } ?? r.out) }
         guard let bin = binary else { return (false, "The ardia command isn't installed.") }
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: bin)
-        p.arguments = ["browse"] + args
         let folder = directory ?? session
-        p.currentDirectoryURL = folder
-        var env = ProcessInfo.processInfo.environment
-        env["PATH"] = (env["PATH"] ?? "") + ":/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin"
         // A named session per folder: left out, ardia picks one per calling process, so a test run or a
         // restarted engine would lose its tab, and Media's own download session could share Wren's.
-        env["AGENT_BROWSER_SESSION"] = sessionName(folder)
+        let r = spawn(bin, ["browse"] + args, env: ["AGENT_BROWSER_SESSION": sessionName(folder)], input: input, timeout: timeout, directory: folder)
+        if r.timedOut { return (false, "Ardia didn't finish in \(Int(timeout))s.") }
+        return (r.ok, cap.map { String(r.out.prefix($0)) } ?? r.out)
+    }
+
+    /// Runs a program with a time limit, stdout then stderr in one text.
+    static func spawn(_ bin: String, _ args: [String], env extra: [String: String] = [:], input: String? = nil, timeout: TimeInterval, directory: URL? = nil) -> (ok: Bool, out: String, timedOut: Bool) {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: bin)
+        p.arguments = args
+        if let directory { p.currentDirectoryURL = directory }
+        var env = ProcessInfo.processInfo.environment
+        env["PATH"] = (env["PATH"] ?? "") + ":/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin"
+        for (k, v) in extra { env[k] = v }
         p.environment = env
         let out = Pipe(), err = Pipe(), inp = Pipe()
         p.standardOutput = out; p.standardError = err; p.standardInput = inp
-        do { try p.run() } catch { return (false, "\(error)") }
+        do { try p.run() } catch { return (false, "\(error)", false) }
         if let input { inp.fileHandleForWriting.write(Data(input.utf8)) }
         try? inp.fileHandleForWriting.close()
-        var data = Data()
+        var data = Data(), errData = Data()
         let reader = Thread { data = out.fileHandleForReading.readDataToEndOfFile() }
-        reader.start()
+        let errReader = Thread { errData = err.fileHandleForReading.readDataToEndOfFile() }
+        reader.start(); errReader.start()
         let deadline = Date().addingTimeInterval(timeout)
         while p.isRunning && Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
-        if p.isRunning { p.terminate(); return (false, "Ardia didn't finish in \(Int(timeout))s.") }
-        while !reader.isFinished { Thread.sleep(forTimeInterval: 0.02) }
+        if p.isRunning { p.terminate(); return (false, "", true) }
+        while !reader.isFinished || !errReader.isFinished { Thread.sleep(forTimeInterval: 0.02) }
         let o = String(decoding: data, as: UTF8.self)
-        let e = String(decoding: err.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        let e = String(decoding: errData, as: UTF8.self)
         let text = (o + (e.isEmpty ? "" : "\n" + e)).trimmingCharacters(in: .whitespacesAndNewlines)
-        return (p.terminationStatus == 0, cap.map { String(text.prefix($0)) } ?? text)
+        return (p.terminationStatus == 0, text, false)
     }
 }

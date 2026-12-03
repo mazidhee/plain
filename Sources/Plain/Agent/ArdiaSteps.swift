@@ -1,6 +1,6 @@
 import Foundation
 
-/// web_look and web_act on top of `ardia browse`: whatever shape the model sends steps in is read as
+/// web_look and web_act on top of the browser driver (Ardia, or Dia over CDP; see BrowserDriver): whatever shape the model sends steps in is read as
 /// commands, a whole batch runs in one call, success is decided by ardia's own per-step result (never
 /// by looking for ✓ or ✗ in page text), a step whose ref went stale is retried once on a fresh snapshot,
 /// and the answer ends with the page's controls now, so no extra look is needed.
@@ -219,7 +219,7 @@ enum ArdiaSteps {
         var retried = false, note: String?
         var pending = lines
         while true {
-            let r = ArdiaCLI.run(["batch", "--bail", "--json"], input: pending.joined(separator: "\n") + "\n", timeout: 300, cap: nil)
+            let r = Browser.run(["batch", "--bail", "--json"], input: pending.joined(separator: "\n") + "\n", timeout: 300, cap: nil)
             guard let parsed = parse(r.out) else {
                 // Not JSON: ardia couldn't run the batch at all (not reachable, bad usage before any step).
                 return Outcome(ok: false, text: plain(r.out), ran: done.count, total: steps.count)
@@ -229,7 +229,7 @@ enum ArdiaSteps {
             let bad = parsed[failed]
             if !retried, let code = bad.code, refCodes.contains(code) {
                 retried = true
-                let snap = ArdiaCLI.run(["snapshot", "-i", "--json"], timeout: 30, cap: nil)
+                let snap = Browser.run(["snapshot", "-i", "--json"], timeout: 30, cap: nil)
                 if let data = snap.out.data(using: .utf8), let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                    let fresh = obj["data"] as? [String: Any] {
                     let now = refs(inResult: fresh)
@@ -267,7 +267,7 @@ enum ArdiaSteps {
         if let f = failed, let remedy = f.remedy { out.append("Fix: " + remedy.replacingOccurrences(of: "ardia browse ", with: "web_look ")) }
         if failed != nil {
             // The page as it is now, so the next try can use fresh refs.
-            let snap = ArdiaCLI.run(["snapshot", "-i"], timeout: 30)
+            let snap = Browser.run(["snapshot", "-i"], timeout: 30)
             remember(refs(inText: snap.out))
             out.append("Page now:\n" + trim(plain(snap.out), lines: 80))
         }
@@ -277,8 +277,8 @@ enum ArdiaSteps {
     /// One look (or a few, one per line), as ardia prints it; success is its exit status.
     static func look(_ commands: [[String]]) -> (ok: Bool, text: String) {
         let r: (ok: Bool, out: String)
-        if commands.count == 1 { r = ArdiaCLI.run(commands[0]) }
-        else { r = ArdiaCLI.run(["batch"], input: commands.map(join).joined(separator: "\n") + "\n", timeout: 300) }
+        if commands.count == 1 { r = Browser.run(commands[0]) }
+        else { r = Browser.run(["batch"], input: commands.map(join).joined(separator: "\n") + "\n", timeout: 300) }
         remember(refs(inText: r.out))
         return (r.ok, r.out)
     }

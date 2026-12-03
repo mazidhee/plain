@@ -371,15 +371,15 @@ final class TeamsApp: TeamsRoute {
     }
 }
 
-// MARK: - Teams on the web, in the owner's Ardia
+// MARK: - Teams on the web, in the owner's browser
 
-/// Teams on the web in a background tab of the owner's own Ardia (signed in), through `ardia browse`.
+/// Teams on the web in a tab of the owner's own browser (Ardia or Dia, signed in), through `Browser.run`.
 final class TeamsWeb: TeamsRoute {
-    let name = "Teams on the web (Ardia)"
+    var name: String { "Teams on the web (\(Browser.name))" }
     static let box = #"[data-tid="ckeditor"][contenteditable="true"], div[role="textbox"][contenteditable="true"]"#
-    var unavailable: String? { ArdiaCLI.binary == nil ? "the ardia command isn't installed" : nil }
+    var unavailable: String? { Browser.problem }
 
-    private func run(_ args: [String], timeout: TimeInterval = 40) -> (ok: Bool, out: String) { ArdiaCLI.run(args, timeout: timeout) }
+    private func run(_ args: [String], timeout: TimeInterval = 40) -> (ok: Bool, out: String) { Browser.run(args, timeout: timeout) }
     private func eval(_ js: String) -> String? {
         let r = run(["eval", "-b", Data(js.utf8).base64EncodedString()])
         return r.ok ? r.out : nil
@@ -391,11 +391,11 @@ final class TeamsWeb: TeamsRoute {
 
     func open(_ to: String) async -> String? {
         if !(eval("location.host") ?? "").contains("teams.microsoft") {
-            guard run(["open", "https://teams.microsoft.com/v2/"], timeout: 60).ok else { return "Ardia couldn't open Teams" }
+            guard run(["open", "https://teams.microsoft.com/v2/"], timeout: 60).ok else { return "\(Browser.name) couldn't open Teams" }
             _ = run(["wait", Self.box.components(separatedBy: ",")[0], "--timeout", "30000"], timeout: 45)
         }
         let search = #"#ms-searchux-input, input[type="search"], input[placeholder^="Search"]"#
-        guard run(["fill", search, to]).ok else { return "Plain couldn't find Teams' search box (is the owner signed in to Teams in Ardia?)" }
+        guard run(["fill", search, to]).ok else { return "Plain couldn't find Teams' search box (is the owner signed in to Teams in \(Browser.name)?)" }
         await TeamsSend.pause(1.8)
         let pick = run(["find", "role", "option", "click", "--name", to])
         if !pick.ok, !run(["find", "text", to, "click", "--exact"]).ok { return "Teams' search didn't offer \(to)" }

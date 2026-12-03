@@ -6,7 +6,7 @@ import Speech
 import UniformTypeIdentifiers
 import Vision
 
-/// Transcribes a recording on the Mac: fetched through the owner's signed-in Ardia (or a file on the
+/// Transcribes a recording on the Mac: fetched through the owner's signed-in browser, Ardia or Dia (or a file on the
 /// Mac), heard with Apple's on-device speech recognition, with frames every few minutes read with
 /// on-device text recognition so names on screen (meeting tiles, slides) come through. Nothing leaves
 /// the Mac. Results are kept per source, so asking again is instant.
@@ -53,7 +53,7 @@ enum Media {
         return "https://drive.usercontent.google.com/download?id=\(id)&export=download&confirm=t"
     }
 
-    /// Media's own Ardia session, so opening and closing its tabs leaves the agent's browsing tab alone.
+    /// Media's own browser session, so opening and closing its tabs leaves the agent's browsing tab alone.
     static var browserSession: URL {
         let session = folder.appendingPathComponent("ardia-session", isDirectory: true)
         try? FileManager.default.createDirectory(at: session, withIntermediateDirectories: true)
@@ -75,17 +75,18 @@ enum Media {
             .first(where: { $0.lastPathComponent.hasPrefix("source.") }) {
             return (existing, nil)
         }
-        guard ArdiaCLI.binary != nil || ArdiaCLI.fake != nil else { return (nil, "The ardia command isn't installed, so Plain can't download through your browser.") }
+        if let problem = Browser.problem { return (nil, problem) }
         let incoming = dir.appendingPathComponent("incoming", isDirectory: true)
         try? FileManager.default.removeItem(at: incoming)
         try? FileManager.default.createDirectory(at: incoming, withIntermediateDirectories: true)
         let session = browserSession
-        let params = String(data: try! JSONSerialization.data(withJSONObject: ["behavior": "allowAndName", "downloadPath": incoming.path, "eventsEnabled": true]), encoding: .utf8)!
         // Downloads go to Plain's folder only while this runs; the browser's own setting comes back after.
-        let arm = ArdiaSteps.join(["cdp", "Browser.setDownloadBehavior", "--params", params, "--target", "browser"])
+        let armed = Browser.downloads(into: incoming, folder: session)
+        if let problem = armed.problem { return (nil, problem) }
+        let arm = armed.lines
         defer {
-            _ = ArdiaCLI.run(["cdp", "Browser.setDownloadBehavior", "--params", "{\"behavior\":\"default\"}", "--target", "browser"], timeout: 20, directory: session)
-            _ = ArdiaCLI.run(["close"], timeout: 20, directory: session)
+            armed.disarm()
+            _ = Browser.run(["close"], timeout: 20, directory: session)
         }
         let js = "(()=>{const a=document.createElement('a');a.id='plain-media-download';a.href=\(jsonString(link));a.download='source';a.textContent='download';a.style.cssText='position:fixed;top:0;left:0;z-index:2147483647';document.body.appendChild(a);return 'ready'})()"
         func guid(_ steps: [ArdiaSteps.Step]?) -> String? {
@@ -96,20 +97,20 @@ enum Media {
             return nil
         }
         func batch(_ lines: [String]) -> [ArdiaSteps.Step]? {
-            ArdiaSteps.parse(ArdiaCLI.run(["batch", "--json"], input: lines.joined(separator: "\n") + "\n", timeout: 120, directory: session, cap: nil).out)
+            ArdiaSteps.parse(Browser.run(["batch", "--json"], input: lines.joined(separator: "\n") + "\n", timeout: 120, directory: session, cap: nil).out)
         }
-        let first = batch([ArdiaSteps.join(["open", page]), "eval -b \(Data(js.utf8).base64EncodedString())", arm, "click #plain-media-download"])
+        let first = batch([ArdiaSteps.join(["open", page]), "eval -b \(Data(js.utf8).base64EncodedString())"] + arm + ["click #plain-media-download"])
         if let open = first?.first, !open.ok { return (nil, "The page didn't open: \(open.error ?? "no answer").") }
-        if first == nil { return (nil, "Ardia didn't answer (is it open, with Settings › Let the ardia command control Ardia on?).") }
-        var id = guid(first)
+        if first == nil { return (nil, "\(Browser.name) didn't answer. " + (Browser.name == "Ardia" ? "Is it open, with Settings › Let the ardia command control Ardia on?" : "Is it open, with remote debugging on (chrome://inspect/#remote-debugging)?")) }
+        var id = guid(first) ?? armed.guid(3)
         if id == nil {
             // A page came back instead of the file: Drive's virus-scan warning has a Download anyway button.
-            let second = batch([arm, "click #uc-download-link"])
-            id = guid(second)
-            if id == nil, second?.last?.ok != true { id = guid(batch([arm, "find role button click --name \"Download anyway\""])) }
+            let second = batch(arm + ["click #uc-download-link"])
+            id = guid(second) ?? armed.guid(3)
+            if id == nil, second?.last?.ok != true { id = guid(batch(arm + ["find role button click --name \"Download anyway\""])) ?? armed.guid(3) }
         }
         guard let id else {
-            let page = ArdiaSteps.parse(ArdiaCLI.run(["batch", "--json"], input: "get title\nget text body\n", timeout: 30, directory: session, cap: nil).out)
+            let page = ArdiaSteps.parse(Browser.run(["batch", "--json"], input: "get title\nget text body\n", timeout: 30, directory: session, cap: nil).out)
             let title = (page?.first?.result?["text"] ?? page?.first?.result?["title"]).map { "\($0)" } ?? ""
             let body = (page?.last?.result?["text"] as? String).map { $0.split(whereSeparator: \.isNewline).prefix(4).joined(separator: " ") } ?? ""
             let said = [title, String(body.prefix(240))].filter { !$0.isEmpty }.joined(separator: ": ")
@@ -142,23 +143,23 @@ enum Media {
     /// Transcript on once it plays), opens Transcript and reads the whole panel, scrolling it to the end.
     /// Nil when there's no transcript to read.
     static func driveTranscript(page: String) -> (lines: [Line], problem: String?) {
-        guard ArdiaCLI.binary != nil || ArdiaCLI.fake != nil else { return ([], "The ardia command isn't installed.") }
+        if let problem = Browser.problem { return ([], problem) }
         let session = browserSession
-        defer { _ = ArdiaCLI.run(["close"], timeout: 20, directory: session) }
+        defer { _ = Browser.run(["close"], timeout: 20, directory: session) }
         let setup = [ArdiaSteps.join(["open", page]),
                      // Muted first where the player says so (not Unmute, which would turn sound on).
                      #"find role button --name "Mute (m)" --exact click"#, #"find role button --name "Mute" --exact click"#,
                      "find role button --name Play click", #"find role button --name "Play (k)" --exact click"#,
                      "wait 1500", "find role button --name Transcript click", "wait 1200"]
-        let ran = ArdiaSteps.parse(ArdiaCLI.run(["batch", "--json"], input: setup.joined(separator: "\n") + "\n", timeout: 120, directory: session, cap: nil).out)
-        guard let ran, ran.first?.ok == true else { return ([], "The page didn't open in Ardia.") }
+        let ran = ArdiaSteps.parse(Browser.run(["batch", "--json"], input: setup.joined(separator: "\n") + "\n", timeout: 120, directory: session, cap: nil).out)
+        guard let ran, ran.first?.ok == true else { return ([], "The page didn't open in \(Browser.name).") }
         let panels = [#"[aria-label*="ranscript" i]:not(button)"#, "[role=complementary]", "[role=dialog]", "aside"]
         for sel in panels {
-            let r = ArdiaCLI.run(["read", "--scroll", "-s", sel, "--timeout", "60000"], timeout: 90, directory: session, cap: nil)
+            let r = Browser.run(["read", "--scroll", "-s", sel, "--timeout", "60000"], timeout: 90, directory: session, cap: nil)
             let lines = transcriptLines(ArdiaSteps.plain(r.out))
             if lines.count >= 3 { return (lines, nil) }
         }
-        let whole = ArdiaCLI.run(["read"], timeout: 60, directory: session, cap: nil).out
+        let whole = Browser.run(["read"], timeout: 60, directory: session, cap: nil).out
         if let at = whole.range(of: "Transcript") {
             let lines = transcriptLines(String(whole[at.upperBound...]))
             if lines.count >= 3 { return (lines, nil) }
