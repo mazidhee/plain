@@ -365,8 +365,16 @@ enum WrenTools {
             let today = await p.journalToday()
             return .read("Today so far: \(today.line)\n" + MacJournal.context(days: a.int("days") ?? 3))
         },
-        WrenTool(name: "mail_waiting", summary: "Email waiting on the user (work and personal): who, what, why, any drafted reply, with ids.") { p, _ in
+        WrenTool(name: "mail_waiting", summary: "Email waiting on the user (work and personal): who, what, why, any drafted reply, with ids. Refreshed first when older than 30 minutes; says when it was last checked.") { p, _ in
+            let last = await MainActor.run { p.lastMailCheck }
+            if Date().timeIntervalSince(last ?? .distantPast) > 30 * 60 {
+                MailKeeper.ensureRunning()
+                await p.checkMail()
+            }
+            let checked = await MainActor.run { p.lastMailCheck }
             let t = await MainActor.run { p.mailContext() }
+            let stamp = checked.map { "(checked \(Day.dayLabel($0)) \(Day.hhmm($0)))\n" } ?? ""
+            if !t.isEmpty { return .read(stamp + t) }
             return .read(t.isEmpty ? "Nothing in their mail is waiting on them." : t)
         },
         WrenTool(name: "inbox", summary: "Everything that arrived in the user's inboxes (every Mail account: work and personal), newest first: time, sender, subject, unread/flagged/replied, and an id for read_email. Use this for \"did I get any email/messages\". Say which accounts and time span you checked.",

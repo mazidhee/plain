@@ -35,7 +35,11 @@ extension Planner {
 
     func checkMailIfDue(_ now: Date) {
         guard settings.mailTriage, !mailChecking else { return }
-        guard let start = Day.at(now, dayStart), let end = Day.at(now, dayEnd), now >= start.addingTimeInterval(-3600), now <= end else { return }
+        // Inside the one app the brief and the proactive checks can run at any hour, so mail stays current
+        // around the clock; standalone Plain checks during the user's day.
+        if !Host.isEngine {
+            guard let start = Day.at(now, dayStart), let end = Day.at(now, dayEnd), now >= start.addingTimeInterval(-3600), now <= end else { return }
+        }
         if now.timeIntervalSince(lastMailCheck ?? .distantPast) >= 10 * 60 { Task { await checkMail() } }
     }
 
