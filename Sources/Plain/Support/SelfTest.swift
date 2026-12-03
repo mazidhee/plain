@@ -37,6 +37,7 @@ enum SelfTest {
         schoolChecks()
         agentParts()
         sendChecks()
+        alertChecks()
         mediaChecks()
         webChecks()
         fakeDriveChecks()

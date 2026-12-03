@@ -727,6 +727,18 @@ enum WrenTools {
                 }
             }
         },
+        WrenTool(name: "alert", summary: "Get something in front of the owner now. level normal: a notification. important: a time-sensitive notification and a sound. urgent: also a loud alarm repeating and a card over every app (through Focus and quiet hours) until they press Acknowledge or Snooze 5 min, or you call alert_ack; it stops by itself after 30 minutes. The same key never rings twice at once: raising it again updates the words. Returns JSON {key, level, state, shown}.",
+                 args: [("title", "short headline"), ("body", "what happened and what to do"), ("level?", "normal, important or urgent; default normal"), ("key?", "your id for this alert, to update, check or stop it"), ("link?", "a link the card's Open button opens")], effect: .write) { _, a in
+            Alerts.raiseTool(a)
+        },
+        WrenTool(name: "alert_ack", summary: "Stop an alert that's ringing (or snoozed), e.g. when the owner acknowledged it elsewhere. Without key, stops every ringing alert. Returns JSON with the alert's state.",
+                 args: [("key?", "the alert's key")], effect: .write) { _, a in
+            Alerts.ackTool(a)
+        },
+        WrenTool(name: "alert_status", summary: "Whether an alert is ringing, snoozed, acknowledged (when and by whom: owner, remote or timeout) or just shown. Without key, the recent alerts. Returns JSON.",
+                 args: [("key?", "the alert's key")]) { _, a in
+            Alerts.statusTool(a)
+        },
         WrenTool(name: "teams_draft", summary: "Type a Teams message into a chat or channel without sending it: opens it in the Teams app (Teams on the web in Ardia if the app can't), types the text, turns each @Name listed in mentions into a real mention tag picked from Teams' list, and reads the message box back. Returns a draft id. Nothing is sent; teams_send sends it after the owner approves. Read how the owner wrote to them before (teams_messages) and match it.",
                  args: [("to", "the person, group chat or channel name as Teams shows it"), ("text", "the exact message; write @Full Name where a mention goes"), ("mentions?", "names to tag, comma-separated, each written as @Name in text")], effect: .write) { _, a in
             await TeamsSend.draft(to: a.s("to"), text: a.s("text"), mentions: a.list("mentions"))
@@ -1018,6 +1030,7 @@ extension WrenTools {
         case "mac_context": return "Looking back at your days"
         case "mail_waiting", "search_mail", "read_email": return "Reading your mail"
         case "teams_messages": return "Checking Teams"
+        case "alert", "alert_ack", "alert_status": return "Alerting you"
         case "teams_draft": return "Typing it in Teams"
         case "teams_send": return "Sending on Teams"
         case "mail_send": return "Sending the email"
