@@ -639,8 +639,28 @@ enum WrenTools {
                 if s.answers.total > 0 { lines.append("Quiz answers: \(s.answers.right) right, \(s.answers.partly) partly, \(s.answers.wrong) wrong of \(s.answers.total).") }
                 out.append(lines.joined(separator: "\n"))
             }
-            out.append("## Opening Tide\nPut a Tide link in a study block's notes so it opens there: tide://session?mode=teach&topic=<topic> (learn), mode=quiz or mode=recall (revise), tide://exam?topic=<topic>&questions=5&minutes=45 (a timed past-question style exam), tide://practice (practice). URL-encode the topic.")
+            if let t = try? await TideAPI.topics(), t.courses.contains(where: { !$0.topics.isEmpty }) {
+                var lines = ["## Topics, weakest first (Tide's syllabus weights" + (t.model == true ? " against what Tide's learner model says is mastered)" : ")")]
+                for c in t.courses where !c.topics.isEmpty {
+                    lines.append("- \(c.course)" + (c.mastery.map { " (\(Int($0 * 100))% mastered)" } ?? "") + ": " + c.topics.prefix(5).map { $0.title + ($0.why.map { " (\($0))" } ?? "") }.joined(separator: "; ") + (c.scope.map { " · scope \($0)" } ?? ""))
+                }
+                out.append(lines.joined(separator: "\n"))
+            }
+            let sync = TideSync.load()
+            if let at = sync.pushedAt { out.append("## Synced\nTide last heard Plain's study blocks \(Day.dayLabel(at)) \(Day.hhmm(at))" + (sync.problem.map { "; last try failed: \($0)" } ?? ".")) }
+            out.append("## Opening Tide\nPut a Tide link in a study block's notes so it opens there: tide://session?mode=teach&topic=<topic> (learn), mode=quiz or mode=recall (revise), tide://exam?topic=<topic>&questions=5&minutes=45 (a timed past-question style exam), tide://practice (practice). Add scope=folder:School/<CODE> (the course's scope above) so the session opens in that course. URL-encode every value.")
             return .read(out.joined(separator: "\n\n"), step: "Checked Tide: exams, deadlines and your studying")
+        },
+        WrenTool(name: "study_now", summary: "Today's studying in one look: what Tide is open on right now and today's minutes, the study block on now and the next one (each with its tide:// link to start it in Tide), and how today's study blocks went by Tide's logged minutes (done or missed).",
+                 args: [("format?", "json for the app; default words")]) { p, a in
+            let n = await p.studyNow()
+            if a.s("format") == "json" { return .read(TideSync.json(n)) }
+            var out = [n.line]
+            if let c = n.current { out.append("On now: \(c.title) \(Day.range(c.start, c.end)), \(Day.duration(c.studied)) of \(Day.duration(c.planned)) in Tide" + (c.link.map { " · \($0)" } ?? "")) }
+            if let x = n.next { out.append("Next: \(x.title) \(Day.range(x.start, x.end))" + (x.link.map { " · \($0)" } ?? "")) }
+            for o in n.over { out.append("\(o.title) \(Day.range(o.start, o.end)): \(o.state), Tide logged \(Day.duration(o.studied)) of \(Day.duration(o.planned))") }
+            if let why = n.problem { out.append("Tide: \(why)") }
+            return .read(out.joined(separator: "\n"), step: "Checked your studying today")
         },
         WrenTool(name: "whatsapp_photos", summary: "Reads the photos shared in a WhatsApp chat or group (handwritten notes, course outlines, slides, timetables): transcribes each one, handwriting included, newest first. Use when someone sent notes or an outline as pictures.",
                  args: [("chat", "the chat or group name, or part of it"), ("days?", "how far back, default 14"), ("limit?", "most photos to read, default 40")]) { _, a in
@@ -966,6 +986,7 @@ extension WrenTools {
         case "plan_range", "plan_proposal": return "Planning your days"
         case "plan_apply": return "Putting the plan on your calendar"
         case "plan_changes", "plan_recheck": return "Checking your plan"
+        case "study_now": return "Checking your studying"
         case "plan_dismiss": return "Keeping your plan as it was"
         case "capture_accept", "capture_dismiss": return "Updating your plan"
         case "workload": return "Checking your workload"

@@ -137,7 +137,7 @@ enum TideAPI {
         var deadlines: [Deadline]
     }
     struct Blocks: Decodable {
-        struct Block: Decodable { var date: String; var start: String?; var minutes: Int; var kind: String?; var course: String?; var title: String?; var topic: String?; var done: Bool }
+        struct Block: Decodable { var id: String?; var date: String; var start: String?; var minutes: Int; var kind: String?; var course: String?; var title: String?; var topic: String?; var done: Bool }
         var accepted: String?
         var blocks: [Block]
     }
@@ -148,6 +148,82 @@ enum TideAPI {
     /// The revision blocks of Tide's exam plan between two days ("2026-12-03").
     static func blocks(from: String, to: String, token: String? = Keychain.tideToken) async throws -> Blocks {
         try await get("school/blocks", query: [URLQueryItem(name: "from", value: from), URLQueryItem(name: "to", value: to)], as: Blocks.self, token: token)
+    }
+
+    /// `/v1/today`: minutes today and this week, the streak, and what Tide is open on right now.
+    struct Today: Decodable, Equatable {
+        var date: String
+        var minutes: Int
+        var thisWeek: Int
+        var streak: Int
+        var sessions: Int?
+        var now: Summary.Now?
+    }
+    static func today(token: String? = Keychain.tideToken) async throws -> Today { try await get("today", as: Today.self, token: token) }
+
+    /// `/v1/school/topics` (Tide's plain-sync branch on): each course's topics, the ones an hour is worth most on first
+    /// (how heavily examined, against what Tide's learner model says isn't mastered), and the scope a link takes.
+    struct Topics: Decodable, Equatable {
+        struct Topic: Decodable, Equatable { var title: String; var weight: Int; var mastery: Double?; var priority: Double?; var why: String? }
+        struct Course: Decodable, Equatable {
+            var course: String
+            var title: String?
+            var exam: String?
+            var examConfirmed: Bool?
+            var scope: String?
+            var mastery: Double?
+            var topics: [Topic]
+        }
+        var model: Bool?
+        var courses: [Course]
+    }
+    static func topics(token: String? = Keychain.tideToken) async throws -> Topics { try await get("school/topics", as: Topics.self, token: token) }
+
+    /// One study block Plain put on the calendar, as Tide's `PUT /v1/plain/schedule` takes it.
+    struct ScheduledBlock: Codable, Equatable {
+        var id: String
+        var date: String
+        var start: String
+        var minutes: Int
+        var course: String?
+        var topic: String?
+        var link: String?
+        /// The School revision block it places, when it came from Tide's plan.
+        var tideBlock: String?
+        /// planned, done, missed, moved.
+        var state: String
+        /// Minutes Tide logged inside it, once it's over.
+        var studied: Int?
+    }
+
+    /// Tells Tide which study blocks are on the calendar for from…to (replacing what it said before for those days).
+    static func putSchedule(from: String, to: String, blocks: [ScheduledBlock], token: String? = Keychain.tideToken) async throws {
+        struct Body: Encodable { var from: String; var to: String; var blocks: [ScheduledBlock] }
+        try await send("PUT", "plain/schedule", body: Body(from: from, to: to, blocks: blocks), token: token)
+    }
+
+    /// Ticks (or unticks) a revision block of Tide's exam plan.
+    static func markBlock(_ id: String, done: Bool, token: String? = Keychain.tideToken) async throws {
+        struct Body: Encodable { var done: Bool }
+        try await send("POST", "school/blocks/\(id)", body: Body(done: done), token: token)
+    }
+
+    /// Plain's two writes to Tide, JSON with the token in the header. Tide answers them from this Mac only.
+    static func send<B: Encodable>(_ method: String, _ path: String, body: B, token: String?) async throws {
+        guard let token, !token.isEmpty else { throw Failure.noToken }
+        var req = URLRequest(url: baseURL.appendingPathComponent(path), timeoutInterval: 5)
+        req.httpMethod = method
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONEncoder().encode(body)
+        let data: Data, response: URLResponse
+        do { (data, response) = try await URLSession.shared.data(for: req) } catch { throw Failure.notRunning }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if status == 401 { throw Failure.badToken }
+        guard status == 200 else {
+            let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String
+            throw Failure.other(msg ?? "Tide answered \(status).")
+        }
     }
 
     static func sessions(from: Date, token: String? = Keychain.tideToken) async throws -> [Session] {

@@ -990,7 +990,9 @@ final class Planner: ObservableObject {
         r.studyMinutes = tide.filter { Calendar.current.isDate($0.start, inSameDayAs: now) }.reduce(0) { $0 + $1.minutes }
         for b in p.blocks where b.source == .wren && [.work, .focus, .study, .todo].contains(b.kind) {
             r.plannedFocus += b.minutes
+            // Study counts what Tide logged in the block too.
             let did = sessions.reduce(0.0) { sum, s in sum + max(0, min(s.end, b.end).timeIntervalSince(max(s.start, b.start))) } / 60
+                + (b.kind == .study ? Double(TideSync.studied(start: b.start, end: b.end, sessions: tide)) : 0)
             let ids = [b.thingsID].compactMap { $0 } + (b.items ?? []).map(\.thingsID)
             let finished = b.isDone || (!ids.isEmpty && ids.allSatisfy(doneIDs.contains))
             if !finished && did < Double(b.minutes) * 0.5 && b.end < now { r.slipped.append(b) }
@@ -1060,6 +1062,12 @@ final class Planner: ObservableObject {
                 && b.start <= now && now < b.end.addingTimeInterval(b.kind.isLife ? -60 : -300) && !b.skipped && !b.isDone && !(b.kind.isLife && b.started)
         }
         guard let i = active else { if nudge != nil { nudge = nil; onNudge?(nil) }; return }
+        // Already studying in Tide: the study block has started, no reminder needed.
+        if p.blocks[i].kind == .study, app?.tide.studyingNow != nil {
+            if !p.blocks[i].started { p.blocks[i].started = true; store.save(p); if key == Day.key(day) { plan = p } }
+            if nudge != nil { nudge = nil; onNudge?(nil) }
+            return
+        }
         if app?.isRunning == true && !p.blocks[i].kind.isLife {
             if !p.blocks[i].started { p.blocks[i].started = true; store.save(p); if key == Day.key(day) { plan = p } }
             if nudge != nil { nudge = nil; onNudge?(nil) }
@@ -1083,8 +1091,11 @@ final class Planner: ObservableObject {
         nudge = b
         onNudge?(b)
         let again = last != .distantPast
+        // A study block's reminder opens Tide on its topic.
+        let tide = b.kind == .study ? TideSync.link(b) : nil
         notify(id: "nudge", title: again ? "Still on \(b.title)?" : "\(b.title) starts now",
-               body: checklist(b) ?? b.note ?? "Until \(Day.time.string(from: b.end))", action: "plain://plan", block: b.isFocusable ? b.id : nil)
+               body: tide != nil ? "Click to start it in Tide. Until \(Day.time.string(from: b.end))." : checklist(b) ?? b.note ?? "Until \(Day.time.string(from: b.end))",
+               action: tide ?? "plain://plan", block: b.isFocusable ? b.id : nil)
         // Away from the Mac: the reminder goes to the phone instead (once per block).
         if !again, AppUsage.secondsIdle() > 300 {
             remoteNotify("\(b.title) starts now, until \(Day.time.string(from: b.end))." + (b.nextItem.map { " First up: \($0.title)." } ?? ""))
@@ -1093,6 +1104,8 @@ final class Planner: ObservableObject {
 
     /// Starts a Plain session for the reminder's block (its next unfinished item, if it holds several).
     func startNudged() {
+        // Study starts in Tide: it times it, and it's where the topic is.
+        if let b = nudge, b.kind == .study, TideSync.link(b) != nil { startInTide(b); return }
         guard let b = nudge, let app else { return }
         let item = b.nextItem
         let left = Int(b.end.timeIntervalSinceNow / 60)
@@ -1123,10 +1136,19 @@ final class Planner: ObservableObject {
         if nudge?.id == b.id { nudge = nil; onNudge?(nil) }
     }
 
+    /// Opens a study block in Tide, where it belongs (the tutor, the course, the topic), and counts it as started.
+    func startInTide(_ b: PlanBlock) {
+        guard let l = TideSync.link(b), let url = URL(string: l) else { return }
+        NSWorkspace.shared.open(url)
+        if Calendar.current.isDateInToday(b.start) { markBlock(b.id) { $0.started = true } }
+        if nudge?.id == b.id { nudge = nil; onNudge?(nil) }
+    }
+
     /// From a notification's Start timer, or the menu bar.
     func startBlock(id: String) {
         rebuildAgenda()
-        if let b = agenda.first(where: { $0.id == id }) { startBlock(b) }
+        guard let b = agenda.first(where: { $0.id == id }) else { return }
+        if b.kind == .study, TideSync.link(b) != nil { startInTide(b) } else { startBlock(b) }
     }
 
     /// Starts a timer on one to-do inside a block.
@@ -1311,7 +1333,7 @@ final class Planner: ObservableObject {
     /// Shows a saved plan when it's the day on screen (tools edit plans on disk).
     func showSaved(_ p: DayPlan) { if p.day == Day.key(day) { plan = p } }
 
-    private func markBlock(_ id: String, on date: Date = Date(), _ change: (inout PlanBlock) -> Void) {
+    func markBlock(_ id: String, on date: Date = Date(), _ change: (inout PlanBlock) -> Void) {
         let key = Day.key(date)
         guard var p = store.load(key), let i = p.blocks.firstIndex(where: { $0.id == id }) else { return }
         change(&p.blocks[i])

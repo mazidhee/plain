@@ -40,7 +40,11 @@ extension Planner {
         PlanWatch.busy = true
         Task {
             await self.captureScan(now: now)
+            // Study blocks just over: Tide's minutes say how they went, before the plan is looked at.
+            let checked = await self.studyCheckIns(now: now)
             _ = await self.revisePlan(now: now)
+            // Tide hears what's on the calendar and how it went (every half hour, or when a block was checked).
+            if !checked.isEmpty || TideSync.load().pushedAt.map({ now.timeIntervalSince($0) > 1800 }) ?? true { await self.syncTide(now: now) }
             PlanWatch.busy = false
         }
     }
@@ -84,11 +88,14 @@ extension Planner {
         c.missedUntil = missedUntil
         c.catchUpDays = rules.catchUpDays
         let look = (missedSince ?? today)
+        // Study Tide logged inside a block is that block happening, whatever the day's total says.
+        let tideSessions = (try? await TideAPI.sessions(from: look)) ?? []
         var d = look
         while d <= to {
             let key = Day.key(d)
             if let plan = store.load(key) {
                 for b in plan.blocks where b.happened { c.happened.insert(b.id) }
+                for b in plan.blocks where TideSync.isStudy(b) && TideSync.studied(start: b.start, end: b.end, sessions: tideSessions) * 2 >= max(1, b.minutes) { c.happened.insert(b.id) }
                 let accepted = base.blocks.filter { $0.day == key && $0.state == .accepted }
                 if !accepted.isEmpty, d >= today {
                     let evs = await events(on: d)

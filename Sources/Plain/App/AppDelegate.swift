@@ -368,6 +368,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     private func open(_ url: URL) {
+        // A study block's reminder: straight to Tide, where the session is.
+        if url.scheme == "tide" { NSWorkspace.shared.open(url); return }
         if url.host == "wren", let say = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "say" })?.value {
             planner.send(say)
             openDashboard()

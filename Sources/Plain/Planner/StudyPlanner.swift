@@ -22,10 +22,18 @@ enum StudyPlanner {
         var missed = 0
         /// Notes that make it a weak spot ("C in 300L Micro").
         var weak: [String] = []
+        /// Its topics from Tide, the ones an hour is worth most on first (weight against mastery). Sessions take them in turn.
+        var topics: [String] = []
+        /// Where its lessons live in Tide ("folder:School/ECN451"), so a link opens in the course.
+        var scope: String?
     }
 
     /// One revision block from Tide's exam plan.
     struct TideBlock: Equatable {
+        /// Tide's id for it, so Plain can tick it in Tide once the study is logged.
+        var id: String? = nil
+        /// study, catchup, review.
+        var kind: String? = nil
         var date: Date
         var start: Date?
         var minutes: Int
@@ -88,13 +96,38 @@ enum StudyPlanner {
 
     static func encode(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? s }
 
-    /// What a session is for, and the Tide link that opens it.
-    static func session(_ c: Course, progress: Double, daysToExam: Int) -> (what: String, link: String) {
-        let topic = encode("\(c.code) \(c.title)")
-        if daysToExam <= 10 { return ("timed past questions", "tide://exam?topic=\(topic)&questions=5&minutes=45") }
-        if progress < 0.4 { return ("learn the next topic", "tide://session?mode=teach&topic=\(topic)") }
-        if c.style == "essay" { return ("recall and outline answers", "tide://session?mode=recall&topic=\(topic)") }
-        return ("practice questions", "tide://session?mode=quiz&topic=\(topic)")
+    /// A Tide link: a session (teach, quiz, recall) or a timed exam, in the course's own folder when Tide said
+    /// where that is, so the tutor has the course, its exam date, syllabus map and material. `block` names the
+    /// revision block of Tide's plan it is (Tide ignores what it doesn't know; Plain reads it back to tick it).
+    static func link(_ to: String, mode: String? = nil, topic: String, scope: String?, block: String? = nil, exam: Bool = false) -> String {
+        var q: [String] = []
+        if let mode { q.append("mode=\(mode)") }
+        q.append("topic=\(encode(topic))")
+        if let scope, !scope.isEmpty { q.append("scope=\(encode(scope))") }
+        if exam { q += ["questions=5", "minutes=45"] }
+        if let block, !block.isEmpty { q.append("block=\(encode(block))") }
+        return "tide://\(to)?" + q.joined(separator: "&")
+    }
+
+    /// What a session is for, and the Tide link that opens it. With Tide's topics, session `n` of the course takes
+    /// the n-th weakest topic (wrapping), so the weak, heavily examined topics come first and come round again.
+    static func session(_ c: Course, progress: Double, daysToExam: Int, n: Int = 0) -> (what: String, link: String, topic: String?) {
+        let topic = c.topics.isEmpty ? nil : c.topics[n % c.topics.count]
+        // In the course's folder the topic alone is enough; without it, the course names it.
+        let subject = topic.map { c.scope == nil ? "\(c.code) \(c.title): \($0)" : $0 } ?? "\(c.code) \(c.title)"
+        let about = topic.map { " · \($0)" } ?? ""
+        if daysToExam <= 10 { return ("timed past questions" + about, link("exam", topic: subject, scope: c.scope, exam: true), topic) }
+        if progress < 0.4 { return (topic == nil ? "learn the next topic" : "learn" + about, link("session", mode: "teach", topic: subject, scope: c.scope), topic) }
+        if c.style == "essay" { return ("recall and outline answers" + about, link("session", mode: "recall", topic: subject, scope: c.scope), topic) }
+        return ("practice questions" + about, link("session", mode: "quiz", topic: subject, scope: c.scope), topic)
+    }
+
+    /// The topic and the Tide revision block a tide:// link names.
+    static func parts(_ link: String?) -> (topic: String?, block: String?, scope: String?) {
+        guard let link, let u = URLComponents(string: link) else { return (nil, nil, nil) }
+        let q = u.queryItems ?? []
+        func v(_ k: String) -> String? { q.first { $0.name == k }?.value.flatMap { $0.isEmpty ? nil : $0 } }
+        return (v("topic"), v("block"), v("scope"))
     }
 
     static func plan(_ courses: [Course], windowStart: Date?, today: Date, from: Date, to: Date, rules r: RangePlanner.Rules,
@@ -110,10 +143,16 @@ enum StudyPlanner {
         for (i, b) in tide.enumerated() where !b.done && b.date >= from && b.date <= to {
             let course = courses.first { School.names(b.course ?? b.topic ?? "", $0.code) }
             let label = [b.course, b.topic].compactMap { $0 }.joined(separator: ": ")
-            let topic = encode(b.topic ?? course.map { "\($0.code) \($0.title)" } ?? label)
-            tasks.append(RangePlanner.Task(id: "tide-\(Day.key(b.date))-\(i)", title: label.isEmpty ? "Revision (Tide)" : label, kind: .study, minutes: b.minutes,
+            // A catch-up block goes to the weakest topic of the course with the most left.
+            let weakest = b.kind == "catchup" ? courses.filter { !$0.topics.isEmpty }.max { $0.risk < $1.risk }.map { ($0, $0.topics[0]) } : nil
+            let scope = course?.scope ?? weakest?.0.scope
+            let subject = weakest.map { scope == nil ? "\($0.0.code) \($0.0.title): \($0.1)" : $0.1 }
+                ?? b.topic.map { course == nil || scope != nil ? $0 : "\(course!.code) \(course!.title): \($0)" } ?? course.map { "\($0.code) \($0.title)" } ?? label
+            let link = b.kind == "review" ? Self.link("exam", topic: course.map { "\($0.code) \($0.title)" } ?? subject, scope: scope, block: b.id, exam: true)
+                : Self.link("session", mode: "recall", topic: subject, scope: scope, block: b.id)
+            tasks.append(RangePlanner.Task(id: b.id.map { "tide-\($0)" } ?? "tide-\(Day.key(b.date))-\(i)", title: weakest.map { "Catch-up: \($0.0.code) · \($0.1)" } ?? (label.isEmpty ? "Revision (Tide)" : label), kind: .study, minutes: b.minutes,
                                            notBefore: b.date, deadline: cal.date(byAdding: .day, value: 1, to: b.date), priority: 1, splittable: b.minutes > r.maxChunk,
-                                           at: b.start, link: "tide://session?mode=recall&topic=\(topic)", course: course?.code,
+                                           at: b.start, link: link, course: course?.code ?? weakest?.0.code,
                                            reason: "From Tide's revision plan", source: "tide", due: true))
         }
 
@@ -162,9 +201,10 @@ enum StudyPlanner {
             guard !tideCourses.contains(c.code) else { continue }
             for (i, d) in days.enumerated() where d >= from && d <= to && !skip.contains("\(c.code)|\(Day.key(d))") {
                 let toExam = daysBetween(d, examDay)
-                let (what, link) = session(c, progress: Double(done) / Double(max(1, need)), daysToExam: toExam)
+                let (what, link, topic) = session(c, progress: Double(done) / Double(max(1, need)), daysToExam: toExam, n: i)
                 let slip = min(1, gap(toExam, max: maxGap) - 1)
                 var why = ["Every \(gap(toExam, max: maxGap)) day\(gap(toExam, max: maxGap) == 1 ? "" : "s") until \(Day.dayLabel(last))", "\(Day.duration(left)) of \(Day.duration(need)) left"]
+                if let topic { why.append("\(topic): among the weakest in Tide") }
                 if let w = c.weak.first { why.append("weak spot: \(w)") }
                 if c.exam == nil { why.append("exam date not set, so planned to the window") }
                 tasks.append(RangePlanner.Task(id: "study-\(c.code.replacingOccurrences(of: " ", with: ""))-\(Day.key(d))", title: "\(c.code): \(what)", kind: .study,

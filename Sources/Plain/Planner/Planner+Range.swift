@@ -26,6 +26,8 @@ struct RangeProposal: Codable, Equatable {
     var summary: String
     /// Set when the calendar or classes changed since it was made.
     var stale: Bool?
+    /// Why, when it's something other than the calendar: "ECN 451's exam is now 2 Feb in Tide".
+    var staleWhy: String?
     /// A revised plan: the proposal it revises, made by Plain when something moved.
     var revisionOf: String?
     /// pending (waiting for the user), accepted, dismissed, superseded (a newer revision took its place).
@@ -291,7 +293,8 @@ extension Planner {
         async let exA = try? TideAPI.exams()
         async let smA = try? TideAPI.summary(days: 60)
         async let blA = try? TideAPI.blocks(from: Day.key(days.first ?? from), to: Day.key(to))
-        let (exams, summary, blocks) = await (exA, smA, blA)
+        async let tpA = try? TideAPI.topics()
+        let (exams, summary, blocks, topics) = await (exA, smA, blA, tpA)
         if exams == nil && summary == nil { r.problems.append("Tide isn't answering, so study is planned from your saved courses without what you've studied.") }
         r.windowStart = (exams?.window?.start).flatMap(Day.date) ?? term.flatMap { Day.date($0.examsFrom) }
         for c in term?.courses ?? [] {
@@ -301,14 +304,20 @@ extension Planner {
                     s.topics.filter { School.names($0.label, c.code) }.reduce(0) { $0 + $1.minutes })
             } ?? 0
             let weak = c.notes.filter { n in ["got a c", "got a d", "biggest risk", "weak"].contains { n.lowercased().contains($0) } }
+            let known = topics?.courses.first { School.names($0.course, c.code) }
             r.courses.append(.init(code: c.code, title: c.title, units: c.units, risk: c.risk, style: c.style,
                                    exam: (tideExam?.date).flatMap(Day.date) ?? School.examDate(c),
-                                   studied: max(tideMin, verifiedStudy(c.code, now: now)), missed: missedSessions(c.code, now: now, tide: summary), weak: weak))
+                                   studied: max(tideMin, verifiedStudy(c.code, now: now)), missed: missedSessions(c.code, now: now, tide: summary), weak: weak,
+                                   topics: known?.topics.map(\.title) ?? [], scope: known?.scope))
+        }
+        if let topics, topics.courses.contains(where: { !$0.topics.isEmpty }) {
+            r.sources.append("Tide's topics: weakest first" + (topics.model == true ? ", from what you've mastered" : ", by exam weight"))
         }
         if let exams, let term {
             let tideOnly = exams.exams.filter { e in !term.courses.contains { School.names(e.course, $0.code) } }.map(\.course)
             let planOnly = term.courses.filter { c in !exams.exams.contains { School.names($0.course, c.code) } }.map(\.code)
-            if !tideOnly.isEmpty || !planOnly.isEmpty {
+            // Said once: the same difference isn't raised again until it changes (or is settled).
+            if (!tideOnly.isEmpty || !planOnly.isEmpty), TideSync.raiseCourseMismatch(tideOnly: tideOnly, planOnly: planOnly, now: now) {
                 var detail: [String] = []
                 if !tideOnly.isEmpty { detail.append("Tide lists \(tideOnly.joined(separator: ", ")), which aren't in your registration plan, so I left them out.") }
                 if !planOnly.isEmpty { detail.append("Your registration plan has \(planOnly.joined(separator: ", ")), which Tide doesn't list; I planned them anyway.") }
@@ -330,7 +339,7 @@ extension Planner {
         if let b = blocks?.blocks, blocks?.accepted != nil {
             r.tide = b.compactMap { x in
                 guard let day = Day.date(x.date) else { return nil }
-                return .init(date: day, start: x.start.flatMap { Day.at(day, $0) }, minutes: x.minutes, course: x.course, topic: x.topic ?? x.title, done: x.done)
+                return .init(id: x.id, kind: x.kind, date: day, start: x.start.flatMap { Day.at(day, $0) }, minutes: x.minutes, course: x.course, topic: x.topic ?? x.title, done: x.done)
             }
             r.sources.append("Tide's revision plan: \(r.tide.count) block\(r.tide.count == 1 ? "" : "s") in these days")
         }
@@ -402,6 +411,14 @@ extension Planner {
         _ = await fixedForRange(days, fresh: !p.keptExisting, now: now, into: &r)
         var out = p
         out.stale = Self.fingerprint(r.fixed) != p.fingerprint
+        // An exam date set or moved in Tide re-paces study: the plan was made for the old one.
+        if let tide = try? await TideAPI.exams() {
+            let moved = p.study.compactMap { s -> String? in
+                guard let e = tide.exams.first(where: { School.names($0.course, s.code) })?.date, e != s.exam, e >= p.from else { return nil }
+                return "\(s.code)'s exam is now \(Day.date(e).map(Day.dayLabel) ?? e) in Tide"
+            }
+            if !moved.isEmpty { out.stale = true; out.staleWhy = moved.joined(separator: "; ") }
+        }
         let hard = r.fixed.filter { $0.kind != .planned }
         for i in out.blocks.indices where out.blocks[i].state == .proposed {
             let b = out.blocks[i]
@@ -485,6 +502,8 @@ extension Planner {
         for i in p.blocks.indices where drop.contains(p.blocks[i].id) { p.blocks[i].state = .dropped }
         if p.isRevision { p.revisionState = "accepted" }
         ProposalStore.save(p)
+        // Tide hears where its study went on the calendar.
+        if TideSync.mayWrite, chosen.contains(where: { $0.kind == .study }) || !drop.isEmpty { Task { await self.syncTide() } }
         let where_ = Self.testRun ? "Plain's plan (test run: the calendar isn't touched)" : (writeAccount.map { "your calendar (\($0.name))" } ?? "Plain's plan (no calendar to write to)")
         var text = "Put on \(where_):\n" + lines.map { "- \($0)" }.joined(separator: "\n")
         if !moved.isEmpty { text += "\nChanged on the way (say so):\n" + moved.map { "- \($0)" }.joined(separator: "\n") }
@@ -502,7 +521,7 @@ extension Planner {
             out.append("REVISED PLAN (\(p.revisionState ?? "pending")) of \(p.revisionOf ?? ""): \(p.headline ?? "")\nChanges (only these differ from the plan it revises; accepting applies them and takes the old blocks off):\n"
                        + (p.changes ?? []).map { "- " + Replanner.line($0) }.joined(separator: "\n"))
         }
-        if p.stale == true { out.append("STALE: the calendar or classes changed since this was made. Make a new one with plan_range.") }
+        if p.stale == true { out.append("STALE: " + (p.staleWhy ?? "the calendar or classes changed") + " since this was made. Make a new one with plan_range.") }
         out.append("Read: " + p.sources.joined(separator: "; "))
         if !p.problems.isEmpty { out.append("PROBLEMS (tell the user plainly):\n" + p.problems.map { "- \($0)" }.joined(separator: "\n")) }
         let byDay = Dictionary(grouping: p.blocks, by: \.day)
