@@ -38,6 +38,7 @@ enum SelfTest {
         agentParts()
         sendChecks()
         alertChecks()
+        eventChecks()
         healthChecks()
         whatsappDownloadChecks()
         mediaChecks()

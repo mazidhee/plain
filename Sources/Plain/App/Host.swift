@@ -76,6 +76,10 @@ final class HostDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate,
             TextingStyle.refreshIfStale()
             Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { _ in TextingStyle.refreshIfStale() }
             MailKeeper.start()
+            // New mail, WhatsApp, Teams, Calendar, Things and Tide changes, told to the app as they land.
+            // A scratch copy (PLAIN_DATA_DIR) watches only when asked to.
+            let env = ProcessInfo.processInfo.environment
+            if env["PLAIN_DATA_DIR"] == nil || env["PLAIN_EVENT_WATCH"] == "1" { EngineEvents.start() }
         } else {
             startServer()
         }

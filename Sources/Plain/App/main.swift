@@ -183,6 +183,7 @@ if let bot = argument(after: "--mcp") {
     _ = NSApplication.shared
     let planner = Planner.shared
     MCPBridge.writeManifest()
+    if ProcessInfo.processInfo.environment["PLAIN_EVENT_WATCH"] == "1" { EngineEvents.start() }
     Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { _ in
         for r in MCPBridge.pending() {
             let raw = (try? JSONSerialization.jsonObject(with: Data(r.args.utf8)) as? [String: Any]) ?? [:]
