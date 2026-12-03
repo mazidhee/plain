@@ -1,0 +1,43 @@
+/* Data for directions.html. Screens: screens/<id>-<screen>-<theme>.png */
+const M = id => `https://mobbin.com/screens/${id}`;
+window.DIRECTIONS.push(
+  { id: 'd1', name: 'Gallery', file: 'd1-gallery.html',
+    thesis: 'Every day opens on a painting, and the work floats on quiet glass above it.',
+    tokens: 'Cormorant Garamond for display, Hanken Grotesk for the interface. Sap green #5B6B24 on a sunlit ground #E9ECDF; dusk #121711 with lit-leaf #B5C98C. Real backdrop-filter glass over a Met public-domain Daubigny.',
+    good: ['Today is the most beautiful screen in the set: the Dia-style brief, grown into a cover', 'Roster sidebar is calm and readable', 'Two genuinely different themes; dusk is lovely'],
+    bad: ['Chat and Tasks only carry a faint wash, so they read as pleasant green-grey rather than Gallery', 'The cover pushes the schedule below the fold at 900 px', 'Lots of backdrop-filter could cost performance on a real Mac'],
+    refs: [['Trello board over imagery', M('ff8199fb-ba6c-4460-989c-2a0ba4126ed2')], ['Things 3 Today', M('feadd020-045b-477e-b54f-d4c405995a58')], ['Apple Maps frosted sheet', M('dcb61cba-c206-4d84-aedc-37d44f57724f')], ['Calm', M('feb92e75-a5ba-4cc8-ba68-5e976576ba5e')]] },
+  { id: 'd2', name: 'Crisp', file: 'd2-crisp.html',
+    thesis: 'Things 3’s precision applied to an agent: bright white space, one clear blue, and everything tickable, springy and exact.',
+    tokens: 'SF Pro throughout. White #ffffff, Finder-grey sidebar #f2f3f5, one interactive blue #2a6ff0, Today star #f6bf26. Graphite dark #26272b. Spring-loaded round checkboxes.',
+    good: ['The most “real Mac app” of the six; one blue means you can act', 'Ticking is genuinely satisfying, and the board is the calmest', 'Clearest action language and approval flow'],
+    bad: ['Least distinctive: close to Things, Todoist and the earlier B', 'No cover or editorial warmth in the brief', 'Agents have little personality (grey initials)'],
+    refs: [['Things 3 Today', M('feadd020-045b-477e-b54f-d4c405995a58')], ['Things 3 to-do', M('ff5ef47a-ab1f-4138-812c-f0169388180c')], ['Trello card detail', M('f622ed82-a07d-4b00-baac-9f82e1018e92')], ['Todoist Today', M('fedfc0e2-73d1-42b6-853c-fb41ec5919f7')]] },
+  { id: 'd3', name: 'Graphite', file: 'd3-graphite.html',
+    thesis: 'A dense, dark pro tool for a heavy week: every agent run is inspectable like a Linear issue, and everything is a keystroke away.',
+    tokens: 'Geist, with Geist Mono only for times, ids and tool names. Graphite #141518 / #1B1C20, crisp light #F3F4F6, saffron #E8A93A for live and now. Status glyphs per state; an inspector pane.',
+    good: ['Best “trust what it did” story: every run, step, tool call and result is inspectable', 'Linear-grade board and a precise Gantt day', 'Keyboard-first throughout (⌘K, G-chords, J/K)'],
+    bad: ['A work tool, not a companion: none of the brief’s warmth', 'Dense enough to feel like a job on a heavy day', 'Close to Linear, so it can read as derivative'],
+    refs: [['Linear board', M('fc208a44-dbf9-4f79-b9b0-db57f9840964')], ['Linear issue', M('f00cc4fb-4083-43fc-a0fb-703a6c4ef771')], ['Vercel build log', M('ff81f1e9-25b1-46f9-8448-31fa40a77e4b')], ['Stripe command palette', M('86771aa2-510b-484f-988e-d4a76085a01a')]] },
+  { id: 'd4', name: 'Command', file: 'd4-command.html',
+    thesis: 'One bar does everything: Plain is a command line with taste, and the screen shows only what you asked for.',
+    tokens: 'Instrument Sans only, large confident scale. Paper #F7F7F5, ink #18181B, marigold #E8A400 only for selection, focus and live. Slim rail with agent presences that expand into the roster.',
+    good: ['Fastest path to doing things; every action has a key and a visible hint', 'Today is the brief plus exactly what needs you, as runnable commands', 'The calmest, most premium first screen'],
+    bad: ['Discoverability leans on the command bar', 'The roster is one hover away, weaker than a permanent sidebar', 'Long single column; the day sits below the fold'],
+    refs: [['Superhuman command menu', M('bd260604-5d90-4761-88be-aeb8d2b12f7f')], ['Superhuman inbox', M('dee624cd-c558-4456-aa2d-3cb3db758af3')], ['Linear menu', M('f71cec1e-a119-485b-9164-969169030e1a')], ['Claude desktop', M('e8c0af18-6e3a-4273-93c1-935e958ff8b3')]] },
+  { id: 'd5', name: 'Instrument', file: 'd5-instrument.html',
+    thesis: 'Plain as a well-made instrument: labelled modules on an aluminium panel, keys you can feel press, and the ghost’s orange as the one signal.',
+    tokens: 'Archivo with its width axis (expanded titles, condensed labels), tabular numerals. Aluminium #d6d6d0, module #ececea, signal orange #f08422; anodised graphite #141516 in dark. LEDs, segmented meters, a playhead.',
+    good: ['Strongest character of the six, and nothing like A, B or C', 'Every agent’s state readable at a glance; delegations as mixer channels', 'Orange stays rare, so “now” really pops'],
+    bad: ['Bevels and wells can feel busy or skeuomorphic next to Apple-native', 'Timeline tiles are cramped at 1280 px', 'Playful look may age faster'],
+    refs: [['Sonos EQ', M('94dc4c87-2132-43f2-9e96-b0a3467426de')], ['Deezer equalizer', M('f0bedc78-d898-46b2-9968-5c71c1fbf75c')], ['Braintrust modules', M('8415e89e-3470-43d6-b961-b3af8ec2b76c')], ['Trello board', M('ff8199fb-ba6c-4460-989c-2a0ba4126ed2')]] },
+  { id: 'd6', name: 'Friends', file: 'd6-friends.html',
+    thesis: 'Your agents are colleagues you message: soft Apple materials, rounded type, and each specialist with its own colour and face.',
+    tokens: 'Messages-style roster with the ghost characters as avatars (Plain orange, School blue, Work green, Career violet); tinted specialist cards join the chat thread. Airy light theme, Rakazo-like dark.',
+    good: ['Closest to the Rakazo sidebar the user loved; the roster is the heart', 'Delegation reads instantly: each specialist “joins” the thread in its colour', 'Warm and human without hiding the work'],
+    bad: ['Several tints at once can get busy on the board', 'Character avatars everywhere may feel too cute for a pro week', 'Least editorial of the six'],
+    refs: [['Rakazo sidebar prototype (the user’s own)', 'plain-sidebar.html'], ['Trello board', M('ff8199fb-ba6c-4460-989c-2a0ba4126ed2')], ['Things 3 Today', M('feadd020-045b-477e-b54f-d4c405995a58')]] },
+);
+window.PICKS_HTML = `<h2>Top two picks</h2>
+<p><b>1. Gallery (D1), with Friends’ roster.</b> It is the only direction that grows what you already loved, the painted morning brief, into a whole app, and its Today is the best screen across all six. Its weakness is that Chat and Tasks lose the identity; borrowing D6’s colour-and-face roster and specialist cards would carry the warmth into those screens.</p>
+<p><b>2. Command (D4).</b> The most premium and the calmest: the brief, then exactly what needs you as runnable commands. It suits a day run from the keyboard. If you want more density for heavy weeks, D3 Graphite’s inspectable runs are the thing to borrow.</p>`;

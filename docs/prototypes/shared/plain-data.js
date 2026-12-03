@@ -12,6 +12,14 @@ window.PLAIN = {
     { id: 'career', name: 'Career', role: 'BofA Superday, CV', status: 'Drafting STAR stories, 5 of 8', state: 'running' },
   ],
 
+  /* Sidebar roster: each agent's last line, when, and state (working | needs | unread | idle). */
+  roster: [
+    { agent: 'plain', last: 'Planning your next four days with School, Work and Career', time: '14:38', state: 'working' },
+    { agent: 'school', last: 'Revision plan ready: 6 blocks, 7.5 h, weighted to IV', time: '14:39', state: 'unread' },
+    { agent: 'work', last: 'Onboarding notes are ready for your read', time: '14:36', state: 'needs' },
+    { agent: 'career', last: 'Drafting STAR story 6 of 8: “a time you were wrong”', time: 'now', state: 'working' },
+  ],
+
   threads: [
     { agent: 'plain', title: 'Next four days', time: '14:38', active: true },
     { agent: 'plain', title: 'Morning brief', time: '07:30' },

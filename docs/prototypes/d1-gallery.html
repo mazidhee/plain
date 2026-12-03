@@ -1,0 +1,1320 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plain · Gallery</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&family=Hanken+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* ─────────────────────────────────────────────────────────────
+   D1 · Gallery. Every day opens on a painting; the work floats on quiet glass above it.
+   Tint sampled from Daubigny's "Landscape with a Sunlit Stream": sap green, river grey, sunlit gold.
+   Light = the sunlit stream. Dark = dusk under the trees.
+   ───────────────────────────────────────────────────────────── */
+:root {
+  color-scheme: light;
+  --painting: url("assets/paintings/436090.jpg");
+  /* ground + wash */
+  --ground: #E9ECDF;
+  --wash-veil: rgba(238, 241, 229, .74);
+  --wash-sat: 1.25;
+  /* ink, from the painting's deep foliage */
+  --ink: #1D2418;
+  --ink-2: #465040;
+  --ink-3: #626B58;
+  --ink-4: #8A917F;
+  --rule: rgba(29, 36, 24, .10);
+  --rule-2: rgba(29, 36, 24, .16);
+  /* glass */
+  --glass: rgba(249, 250, 244, .58);
+  --glass-strong: rgba(250, 251, 246, .80);
+  --glass-edge: rgba(255, 255, 255, .62);
+  --sheet: rgba(255, 255, 251, .88);
+  --sheet-hover: rgba(255, 255, 252, .97);
+  --side: rgba(240, 243, 232, .52);
+  --hover: rgba(29, 36, 24, .055);
+  --press: rgba(29, 36, 24, .09);
+  --sel-row: rgba(91, 107, 36, .13);
+  /* accent: sap green; sunlit gold for "needs you" */
+  --accent: #5B6B24;
+  --accent-ink: #4A5A1A;
+  --on-accent: #F7F9EE;
+  --accent-soft: rgba(91, 107, 36, .12);
+  --gold: #A9781A;
+  --gold-soft: rgba(185, 140, 40, .16);
+  --urgent: #A8432E;
+  --urgent-soft: rgba(168, 67, 46, .10);
+  /* chart series (validated: light, surface #F3F4EE) */
+  --s1: #2A6FC9; --s2: #B87A0E; --s3: #9A4FA8;
+  --hue-1: var(--s1); --hue-2: var(--s2); --hue-3: var(--s3);
+  --hue-accent: #5B6B24; --hue-ochre: #8E6A3C; --hue-slate: #5E7184; --hue-green: #3F7A4E;
+  --chart-surface: #F3F4EE;
+  /* depth */
+  --shadow-1: 0 1px 2px rgba(29, 36, 24, .06), 0 2px 8px rgba(29, 36, 24, .05);
+  --shadow-2: 0 2px 6px rgba(29, 36, 24, .06), 0 14px 36px rgba(29, 36, 24, .10);
+  --shadow-lift: 0 10px 24px rgba(29, 36, 24, .16), 0 28px 60px rgba(29, 36, 24, .20);
+  --icon-stroke: 1.45;
+  /* type */
+  --serif: "Cormorant Garamond", "Iowan Old Style", Georgia, serif;
+  --sans: "Hanken Grotesk", -apple-system, "Helvetica Neue", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --ground: #121711;
+    --wash-veil: rgba(13, 18, 12, .74);
+    --wash-sat: 1.1;
+    --ink: #E8EBDE; --ink-2: #BCC2AE; --ink-3: #9AA18B; --ink-4: #6F7663;
+    --rule: rgba(232, 235, 222, .09); --rule-2: rgba(232, 235, 222, .15);
+    --glass: rgba(26, 33, 24, .54); --glass-strong: rgba(28, 35, 26, .80); --glass-edge: rgba(232, 240, 210, .09);
+    --sheet: rgba(36, 44, 33, .86); --sheet-hover: rgba(42, 51, 38, .96);
+    --side: rgba(18, 24, 17, .48);
+    --hover: rgba(232, 235, 222, .06); --press: rgba(232, 235, 222, .10); --sel-row: rgba(181, 201, 140, .14);
+    --accent: #B5C98C; --accent-ink: #C6D6A0; --on-accent: #1A2112; --accent-soft: rgba(181, 201, 140, .14);
+    --gold: #DDB663; --gold-soft: rgba(221, 182, 99, .16);
+    --urgent: #E48A74; --urgent-soft: rgba(228, 138, 116, .13);
+    --s1: #3F82D8; --s2: #B07A10; --s3: #B262B8;
+    --hue-accent: #9FB46F; --hue-ochre: #B48A55; --hue-slate: #8297AB; --hue-green: #6FA67C;
+    --chart-surface: #1C221B;
+    --shadow-1: 0 1px 2px rgba(0, 0, 0, .25), 0 2px 8px rgba(0, 0, 0, .18);
+    --shadow-2: 0 2px 6px rgba(0, 0, 0, .25), 0 16px 40px rgba(0, 0, 0, .35);
+    --shadow-lift: 0 12px 28px rgba(0, 0, 0, .40), 0 30px 64px rgba(0, 0, 0, .45);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ground: #121711;
+  --wash-veil: rgba(13, 18, 12, .74);
+  --wash-sat: 1.1;
+  --ink: #E8EBDE; --ink-2: #BCC2AE; --ink-3: #9AA18B; --ink-4: #6F7663;
+  --rule: rgba(232, 235, 222, .09); --rule-2: rgba(232, 235, 222, .15);
+  --glass: rgba(26, 33, 24, .54); --glass-strong: rgba(28, 35, 26, .80); --glass-edge: rgba(232, 240, 210, .09);
+  --sheet: rgba(36, 44, 33, .86); --sheet-hover: rgba(42, 51, 38, .96);
+  --side: rgba(18, 24, 17, .48);
+  --hover: rgba(232, 235, 222, .06); --press: rgba(232, 235, 222, .10); --sel-row: rgba(181, 201, 140, .14);
+  --accent: #B5C98C; --accent-ink: #C6D6A0; --on-accent: #1A2112; --accent-soft: rgba(181, 201, 140, .14);
+  --gold: #DDB663; --gold-soft: rgba(221, 182, 99, .16);
+  --urgent: #E48A74; --urgent-soft: rgba(228, 138, 116, .13);
+  --s1: #3F82D8; --s2: #B07A10; --s3: #B262B8;
+  --hue-accent: #9FB46F; --hue-ochre: #B48A55; --hue-slate: #8297AB; --hue-green: #6FA67C;
+  --chart-surface: #1C221B;
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, .25), 0 2px 8px rgba(0, 0, 0, .18);
+  --shadow-2: 0 2px 6px rgba(0, 0, 0, .25), 0 16px 40px rgba(0, 0, 0, .35);
+  --shadow-lift: 0 12px 28px rgba(0, 0, 0, .40), 0 30px 64px rgba(0, 0, 0, .45);
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--ground); color: var(--ink);
+  font: 400 14px/1.5 var(--sans); letter-spacing: .003em;
+  -webkit-font-smoothing: antialiased; font-feature-settings: "ss01", "cv11";
+  overflow: hidden; caret-color: var(--accent);
+}
+::selection { background: var(--accent-soft); color: var(--ink); }
+button, input, textarea { font: inherit; color: inherit; letter-spacing: inherit; }
+button { cursor: pointer; background: none; border: 0; padding: 0; }
+button:disabled { cursor: default; opacity: .45; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+.tnum, time { font-variant-numeric: tabular-nums; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: var(--rule-2); border-radius: 10px; border: 3px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background-color: var(--ink-4); }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-corner { background: transparent; }
+
+/* ── The wash: the painting, blurred, behind the whole window ── */
+.wash { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
+.wash::before {
+  content: ""; position: absolute; inset: -12%;
+  background: var(--painting) 50% 60% / cover no-repeat;
+  filter: blur(64px) saturate(var(--wash-sat));
+  transform: scale(1.08);
+}
+.wash::after { content: ""; position: absolute; inset: 0; background: var(--wash-veil); transition: background .4s; }
+
+.win { position: relative; z-index: 1; display: grid; grid-template-columns: 276px 1fr; height: 100vh; }
+
+/* ── Sidebar: translucent material over the wash ── */
+.side {
+  display: flex; flex-direction: column; min-height: 0;
+  background: var(--side);
+  backdrop-filter: blur(30px) saturate(1.6); -webkit-backdrop-filter: blur(30px) saturate(1.6);
+  border-right: 1px solid var(--rule);
+  padding: 14px 10px 10px;
+}
+.lights { display: flex; gap: 8px; padding: 2px 8px 16px; }
+.lights i { width: 12px; height: 12px; border-radius: 50%; background: #E8625A; box-shadow: inset 0 0 0 .5px rgba(0,0,0,.18); }
+.lights i:nth-child(2) { background: #E9B23C; } .lights i:nth-child(3) { background: #5BB64B; }
+.find {
+  display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 0 10px;
+  border-radius: 9px; color: var(--ink-3); background: var(--hover);
+  transition: background .15s;
+}
+.find:hover { background: var(--press); }
+.find span { flex: 1; text-align: left; }
+kbd, .find kbd { font: 500 11px/1 var(--sans); color: var(--ink-3); padding: 3px 5px; border-radius: 5px; background: var(--hover); border: 1px solid var(--rule); }
+.nav { margin-top: 10px; display: grid; gap: 1px; }
+.nv {
+  text-decoration: none;
+  display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: 8px;
+  color: var(--ink-2); font-weight: 500; transition: background .12s, color .12s;
+}
+.nv:hover { background: var(--hover); color: var(--ink); }
+.nv[aria-current="page"] { background: var(--glass-strong); color: var(--ink); box-shadow: var(--shadow-1); }
+.nv[aria-current="page"] .i { color: var(--accent-ink); }
+.nv .ct { margin-left: auto; font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.nv .ct.gold { color: var(--gold); font-weight: 600; }
+
+.side h2 { margin: 22px 10px 6px; font: 600 12px/1 var(--sans); color: var(--ink-3); letter-spacing: .01em; }
+.roster { display: grid; gap: 2px; }
+.ros {
+  display: grid; grid-template-columns: 30px 1fr; gap: 10px; align-items: start; width: 100%;
+  padding: 9px 10px 10px; border-radius: 10px; text-align: left; transition: background .12s;
+}
+.ros:hover { background: var(--hover); }
+.ros[aria-current="true"] { background: var(--glass-strong); box-shadow: var(--shadow-1); }
+.ros-b { min-width: 0; }
+.ros-t { display: flex; align-items: baseline; gap: 8px; }
+.ros-t b { font-weight: 600; font-size: 14px; }
+.ros-t time { margin-left: auto; font-size: 12px; color: var(--ink-3); }
+.ros-l { display: flex; gap: 8px; align-items: flex-start; margin-top: 2px; }
+.ros-l > span:first-child { flex: 1; min-width: 0; font-size: 13px; line-height: 1.38; color: var(--ink-3);
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ros.is-unread .ros-l span, .ros.is-needs .ros-l span { color: var(--ink-2); }
+.state { flex: none; width: 16px; height: 16px; margin-top: 1px; display: grid; place-items: center; }
+.dot { width: 8px; height: 8px; border-radius: 50%; }
+.dot.unread { background: var(--accent); }
+.dot.needs { background: var(--gold); box-shadow: 0 0 0 3px var(--gold-soft); }
+.spin { width: 13px; height: 13px; border-radius: 50%; border: 1.6px solid var(--rule-2); border-top-color: var(--accent); animation: spin 1.1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.av {
+  width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; flex: none;
+  font: 600 13px/1 var(--sans); color: var(--ink-2);
+  background: var(--glass-strong); box-shadow: inset 0 0 0 1px var(--rule), var(--shadow-1);
+}
+.av.plain { background: var(--accent); color: var(--on-accent); box-shadow: none; }
+.av.sm { width: 22px; height: 22px; font-size: 11px; }
+.av.xs { width: 18px; height: 18px; font-size: 10px; }
+.av.me { background: var(--ink); color: var(--ground); box-shadow: none; }
+
+.side-foot { margin-top: auto; display: flex; align-items: center; gap: 4px; padding: 10px 4px 0; border-top: 1px solid var(--rule); }
+.side-foot .who { display: flex; align-items: center; gap: 9px; flex: 1; padding: 4px 6px; font-weight: 500; }
+.ib {
+  width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; color: var(--ink-3);
+  transition: background .12s, color .12s;
+}
+.ib:hover { background: var(--hover); color: var(--ink); }
+.ib[aria-pressed="true"] { background: var(--glass-strong); color: var(--ink); box-shadow: var(--shadow-1); }
+
+/* ── Main ── */
+main { position: relative; min-width: 0; overflow-y: auto; overflow-x: hidden; scroll-behavior: auto; }
+.view-in { animation: viewIn .5s cubic-bezier(.16, 1, .3, 1); }
+@keyframes viewIn { from { opacity: .4; } to { opacity: 1; } }
+
+/* buttons */
+.btn {
+  display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px; border-radius: 8px;
+  font-weight: 500; font-size: 13px; color: var(--ink); background: var(--sheet);
+  box-shadow: inset 0 0 0 1px var(--rule-2), 0 1px 1px rgba(0,0,0,.04); transition: background .12s, box-shadow .12s, transform .08s;
+  white-space: nowrap;
+}
+.btn:hover { background: var(--sheet-hover); box-shadow: inset 0 0 0 1px var(--ink-4), 0 1px 2px rgba(0,0,0,.06); }
+.btn:active { transform: translateY(.5px); }
+.btn.pri { background: var(--accent); color: var(--on-accent); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+.btn.pri:hover { background: var(--accent-ink); }
+.btn.quiet { background: transparent; box-shadow: none; color: var(--ink-2); }
+.btn.quiet:hover { background: var(--hover); color: var(--ink); }
+.btn.sm { height: 26px; padding: 0 9px; font-size: 12.5px; border-radius: 7px; }
+
+/* glass panel: used where something sits over the painting or its wash */
+.glass {
+  background: var(--glass);
+  backdrop-filter: blur(26px) saturate(1.5); -webkit-backdrop-filter: blur(26px) saturate(1.5);
+  border-radius: 18px;
+  box-shadow: inset 0 1px 0 var(--glass-edge), inset 0 0 0 1px var(--rule), var(--shadow-2);
+}
+
+/* ═══ Today: the cover ═══ */
+.cover { position: relative; height: 480px; overflow: hidden; -webkit-mask-image: linear-gradient(#000 76%, transparent); mask-image: linear-gradient(#000 76%, transparent); }
+.cover-img { position: absolute; inset: 0; background: var(--painting) 50% 63% / cover no-repeat; transform-origin: 50% 80%; }
+.cover::after { /* a scrim only where the type sits: foliage at the lower left */
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(90deg, rgba(14, 19, 10, .62) 0%, rgba(14, 19, 10, .28) 46%, rgba(14, 19, 10, 0) 70%),
+              linear-gradient(0deg, rgba(14, 19, 10, .45) 0%, rgba(14, 19, 10, 0) 45%);
+}
+.cover-in { position: absolute; z-index: 1; left: 56px; bottom: 116px; max-width: 600px; color: #F4F2E6; }
+.cover-date { font: 500 14px/1 var(--sans); letter-spacing: .02em; color: rgba(244, 242, 230, .82); }
+.cover h1 {
+  margin: 14px 0 0; font: 500 70px/0.98 var(--serif); letter-spacing: -.018em;
+  text-wrap: balance; text-shadow: 0 1px 24px rgba(0, 0, 0, .25);
+}
+.cover p { margin: 18px 0 0; font: 400 23px/1.36 var(--serif); max-width: 34ch; color: rgba(244, 242, 230, .92); text-wrap: pretty; }
+.credit {
+  position: absolute; z-index: 1; right: 24px; top: 20px; max-width: 380px; text-align: right;
+  font: 400 11.5px/1.4 var(--sans); color: rgba(244, 242, 230, .74);
+}
+.credit cite { font-style: italic; font-family: var(--serif); font-size: 13.5px; color: rgba(244, 242, 230, .9); }
+.nowchip {
+  position: absolute; z-index: 2; right: 32px; bottom: 116px; width: 330px; padding: 16px 18px 16px;
+  border-radius: 16px; color: #F4F2E6;
+  background: rgba(30, 38, 24, .34); backdrop-filter: blur(22px) saturate(1.6); -webkit-backdrop-filter: blur(22px) saturate(1.6);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.18), inset 0 0 0 1px rgba(255,255,255,.12), 0 18px 40px rgba(0,0,0,.25);
+}
+.nowchip .k { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: rgba(244,242,230,.8); }
+.nowchip .k .live { width: 7px; height: 7px; border-radius: 50%; background: #CFE29A; box-shadow: 0 0 0 0 rgba(207,226,154,.6); animation: pulse 2.4s ease-out infinite; }
+@keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(207,226,154,.55); } 80%, 100% { box-shadow: 0 0 0 8px rgba(207,226,154,0); } }
+.nowchip b { display: block; margin-top: 8px; font: 600 15.5px/1.3 var(--sans); }
+.nowchip .nbar { margin-top: 12px; height: 4px; border-radius: 4px; background: rgba(255,255,255,.18); overflow: hidden; }
+.nowchip .nbar i { display: block; height: 100%; background: #E9E4C8; border-radius: 4px; }
+.nowchip .row { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; font-size: 12.5px; color: rgba(244,242,230,.82); }
+.nowchip .btn { background: rgba(255,255,255,.16); color: #F7F5EA; box-shadow: inset 0 0 0 1px rgba(255,255,255,.2); }
+.nowchip .btn:hover { background: rgba(255,255,255,.26); }
+
+/* the day floats up over the cover */
+.day { position: relative; z-index: 3; margin: -84px 32px 48px; display: grid; grid-template-columns: minmax(0, 1.28fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.col { display: grid; gap: 20px; }
+.pane { padding: 22px 24px 20px; }
+.pane > header { display: flex; align-items: baseline; gap: 10px; margin-bottom: 14px; }
+.pane h3 { margin: 0; font: 500 26px/1.1 var(--serif); letter-spacing: -.005em; }
+.pane > header .aside { margin-left: auto; font-size: 12.5px; color: var(--ink-3); }
+.pane > header .btn { margin-left: auto; }
+
+/* schedule */
+.sched { list-style: none; margin: 0; padding: 0; }
+.blk { position: relative; display: grid; grid-template-columns: 92px 1fr auto; gap: 14px; padding: 9px 0; align-items: start; }
+.blk + .blk { border-top: 1px solid var(--rule); }
+.blk time { font-size: 13px; color: var(--ink-3); padding-top: 1px; }
+.blk .t { font-weight: 500; line-height: 1.35; display: flex; align-items: center; gap: 8px; }
+.blk .t .cdot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.blk .s { font-size: 12.5px; color: var(--ink-3); margin-top: 2px; }
+.blk.done .t { color: var(--ink-3); }
+.blk.done .t .i { color: var(--accent); }
+.blk.now { margin: 4px -14px; padding: 12px 14px; border-radius: 12px; background: var(--sheet); box-shadow: var(--shadow-1), inset 0 0 0 1px var(--rule); }
+.blk.now + .blk, .blk + .blk.now { border-top-color: transparent; }
+.blk.now time { color: var(--accent-ink); font-weight: 600; }
+.blk .prog { margin-top: 9px; height: 3px; border-radius: 3px; background: var(--rule); overflow: hidden; max-width: 280px; }
+.blk .prog i { display: block; height: 100%; background: var(--accent); }
+.blk .acts { display: flex; gap: 6px; }
+.nowline { display: grid; grid-template-columns: 92px 1fr; gap: 14px; align-items: center; height: 18px; margin: 4px 0; }
+.nowline span { font-size: 12px; font-weight: 700; color: var(--accent-ink); font-variant-numeric: tabular-nums; }
+.nowline i { position: relative; height: 1.5px; background: var(--accent); border-radius: 2px; }
+.nowline i::before { content: ""; position: absolute; left: -4px; top: -3px; width: 7.5px; height: 7.5px; border-radius: 50%; background: var(--accent); }
+/* needs you */
+.need { padding: 14px 0 15px; }
+.need + .need { border-top: 1px solid var(--rule); }
+.need .h { display: flex; align-items: center; gap: 10px; }
+.need .h b { font-weight: 600; font-size: 14.5px; line-height: 1.3; }
+.need .h time { margin-left: auto; font-size: 12px; color: var(--ink-3); }
+.need p { margin: 6px 0 0 32px; color: var(--ink-2); font-size: 13.5px; line-height: 1.5; max-width: 60ch; }
+.need .acts { display: flex; gap: 6px; margin: 11px 0 0 32px; flex-wrap: wrap; }
+.need.flag .h b::after { content: ""; }
+.resolved { display: flex; align-items: center; gap: 8px; margin: 10px 0 0 32px; font-size: 13px; color: var(--ink-2); }
+.resolved .i { color: var(--accent); }
+.receipt { font: 500 11.5px/1.3 var(--mono); color: var(--ink-3); background: var(--hover); padding: 3px 7px; border-radius: 5px; }
+.empty { padding: 18px 0 6px; color: var(--ink-3); font-size: 13.5px; }
+
+/* brief items */
+.brief { margin: 0; display: grid; grid-template-columns: 76px 1fr; row-gap: 10px; column-gap: 14px; }
+.brief dt { font-weight: 600; font-size: 13px; color: var(--ink-2); padding-top: 1px; }
+.brief dd { margin: 0; color: var(--ink-2); font-size: 13.5px; line-height: 1.5; }
+
+/* study */
+.study-top { display: flex; align-items: baseline; gap: 8px; }
+.study-top .big { font: 500 40px/1 var(--serif); font-variant-numeric: lining-nums tabular-nums; }
+.study-top .of { color: var(--ink-3); font-size: 13.5px; }
+.meter { position: relative; margin: 14px 0 6px; height: 8px; border-radius: 8px; background: var(--rule); }
+.meter i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 8px; }
+.meter .done { background: var(--accent); }
+.meter .tick { position: absolute; top: -4px; bottom: -4px; width: 2px; border-radius: 2px; background: var(--ink-3); }
+.meter-key { display: flex; justify-content: space-between; font-size: 12px; color: var(--ink-3); }
+.weak { list-style: none; margin: 16px 0 0; padding: 0; }
+.weak li { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--rule); font-size: 13.5px; }
+.weak li span { flex: 1; }
+.weak .lnk { font-size: 12.5px; color: var(--accent-ink); font-weight: 500; display: inline-flex; gap: 5px; align-items: center; padding: 3px 6px; border-radius: 6px; }
+.weak .lnk:hover { background: var(--accent-soft); }
+.study-sub { margin-top: 14px; font-size: 13px; color: var(--ink-2); }
+
+/* agents */
+.agents { display: grid; gap: 2px; }
+.agent { display: grid; grid-template-columns: 30px 1fr auto; gap: 12px; align-items: center; padding: 8px 8px; margin: 0 -8px; border-radius: 10px; text-align: left; width: calc(100% + 16px); }
+.agent:hover { background: var(--hover); }
+.agent b { font-weight: 600; }
+.agent .r { font-size: 12.5px; color: var(--ink-3); }
+.agent .s { font-size: 13px; color: var(--ink-2); display: block; }
+.pill { height: 22px; line-height: 1; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; padding: 3px 8px; border-radius: 20px; color: var(--ink-2); background: var(--hover); white-space: nowrap; }
+.pill.needs { color: var(--gold); background: var(--gold-soft); }
+.pill.working { color: var(--accent-ink); background: var(--accent-soft); }
+.pill.done .i { color: var(--accent); }
+
+/* ═══ Chat ═══ */
+.chat { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; }
+.bar {
+  position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 12px; padding: 14px 28px;
+  border-bottom: 1px solid var(--rule);
+  background: var(--glass); backdrop-filter: blur(24px) saturate(1.5); -webkit-backdrop-filter: blur(24px) saturate(1.5);
+}
+.bar h1 { margin: 0; font: 500 24px/1.1 var(--serif); }
+.bar .sub { color: var(--ink-3); font-size: 13px; }
+.bar .tools { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+.thread { overflow-y: auto; padding: 36px 28px 40px; }
+.col-c { max-width: 720px; margin: 0 auto; }
+.msg { margin: 0 0 26px; }
+.me-b {
+  margin-left: auto; width: fit-content; max-width: 520px; padding: 12px 16px; border-radius: 18px 18px 6px 18px;
+  background: var(--glass-strong); box-shadow: inset 0 0 0 1px var(--rule), var(--shadow-1); font-size: 14.5px; line-height: 1.5;
+  backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+}
+.pl { display: grid; grid-template-columns: 30px 1fr; gap: 14px; }
+.pl .body { min-width: 0; }
+.pl .who { font-weight: 600; font-size: 13px; color: var(--ink-2); margin: 5px 0 6px; }
+.pl p { margin: 0 0 12px; font-size: 15px; line-height: 1.6; max-width: 64ch; text-wrap: pretty; }
+.dels { margin: 6px 0 18px; padding: 6px; border-radius: 16px; }
+.del { border-radius: 11px; }
+.del + .del { border-top: 1px solid var(--rule); border-radius: 0; }
+.del-h { display: grid; grid-template-columns: 26px 1fr auto 16px; gap: 12px; align-items: center; width: 100%; padding: 12px 12px; text-align: left; border-radius: 11px; }
+.del-h:hover { background: var(--hover); }
+.del-h b { font-weight: 600; }
+.del-h .task { display: block; font-size: 13.5px; color: var(--ink-2); margin-top: 1px; line-height: 1.4; }
+.del-h .chev { color: var(--ink-3); transition: transform .2s; }
+.del.open .chev { transform: rotate(90deg); }
+.del-b { padding: 0 12px 14px 50px; }
+.steps { list-style: none; margin: 0; padding: 0; border-left: 1px solid var(--rule-2); }
+.steps li { position: relative; padding: 4px 0 4px 16px; font-size: 13px; color: var(--ink-2); }
+.steps li::before { content: ""; position: absolute; left: -4px; top: 11px; width: 7px; height: 7px; border-radius: 50%; background: var(--ink-4); box-shadow: 0 0 0 3px var(--chart-surface); }
+.steps li.live { color: var(--ink); }
+.steps li.live::before { background: var(--accent); animation: pulseA 1.6s ease-in-out infinite; }
+@keyframes pulseA { 50% { opacity: .35; } }
+.del-b .res { margin-top: 10px; font-size: 13.5px; display: flex; gap: 8px; align-items: center; }
+.del-b .res .i { color: var(--accent); }
+
+.chartp { padding: 18px 20px 16px; margin: 6px 0 20px; }
+.chartp header { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+.chartp h4 { margin: 0; font: 600 14px/1.2 var(--sans); }
+.chartp .note { font-size: 12.5px; color: var(--ink-3); }
+.seg { margin-left: auto; display: inline-flex; padding: 2px; border-radius: 8px; background: var(--hover); }
+.seg button { height: 24px; padding: 0 10px; border-radius: 6px; font-size: 12.5px; font-weight: 500; color: var(--ink-3); display: inline-flex; align-items: center; gap: 6px; }
+.seg button[aria-pressed="true"], .seg button[aria-selected="true"] { background: var(--sheet-hover); color: var(--ink); box-shadow: var(--shadow-1); }
+
+/* chart (kit) */
+.kc svg { display: block; width: 100%; height: auto; overflow: visible; }
+.kc-grid { stroke: var(--rule); stroke-width: 1; }
+.kc-base { stroke: var(--rule-2); stroke-width: 1; }
+.kc-axis { fill: var(--ink-3); font: 500 11px var(--sans); font-variant-numeric: tabular-nums; }
+.kc-today { fill: var(--ink); font-weight: 700; }
+.kc-lab { fill: var(--ink); font: 600 11.5px var(--sans); font-variant-numeric: tabular-nums; }
+.kc-plan { stroke: var(--ink-2); stroke-width: 1.5; stroke-dasharray: 3 3; }
+.kc-ann { fill: var(--ink-3); font: italic 500 13px var(--serif); }
+.kc-col { transition: opacity .15s; }
+.kc-dim { opacity: .35; }
+.kc-legend { display: flex; flex-wrap: wrap; gap: 16px; font-size: 12.5px; color: var(--ink-2); margin: 4px 0 8px; }
+.kc-legend span { display: inline-flex; align-items: center; gap: 7px; }
+.kc-legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.kc-legend .kc-plan-key { width: 16px; height: 0; border-radius: 0; border-top: 1.5px dashed var(--ink-2); }
+.kit-tip {
+  position: absolute; z-index: 4; min-width: 170px; padding: 10px 12px; border-radius: 10px; pointer-events: none;
+  background: var(--glass-strong); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+  box-shadow: var(--shadow-2), inset 0 0 0 1px var(--rule); font-size: 12.5px; opacity: 0; transform: translateY(3px); transition: opacity .12s, transform .12s;
+}
+.kit-tip.on { opacity: 1; transform: none; }
+.kit-tip b { display: block; margin-bottom: 6px; font-weight: 600; }
+.kt-r { display: flex; align-items: center; gap: 7px; padding: 1.5px 0; color: var(--ink-2); }
+.kt-r i { width: 8px; height: 8px; border-radius: 2px; }
+.kt-r span { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--ink); }
+.kt-tot { border-top: 1px solid var(--rule); margin-top: 4px; padding-top: 5px; font-weight: 600; color: var(--ink); }
+.kit-table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.kit-table th { text-align: left; font-weight: 600; color: var(--ink-3); font-size: 12px; padding: 8px 8px; border-bottom: 1px solid var(--rule-2); }
+.kit-table td { padding: 8px 8px; border-bottom: 1px solid var(--rule); }
+.kit-table th:not(:first-child), .kit-table td:not(:first-child) { text-align: right; }
+.kit-table tr.fut td { color: var(--ink-3); }
+
+/* approval */
+.appr { padding: 20px 22px 18px; margin: 6px 0 20px; }
+.appr h4 { margin: 0; font: 500 24px/1.15 var(--serif); }
+.appr .detail { margin: 6px 0 14px; font-size: 13.5px; color: var(--ink-2); max-width: 60ch; }
+.pday { margin-top: 10px; }
+.pday h5 { margin: 0 0 2px; font: 600 12.5px/1 var(--sans); color: var(--ink-3); padding: 6px 0; }
+.prow { display: grid; grid-template-columns: 22px 100px 1fr; gap: 12px; align-items: start; padding: 8px 0; border-top: 1px solid var(--rule); }
+.prow time { font-size: 13px; color: var(--ink-2); }
+.prow .t { font-weight: 500; line-height: 1.35; display: flex; gap: 8px; align-items: center; }
+.prow .n { font-size: 12.5px; color: var(--ink-3); margin-top: 1px; }
+.prow.off .t, .prow.off time { color: var(--ink-4); text-decoration: line-through; text-decoration-color: var(--ink-4); }
+.prow .kd { width: 22px; height: 22px; display: grid; place-items: center; }
+.prow .kd i { width: 8px; height: 8px; border-radius: 50%; }
+.ck {
+  width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center; margin-top: 1px;
+  box-shadow: inset 0 0 0 1.5px var(--ink-4); background: var(--sheet); color: var(--on-accent); --icon: 13px; --icon-stroke: 2;
+}
+.ck[aria-checked="true"] { background: var(--accent); box-shadow: none; }
+.ck[aria-checked="false"] .i { visibility: hidden; }
+.appr footer { display: flex; align-items: center; gap: 8px; margin-top: 16px; }
+.appr footer .cal { margin-left: auto; font-size: 12.5px; color: var(--ink-3); display: inline-flex; gap: 6px; align-items: center; }
+.done-line { display: flex; align-items: center; gap: 10px; margin-top: 16px; padding: 10px 12px; border-radius: 10px; background: var(--accent-soft); font-size: 13.5px; }
+.done-line .i { color: var(--accent-ink); }
+.done-line .btn { margin-left: auto; }
+
+.typing { display: inline-flex; gap: 4px; padding: 8px 0; }
+.typing i { width: 6px; height: 6px; border-radius: 50%; background: var(--ink-4); animation: ty 1.2s infinite; }
+.typing i:nth-child(2) { animation-delay: .15s; } .typing i:nth-child(3) { animation-delay: .3s; }
+@keyframes ty { 30% { transform: translateY(-3px); background: var(--ink-2); } }
+
+.composer-wrap { padding: 0 28px 22px; }
+.composer { max-width: 720px; margin: 0 auto; padding: 10px 10px 10px 18px; display: flex; align-items: flex-end; gap: 8px; border-radius: 18px; }
+.composer textarea { flex: 1; resize: none; border: 0; outline: 0; background: transparent; font-size: 15px; line-height: 1.5; padding: 6px 0; max-height: 160px; }
+.composer textarea::placeholder { color: var(--ink-3); }
+.composer .send { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); --icon-stroke: 1.8; }
+.composer .send.is-empty { background: var(--rule-2); color: var(--ink-3); }
+.composer.nudge { box-shadow: inset 0 0 0 1.5px var(--accent), var(--shadow-2); }
+.composer .ib { margin-bottom: 2px; }
+.agent-head { display: flex; gap: 14px; align-items: center; margin-bottom: 26px; }
+.agent-head .av { width: 44px; height: 44px; font-size: 18px; }
+.agent-head h2 { margin: 0; font: 500 32px/1.05 var(--serif); }
+.agent-head p { margin: 3px 0 0; color: var(--ink-3); font-size: 13.5px; }
+
+/* ═══ Tasks ═══ */
+.tasks { display: grid; grid-template-rows: auto auto 1fr; height: 100vh; }
+.thead { padding: 22px 28px 0; }
+.thead-top { display: flex; align-items: center; gap: 14px; }
+.thead h1 { margin: 0; font: 500 36px/1 var(--serif); letter-spacing: -.01em; }
+.tabs { display: flex; gap: 2px; margin-left: 18px; }
+.tab { height: 30px; padding: 0 12px; border-radius: 8px; font-weight: 500; color: var(--ink-3); }
+.tab:hover { color: var(--ink); background: var(--hover); }
+.tab[aria-selected="true"] { color: var(--ink); background: var(--glass-strong); box-shadow: var(--shadow-1); }
+.tab .n { margin-left: 6px; font-size: 12px; color: var(--ink-4); font-variant-numeric: tabular-nums; }
+.thead-top .right { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+.srch { display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 10px; border-radius: 8px; background: var(--hover); color: var(--ink-3); width: 190px; }
+.srch input { border: 0; outline: 0; background: transparent; flex: 1; min-width: 0; font-size: 13px; color: var(--ink); }
+.srch input::placeholder { color: var(--ink-3); }
+.srch:focus-within { background: var(--sheet); box-shadow: inset 0 0 0 1px var(--accent); }
+.tbar { display: flex; align-items: center; gap: 12px; margin-top: 14px; }
+.tbar .seg { margin-left: 0; }
+.wstrip { display: flex; gap: 10px; overflow-x: auto; padding: 14px 28px 4px; scrollbar-width: none; }
+.wstrip::-webkit-scrollbar { display: none; }
+.wk {
+  flex: none; width: 290px; padding: 12px 14px; border-radius: 14px; text-align: left; display: grid; gap: 6px;
+  transition: transform .15s, box-shadow .15s;
+}
+.wk:hover { transform: translateY(-1px); }
+.wk .top { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--ink-3); }
+.wk .top b { color: var(--ink); font-weight: 600; }
+.wk .top .pill { margin-left: auto; }
+.wk .tt { font-weight: 600; line-height: 1.3; }
+.wk .nt { font-size: 12.5px; color: var(--ink-2); line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wk .pb { height: 3px; border-radius: 3px; background: var(--rule); overflow: hidden; }
+.wk .pb i { display: block; height: 100%; background: var(--accent); transition: width .6s cubic-bezier(.16,1,.3,1); }
+.wk-lab { display: flex; align-items: center; gap: 8px; padding: 14px 28px 0; font-size: 12.5px; font-weight: 600; color: var(--ink-3); }
+
+.board { display: flex; gap: 14px; align-items: flex-start; overflow-x: auto; overflow-y: hidden; padding: 16px 28px 24px; min-height: 0; }
+.lst {
+  flex: none; width: 282px; max-height: 100%; display: flex; flex-direction: column; border-radius: 16px;
+  background: var(--glass); backdrop-filter: blur(22px) saturate(1.4); -webkit-backdrop-filter: blur(22px) saturate(1.4);
+  box-shadow: inset 0 1px 0 var(--glass-edge), inset 0 0 0 1px var(--rule);
+  transition: box-shadow .15s, background .15s;
+}
+.lst.kit-over { background: var(--glass-strong); box-shadow: inset 0 0 0 1.5px var(--accent), var(--shadow-2); }
+.lst > header { display: flex; align-items: baseline; gap: 8px; padding: 14px 16px 8px; }
+.lst > header h3 { margin: 0; font: 500 21px/1.1 var(--serif); }
+.lst > header .n { font-family: var(--sans); font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.lst > header .hint { display: block; font-size: 11.5px; color: var(--ink-3); }
+.cards { display: flex; flex-direction: column; gap: 8px; padding: 2px 8px 6px; overflow-y: auto; min-height: 24px; }
+.crd {
+  position: relative; padding: 11px 12px 10px; border-radius: 11px; background: var(--sheet);
+  box-shadow: var(--shadow-1), inset 0 0 0 1px var(--rule); cursor: grab; user-select: none; -webkit-user-select: none;
+  transition: background .12s, box-shadow .15s, transform .15s;
+}
+.crd:hover { background: var(--sheet-hover); box-shadow: var(--shadow-2), inset 0 0 0 1px var(--rule-2); }
+.crd:focus-visible { outline-offset: 1px; border-radius: 11px; }
+.crd .labs { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-bottom: 6px; }
+.lab { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600; color: var(--ink-2); }
+.lab i { width: 7px; height: 7px; border-radius: 2px; }
+.crd .ttl { display: grid; grid-template-columns: 18px 1fr; gap: 8px; align-items: start; }
+.crd .ttl span { font-weight: 500; line-height: 1.35; font-size: 13.5px; }
+.cb { width: 16px; height: 16px; margin-top: 1.5px; border-radius: 50%; box-shadow: inset 0 0 0 1.4px var(--ink-4); display: grid; place-items: center; color: var(--on-accent); --icon: 11px; --icon-stroke: 2.2; transition: background .12s, box-shadow .12s; }
+.cb:hover { box-shadow: inset 0 0 0 1.4px var(--accent); }
+.cb .i { visibility: hidden; }
+.cb[aria-checked="true"] { background: var(--accent); box-shadow: none; }
+.cb[aria-checked="true"] .i { visibility: visible; }
+.crd.is-done .ttl span { color: var(--ink-3); text-decoration: line-through; text-decoration-color: var(--ink-4); }
+.meta { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 10px; margin-top: 9px; padding-left: 26px; font-size: 12px; color: var(--ink-3); --icon: 13px; }
+.meta > span { display: inline-flex; align-items: center; gap: 4px; }
+.meta .due.soon { color: var(--gold); font-weight: 600; }
+.meta .due.urgent { color: var(--urgent); font-weight: 600; }
+.meta .tidem { color: var(--s1); }
+.meta > .av { margin-left: auto; display: grid; }
+.crd .ag { margin: 9px 0 0 26px; padding: 8px 9px; border-radius: 8px; background: var(--accent-soft); font-size: 12px; color: var(--ink-2); line-height: 1.35; }
+.crd .ag.needs { background: var(--gold-soft); }
+.crd .ag b { font-weight: 600; color: var(--ink); }
+.crd .ag .pb { margin-top: 6px; height: 3px; border-radius: 3px; background: var(--rule); overflow: hidden; }
+.crd .ag .pb i { display: block; height: 100%; background: var(--accent); transition: width .6s; }
+.crd .wait { margin: 7px 0 0 26px; font-size: 12px; color: var(--ink-3); font-style: italic; font-family: var(--serif); font-size: 13.5px; }
+.add { padding: 4px 8px 10px; }
+.add-b { display: flex; align-items: center; gap: 8px; width: 100%; height: 34px; padding: 0 10px; border-radius: 9px; color: var(--ink-3); font-weight: 500; }
+.add-b:hover { background: var(--hover); color: var(--ink); }
+.add-f { padding: 8px 10px; border-radius: 11px; background: var(--sheet-hover); box-shadow: inset 0 0 0 1.5px var(--accent), var(--shadow-1); }
+.add-f textarea { width: 100%; border: 0; outline: 0; resize: none; background: transparent; font-size: 13.5px; line-height: 1.4; min-height: 38px; }
+.add-f .parsed { display: flex; flex-wrap: wrap; gap: 5px; min-height: 20px; margin: 2px 0 8px; }
+.chip { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 7px; border-radius: 6px; font-size: 11.5px; font-weight: 600; background: var(--hover); color: var(--ink-2); --icon: 12px; }
+.chip.urgent { color: var(--urgent); background: var(--urgent-soft); }
+.add-f .row { display: flex; gap: 6px; align-items: center; }
+.add-f .row small { margin-left: auto; color: var(--ink-3); font-size: 11.5px; }
+
+/* list view: Things-like rows */
+.lview { overflow-y: auto; padding: 8px 28px 40px; }
+.lgrp { max-width: 940px; margin: 0 auto 10px; padding: 14px 18px 8px; }
+.lgrp h3 { margin: 0 0 6px; font: 500 22px/1.1 var(--serif); display: flex; gap: 8px; align-items: baseline; }
+.lgrp h3 .n { font: 400 12px var(--sans); color: var(--ink-3); }
+.lrow { display: grid; grid-template-columns: 18px 1fr auto auto 24px; gap: 12px; align-items: center; padding: 8px 6px; border-top: 1px solid var(--rule); border-radius: 0; cursor: pointer; user-select: none; }
+.lrow:hover { background: var(--hover); border-radius: 8px; }
+.lrow .tt { font-weight: 500; }
+.lrow .labs { display: flex; gap: 10px; }
+.lrow .dd { font-size: 12px; color: var(--ink-3); min-width: 90px; text-align: right; }
+.lrow .dd.urgent { color: var(--urgent); font-weight: 600; } .lrow .dd.soon { color: var(--gold); font-weight: 600; }
+.lrow.is-done .tt { color: var(--ink-3); text-decoration: line-through; }
+
+/* drag (kit) */
+.kit-ph { border-radius: 11px; background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent); opacity: .7; flex: none; }
+.kit-ghost { position: fixed; z-index: 100; pointer-events: none; margin: 0; transition: rotate .2s cubic-bezier(.16,1,.3,1), scale .2s cubic-bezier(.16,1,.3,1), box-shadow .2s; }
+.kit-ghost { background: var(--sheet-hover); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
+.kit-ghost.lift { rotate: 2.5deg; scale: 1.035; box-shadow: var(--shadow-lift), inset 0 0 0 1px var(--rule-2); cursor: grabbing; }
+body.kit-dragging, body.kit-dragging * { cursor: grabbing !important; }
+body.kit-dragging .crd:hover { transform: none; }
+
+/* ═══ Card detail sheet ═══ */
+.kit-scrim { position: fixed; inset: 0; z-index: 60; background: rgba(14, 19, 10, .16); opacity: 0; transition: opacity .3s; }
+.kit-scrim.on { opacity: 1; }
+.kit-sheet { position: fixed; z-index: 61; color: var(--ink); }
+.kit-sheet.kit-right {
+  top: 10px; right: 10px; bottom: 10px; width: 580px; border-radius: 20px; overflow: hidden; display: flex; flex-direction: column;
+  background: var(--glass-strong); backdrop-filter: blur(40px) saturate(1.6); -webkit-backdrop-filter: blur(40px) saturate(1.6);
+  box-shadow: inset 0 1px 0 var(--glass-edge), inset 0 0 0 1px var(--rule), var(--shadow-lift);
+  transform: translateX(24px); opacity: 0; transition: transform .38s cubic-bezier(.16, 1, .3, 1), opacity .25s;
+}
+.kit-sheet.kit-right.on { transform: none; opacity: 1; }
+.kit-sheet.kit-center {
+  left: 50%; top: 14vh; width: 600px; max-width: calc(100vw - 32px); border-radius: 18px; overflow: hidden;
+  background: var(--glass-strong); backdrop-filter: blur(40px) saturate(1.6); -webkit-backdrop-filter: blur(40px) saturate(1.6);
+  box-shadow: inset 0 1px 0 var(--glass-edge), inset 0 0 0 1px var(--rule), var(--shadow-lift);
+  transform: translate(-50%, 8px) scale(.985); opacity: 0; transition: transform .3s cubic-bezier(.16, 1, .3, 1), opacity .2s;
+}
+.kit-sheet.kit-center.on { transform: translate(-50%, 0); opacity: 1; }
+.cd-top { display: flex; align-items: center; gap: 8px; padding: 14px 16px 10px 24px; }
+.cd-top .crumb { font-size: 12.5px; color: var(--ink-3); display: flex; align-items: center; gap: 6px; }
+.cd-top .sp { margin-left: auto; }
+.cd-body { overflow-y: auto; padding: 4px 24px 28px; }
+.cd-title { width: 100%; border: 0; outline: 0; resize: none; background: transparent; font: 500 30px/1.12 var(--serif); letter-spacing: -.005em; padding: 4px 6px; margin: 0 -6px; border-radius: 8px; overflow: hidden; }
+.cd-title:hover { background: var(--hover); } .cd-title:focus { background: var(--sheet); box-shadow: inset 0 0 0 1px var(--accent); }
+.props { display: grid; grid-template-columns: 92px 1fr; gap: 4px 12px; margin: 16px 0 6px; align-items: center; }
+.props dt { font-size: 12.5px; color: var(--ink-3); }
+.props dd { margin: 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-height: 30px; }
+.pick { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px; border-radius: 7px; font-size: 13px; color: var(--ink); }
+.pick:hover { background: var(--hover); }
+.pick .ph { color: var(--ink-3); }
+.pick.urgent { color: var(--urgent); font-weight: 600; } .pick.soon { color: var(--gold); font-weight: 600; }
+.cd-agent { margin: 14px 0 4px; padding: 12px 14px; border-radius: 12px; background: var(--accent-soft); display: grid; grid-template-columns: 26px 1fr; gap: 10px; font-size: 13.5px; }
+.cd-agent.needs { background: var(--gold-soft); }
+.cd-agent .pb { margin-top: 8px; height: 3px; border-radius: 3px; background: var(--rule); overflow: hidden; }
+.cd-agent .pb i { display: block; height: 100%; background: var(--accent); transition: width .6s; }
+.cd-acts { display: flex; flex-wrap: wrap; gap: 6px; margin: 16px 0 4px; }
+.cd-sec { margin-top: 24px; }
+.cd-sec > h4 { margin: 0 0 8px; font: 500 20px/1.1 var(--serif); display: flex; align-items: baseline; gap: 10px; }
+.cd-sec > h4 small { font: 500 12px var(--sans); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.cd-desc { width: 100%; min-height: 64px; border: 0; outline: 0; resize: vertical; padding: 10px 12px; border-radius: 10px; background: var(--hover); font-size: 14px; line-height: 1.55; }
+.cd-desc:focus { background: var(--sheet); box-shadow: inset 0 0 0 1px var(--accent); }
+.cd-desc::placeholder { color: var(--ink-3); }
+.clprog { height: 4px; border-radius: 4px; background: var(--rule); overflow: hidden; margin-bottom: 6px; }
+.clprog i { display: block; height: 100%; background: var(--accent); transition: width .3s; }
+.cli { display: flex; align-items: flex-start; gap: 10px; padding: 7px 4px; border-radius: 7px; font-size: 14px; }
+.cli:hover { background: var(--hover); }
+.cli.on span { color: var(--ink-3); text-decoration: line-through; text-decoration-color: var(--ink-4); }
+.cl-add { display: flex; gap: 10px; align-items: center; padding: 6px 4px; color: var(--ink-3); }
+.cl-add input { flex: 1; border: 0; outline: 0; background: transparent; font-size: 14px; padding: 4px 0; color: var(--ink); }
+.cl-add input::placeholder { color: var(--ink-3); }
+.plan { margin-top: 14px; padding: 14px 16px; border-radius: 14px; background: var(--sheet); box-shadow: inset 0 0 0 1px var(--rule); }
+.plan .when { font: 500 20px/1.2 var(--serif); }
+.plan .why { font-size: 13px; color: var(--ink-3); margin-top: 2px; }
+.tl { position: relative; height: 34px; margin: 14px 0 4px; border-radius: 6px; background: var(--hover); }
+.tl .b { position: absolute; top: 5px; bottom: 5px; border-radius: 4px; background: var(--rule-2); }
+.tl .b.s { background: var(--accent); top: 2px; bottom: 2px; box-shadow: 0 0 0 2px var(--sheet); }
+.tl-ax { position: relative; height: 14px; font-size: 10.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.tl-ax span { position: absolute; transform: translateX(-50%); }
+.plan .row { display: flex; gap: 6px; margin-top: 12px; align-items: center; }
+.plan .row .receipt { margin-left: auto; }
+.act { list-style: none; margin: 0; padding: 0; }
+.act li { display: grid; grid-template-columns: 22px 1fr auto; gap: 10px; padding: 7px 0; align-items: start; font-size: 13.5px; }
+.act li + li { border-top: 1px solid var(--rule); }
+.act li .w { font-weight: 600; }
+.act li time { font-size: 12px; color: var(--ink-3); }
+.act li .receipt { display: inline-block; margin-top: 4px; }
+.act li.live .x { color: var(--ink); }
+.act li.live .x::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 8px; border-radius: 50%; background: var(--accent); animation: pulseA 1.4s infinite; vertical-align: middle; }
+
+/* palette + settings */
+.pal-in { display: flex; align-items: center; gap: 10px; padding: 16px 18px; border-bottom: 1px solid var(--rule); color: var(--ink-3); --icon: 18px; }
+.pal-in input { flex: 1; border: 0; outline: 0; background: transparent; font-size: 17px; color: var(--ink); }
+.pal-in input::placeholder { color: var(--ink-3); }
+.pal-list { max-height: 52vh; overflow-y: auto; padding: 6px; }
+.pal-h { padding: 10px 12px 4px; font-size: 12px; font-weight: 600; color: var(--ink-3); }
+.pal-i { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 12px; border-radius: 9px; text-align: left; font-size: 14px; }
+.pal-i small { margin-left: auto; color: var(--ink-3); font-size: 12px; }
+.pal-i.kb, .pal-i:hover { background: var(--sel-row); }
+.set { padding: 22px 24px 24px; }
+.set h2 { margin: 0 0 4px; font: 500 28px/1.1 var(--serif); }
+.set > p { margin: 0 0 18px; color: var(--ink-3); font-size: 13.5px; }
+.set h3 { margin: 18px 0 8px; font: 600 13px var(--sans); color: var(--ink-2); }
+.covers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.cov { border-radius: 12px; overflow: hidden; text-align: left; box-shadow: inset 0 0 0 1px var(--rule); background: var(--sheet); }
+.cov .im { height: 92px; background-size: cover; background-position: 50% 60%; }
+.cov span { display: block; padding: 8px 10px 9px; font-size: 12px; line-height: 1.35; color: var(--ink-2); }
+.cov span i { font-family: var(--serif); font-size: 13.5px; color: var(--ink); }
+.cov[aria-checked="true"] { box-shadow: 0 0 0 2px var(--accent); }
+.fld { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--rule); font-size: 14px; }
+.fld input[type=text] { margin-left: auto; width: 180px; height: 30px; padding: 0 10px; border-radius: 8px; border: 0; background: var(--hover); outline: 0; }
+.fld input[type=text]:focus { box-shadow: inset 0 0 0 1px var(--accent); background: var(--sheet); }
+.fld small { display: block; color: var(--ink-3); font-size: 12.5px; }
+.sw { margin-left: auto; width: 38px; height: 22px; border-radius: 22px; background: var(--rule-2); position: relative; transition: background .15s; flex: none; }
+.sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: transform .2s cubic-bezier(.16,1,.3,1); }
+.sw[aria-checked="true"] { background: var(--accent); }
+.sw[aria-checked="true"]::after { transform: translateX(16px); }
+
+/* calendar + inbox views */
+.page { padding: 26px 32px 40px; }
+.page-h { display: flex; align-items: baseline; gap: 14px; margin-bottom: 18px; }
+.page-h h1 { margin: 0; font: 500 36px/1 var(--serif); }
+.page-h .sub { color: var(--ink-3); font-size: 13.5px; }
+.page-h .right { margin-left: auto; display: flex; gap: 8px; }
+.wkgrid { display: grid; grid-template-columns: 48px repeat(7, 1fr); padding: 16px 16px 12px; }
+.wkgrid .dh { padding: 0 6px 10px; font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
+.wkgrid .dh.td { color: var(--accent-ink); }
+.wkgrid .hrs { position: relative; }
+.wkgrid .hrs span { position: absolute; right: 8px; transform: translateY(-50%); font-size: 11px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.wkgrid .dc { position: relative; border-left: 1px solid var(--rule); background-image: linear-gradient(var(--rule) 1px, transparent 1px); background-size: 100% 40px; }
+.wkgrid .dc.td { background-color: var(--accent-soft); }
+.ev { position: absolute; left: 3px; right: 3px; padding: 4px 6px; border-radius: 6px; font-size: 11.5px; line-height: 1.25; overflow: hidden; background: var(--sheet); box-shadow: inset 0 0 0 1px var(--rule), var(--shadow-1); text-align: left; }
+.ev b { font-weight: 600; display: block; }
+.ev.k-tide { box-shadow: inset 3px 0 0 var(--s1), inset 0 0 0 1px var(--rule); }
+.ev.k-work { box-shadow: inset 3px 0 0 var(--hue-slate), inset 0 0 0 1px var(--rule); }
+.ev.k-career { box-shadow: inset 3px 0 0 var(--s3), inset 0 0 0 1px var(--rule); }
+.ev.k-class { box-shadow: inset 3px 0 0 var(--ink-4), inset 0 0 0 1px var(--rule); }
+.ev.proposed { background: transparent; border: 1.5px dashed var(--ink-4); box-shadow: none; color: var(--ink-2); }
+.ev.done { opacity: .6; }
+.ev.missed { text-decoration: line-through; color: var(--ink-3); }
+.ev.clash { box-shadow: inset 0 0 0 1.5px var(--urgent); }
+.ev.now { box-shadow: inset 0 0 0 1.5px var(--accent), var(--shadow-1); }
+.cal-now { position: absolute; left: 0; right: 0; border-top: 1.5px solid var(--accent); z-index: 2; }
+.cal-key { display: flex; gap: 18px; padding: 0 16px 14px 64px; font-size: 12px; color: var(--ink-3); }
+.cal-key span { display: inline-flex; gap: 6px; align-items: center; }
+.cal-key i { width: 14px; height: 10px; border-radius: 3px; display: inline-block; }
+
+/* kit: toast, menus, pops */
+.kit-toast {
+  position: fixed; z-index: 200; left: 50%; bottom: 22px; transform: translate(-50%, 14px); opacity: 0; pointer-events: none;
+  display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 16px; border-radius: 14px; max-width: 640px;
+  background: rgba(28, 35, 24, .84); color: #F2F3EA; backdrop-filter: blur(24px) saturate(1.5); -webkit-backdrop-filter: blur(24px) saturate(1.5);
+  box-shadow: 0 12px 34px rgba(0,0,0,.25), inset 0 0 0 1px rgba(255,255,255,.08); font-size: 13.5px;
+  transition: opacity .25s, transform .35s cubic-bezier(.16,1,.3,1);
+}
+body:has(.composer) .kit-toast { bottom: 104px; }
+.kit-toast.on { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+.kit-toast .i { color: #CFE29A; }
+.kit-toast code { font: 500 12px var(--mono); color: #D8DEC6; }
+.kit-toast-act { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 8px; background: rgba(255,255,255,.12); font-weight: 600; font-size: 12.5px; color: #fff; }
+.kit-toast-act:hover { background: rgba(255,255,255,.2); }
+.kit-toast-act .i { color: #fff; }
+.kit-menu, .kit-pop {
+  position: fixed; z-index: 120; min-width: 210px; padding: 5px; border-radius: 12px;
+  background: var(--glass-strong); backdrop-filter: blur(30px) saturate(1.6); -webkit-backdrop-filter: blur(30px) saturate(1.6);
+  box-shadow: inset 0 0 0 1px var(--rule-2), var(--shadow-2); opacity: 0; transform: translateY(-3px) scale(.985); transform-origin: top left;
+  transition: opacity .14s, transform .18s cubic-bezier(.16,1,.3,1);
+}
+.kit-menu.on, .kit-pop.on { opacity: 1; transform: none; }
+.kit-pop { padding: 14px 16px; width: 300px; }
+.kit-pop p { margin: 0 0 12px; font-size: 13.5px; color: var(--ink-2); }
+.kit-pop b { display: block; margin-bottom: 4px; font-weight: 600; }
+.kit-pop .row { display: flex; gap: 6px; justify-content: flex-end; }
+.kit-mi { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; padding: 5px 8px; border-radius: 7px; text-align: left; font-size: 13.5px; }
+.kit-mi:hover, .kit-mi.kb { background: var(--accent); color: var(--on-accent); }
+.kit-mi:hover small, .kit-mi.kb small, .kit-mi:hover kbd { color: inherit; opacity: .8; }
+.kit-ck { width: 16px; display: grid; place-items: center; flex: none; --icon: 14px; }
+.kit-sw { width: 9px; height: 9px; border-radius: 3px; display: block; }
+.kit-ml { flex: 1; }
+.kit-ml small { display: block; font-size: 12px; color: var(--ink-3); }
+.kit-hint { color: var(--ink-3); font-size: 12px; }
+.kit-mh { padding: 8px 8px 4px; font-size: 12px; font-weight: 600; color: var(--ink-3); }
+.kit-menu hr { border: 0; border-top: 1px solid var(--rule); margin: 5px 4px; }
+hr { border: 0; border-top: 1px solid var(--rule); }
+
+@media (max-width: 1320px) {
+  .win { grid-template-columns: 252px 1fr; }
+  .cover-in { left: 40px; } .cover h1 { font-size: 60px; }
+  .day { margin-left: 24px; margin-right: 24px; }
+  .nowchip { width: 300px; }
+  .tabs { margin-left: 8px; } .srch { width: 150px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+</style>
+</head>
+<body>
+<div class="wash" aria-hidden="true"></div>
+<div class="win">
+  <aside class="side" id="side" aria-label="Sidebar"></aside>
+  <main id="main"></main>
+</div>
+
+<script src="shared/plain-data.js"></script>
+<script src="shared/plain-kit.js"></script>
+<script>
+(() => {
+const P = PLAIN, K = Kit, { $, $$, esc } = K, ic = K.icon;
+const main = $('#main'), side = $('#side');
+
+/* ── Local content the shared data doesn't carry ── */
+const PAINTINGS = [
+  { file: 'assets/paintings/436090.jpg', title: 'Landscape with a Sunlit Stream', artist: 'Charles-François Daubigny', date: 'ca. 1877', pos: '50% 63%' },
+  { file: 'assets/paintings/437519.jpg', title: 'A River Landscape', artist: 'Théodore Rousseau', date: 'ca. 1845–50', pos: '50% 55%' },
+  { file: 'assets/paintings/436832.jpg', title: 'Wide River Landscape', artist: 'Philips Koninck', date: 'ca. 1648–49', pos: '50% 50%' },
+];
+const REMITA_REPLY = 'The fee is ₦185,000 and the portal closes tomorrow, Fri 4 Dec, at 23:59. There’s no RRR yet, and generating one takes about five minutes. I’ve kept 15:30 today for it. Shall I open the portal and stop at the payment page?';
+const RESOLVE = {
+  'Move it to Fri 09:00': ['Moved to Fri 09:00', 'calendar.update_event · Fri 4 Dec 09:00–10:30'],
+  'Not now': ['Left as it is. I’ll raise it in tonight’s look at the plan', null],
+  'Send to Henry…': null, /* asks first */
+  'Open the portal': ['Portal open in Dia. I’ll stop at the payment page', 'browser.open · remita.net'],
+  'Remind me tonight': ['I’ll remind you at 21:00', 'reminders.create · Today 21:00'],
+};
+const GO = { 'Read notes': 'tasks/card/c10', 'See stories': 'tasks/card/c15', 'Review draft': 'tasks/card/c12', 'Open brief': 'today' };
+
+/* ── State ── */
+const S = {
+  cover: 0, agentName: 'Plain', askFirst: true,
+  resolved: {},            /* inbox id → [text, receipt] */
+  paused: false,
+  delOpen: { career: true },
+  chartMode: 'chart',
+  adjust: false, off: {}, added: false,
+  extra: [],               /* chat messages after the script */
+  area: 'all', filter: 'all', mode: 'board', q: '',
+  adding: null, addText: '',
+  slot: {},                /* card id → slot index */
+  showPlan: {},
+  rv: 0,
+};
+const T0 = Date.now();
+
+/* ── Helpers ── */
+const agentOf = id => P.agents.find(a => a.id === id);
+const av = (id, cls = '') => id === 'plain' ? `<span class="av plain ${cls}" title="Plain">${K.ghost(cls.includes('xs') ? 11 : cls.includes('sm') ? 13 : 16)}</span>`
+  : id === 'me' ? `<span class="av me ${cls}" title="You">${P.owner.initials}</span>`
+  : id === 'tide' ? `<span class="av ${cls}" title="Tide" style="--icon:${cls ? 12 : 15}px">${ic('tide')}</span>`
+  : `<span class="av ${cls}" title="${esc(K.agentName(id))}">${esc(K.initial(id))}</span>`;
+const courseHue = t => /ECN 459/.test(t) ? 'var(--s1)' : /ECN 451/.test(t) ? 'var(--s2)' : /Bridge/.test(t) ? 'var(--s3)' : '';
+const unresolvedNeeds = () => ['n1', 'n2', 'n3', 'n7'].filter(id => !S.resolved[id]).length;
+const stateMark = st => st === 'working' ? '<span class="spin" aria-label="Working"></span>'
+  : st === 'needs' ? '<span class="dot needs" aria-label="Needs you"></span>'
+  : st === 'unread' ? '<span class="dot unread" aria-label="Unread"></span>' : '';
+const tideLink = c => `tide://open?scope=${encodeURIComponent(c.scope)}&topic=${encodeURIComponent(c.topic)}`;
+const openTide = t => K.toast(`Opening Tide <code>${esc(tideLink(t))}</code>`, { icon: 'tide' });
+const elapsed = () => Math.floor((Date.now() - T0) / 1000);
+const fmtT = s => `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`;
+setInterval(() => { $$('[data-timer]').forEach(el => { el.textContent = fmtT(+el.dataset.timer + elapsed()); }); }, 1000);
+
+function setCover(i) {
+  S.cover = i; const p = PAINTINGS[i];
+  document.documentElement.style.setProperty('--painting', `url("${p.file}")`);
+}
+
+/* ═══ Sidebar ═══ */
+function renderSide(view, arg) {
+  const nav = [
+    ['today', 'today', 'Today', ''],
+    ['chat', 'chat', S.agentName, ''],
+    ['tasks', 'board', 'Tasks', K.board.cards.filter(c => !c.done && c.assignee === 'me' && c.due && c.due.days <= 1).length],
+    ['calendar', 'calendar', 'Calendar', ''],
+    ['inbox', 'inbox', 'Inbox', unresolvedNeeds()],
+  ];
+  side.innerHTML = `
+    <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
+    <button class="find" data-act="palette">${ic('search')}<span>Search or jump to</span><kbd>⌘K</kbd></button>
+    <nav class="nav" aria-label="Main">${nav.map(([v, i, l, n]) => `<a class="nv" href="#${v}" data-go="${v}" ${view === v && !(v === 'chat' && arg) ? 'aria-current="page"' : ''}>${ic(i)}<span>${esc(l)}</span>${n ? `<span class="ct ${v === 'inbox' ? 'gold' : ''}">${n}</span>` : ''}</a>`).join('')}</nav>
+    <h2>Agents</h2>
+    <div class="roster">${P.roster.map(r => {
+      const name = r.agent === 'plain' ? S.agentName : K.agentName(r.agent);
+      const cur = view === 'chat' && ((r.agent === 'plain' && !arg) || arg === r.agent);
+      return `<button class="ros is-${r.state}" data-go="chat${r.agent === 'plain' ? '' : '/' + r.agent}" aria-current="${cur}">
+        ${av(r.agent)}
+        <span class="ros-b"><span class="ros-t"><b>${esc(name)}</b><time>${esc(r.time)}</time></span>
+        <span class="ros-l"><span>${esc(r.last)}</span><span class="state">${stateMark(r.state)}</span></span></span></button>`;
+    }).join('')}</div>
+    <div class="side-foot">
+      <span class="who">${av('me', 'sm')}${esc(P.owner.name)}</span>
+      <button class="ib" data-act="theme" aria-label="${K.theme.isDark() ? 'Use light appearance' : 'Use dark appearance'}" title="${K.theme.isDark() ? 'Light appearance' : 'Dark appearance'}">${ic(K.theme.isDark() ? 'sun' : 'moon')}</button>
+      <button class="ib" data-act="settings" aria-label="Settings" title="Settings">${ic('settings')}</button>
+    </div>`;
+}
+
+/* ═══ Inbox items (Today + Inbox) ═══ */
+function needHTML(n) {
+  const r = S.resolved[n.id];
+  return `<div class="need" data-need="${n.id}">
+    <div class="h">${av(n.from === 'tide' ? 'tide' : n.from, 'sm')}<b>${esc(n.title)}</b><time>${esc(n.time)}</time></div>
+    <p>${esc(n.body)}</p>
+    ${r ? `<div class="resolved">${ic('check')}<span>${esc(r[0])}</span>${r[1] ? `<span class="receipt">${esc(r[1])}</span>` : ''}<button class="btn quiet sm" data-undo-need="${n.id}">${ic('undo')}Undo</button></div>`
+      : n.actions.length ? `<div class="acts">${n.actions.map((a, i) => `<button class="btn sm ${i === 0 ? 'pri' : ''}" data-need-act="${n.id}" data-a="${esc(a)}">${esc(a)}</button>`).join('')}</div>` : ''}
+  </div>`;
+}
+function needAct(btn) {
+  const id = btn.dataset.needAct, a = btn.dataset.a;
+  if (GO[a]) { K.route.go(...GO[a].split(/\/(.*)/s).filter(Boolean)); return; }
+  if (a === 'Send to Henry…') {
+    const p = K.pop(btn, `<b>Send the notes to Henry?</b><p>One page on Teams, as Work drafted it. You haven’t read it yet.</p><div class="row"><button class="btn sm quiet" data-x="read">Read first</button><button class="btn sm pri" data-x="send">Send</button></div>`);
+    p.querySelector('[data-x="read"]').onclick = () => { K.closeAll(); K.route.go('tasks', 'card/c10'); };
+    p.querySelector('[data-x="send"]').onclick = () => { K.closeAll(); S.resolved[id] = ['Sent to Henry on Teams', 'teams.send_message · Henry']; render(); K.toast('Sent the notes to Henry', { icon: 'check', undo: () => { delete S.resolved[id]; render(); } }); };
+    return;
+  }
+  S.resolved[id] = RESOLVE[a] || ['Done', null]; render();
+  K.toast(esc(S.resolved[id][0]), { icon: 'check', undo: () => { delete S.resolved[id]; render(); } });
+}
+
+/* ═══ Today ═══ */
+function renderToday() {
+  const p = PAINTINGS[S.cover], t = P.tide, now = P.today.find(b => b.now);
+  const nowMin = P.now.minutes;
+  let sched = '', lineDone = false;
+  P.today.forEach(b => {
+    if (!lineDone && K.toMin(b.start) > nowMin) { sched += `<li class="nowline" aria-label="Now, ${P.now.time}"><span>${P.now.time}</span><i></i></li>`; lineDone = true; }
+    const hue = b.kind === 'tide' ? courseHue(b.title) : '';
+    sched += `<li class="blk ${b.done ? 'done' : ''} ${b.now ? 'now' : ''}">
+      <time>${b.start}${b.end !== b.start ? `–${b.end}` : ''}</time>
+      <div><div class="t">${b.done ? ic('check') : hue ? `<i class="cdot" style="background:${hue}"></i>` : ''}<span>${esc(b.title)}</span></div>${b.sub ? `<div class="s">${esc(b.sub)}</div>` : ''}
+      ${b.now ? `<div class="prog"><i style="width:${b.progress * 100}%"></i></div>` : ''}</div>
+      <div class="acts">${b.now ? `<button class="btn sm" data-act="pause">${ic(S.paused ? 'play' : 'pause')}${S.paused ? 'Resume' : 'Pause'}</button>` : ''}
+      ${b.title === 'Pay Remita fee' ? `<button class="btn sm" data-go="tasks/card/c2">Open</button>` : ''}</div></li>`;
+  });
+  const needs = P.inbox.filter(n => ['n1', 'n2', 'n3', 'n7'].includes(n.id));
+  const pct = x => (x / t.weekGoalH * 100).toFixed(1) + '%';
+  main.innerHTML = `<div class="view-in">
+  <section class="cover" aria-label="Brief">
+    <div class="cover-img" style="background-position:${p.pos}"></div>
+    <div class="credit"><cite>${esc(p.title)}</cite><br>${esc(p.artist)}, ${esc(p.date)}. The Met, public domain</div>
+    <div class="cover-in">
+      <div class="cover-date">${P.now.day} ${P.now.date}</div>
+      <h1>${esc(P.brief.greeting)}</h1>
+      <p>${esc(P.brief.lede)}</p>
+    </div>
+    <div class="nowchip">
+      <div class="k"><span class="live"></span>${S.paused ? 'Paused in Tide' : 'In Tide now'}</div>
+      <b>${esc(now.title)}</b>
+      <div class="nbar"><i style="width:${now.progress * 100}%"></i></div>
+      <div class="row"><span class="tnum">${t.sessionNow.elapsed} of ${t.sessionNow.total} min, ends ${now.end}</span><button class="btn sm" data-act="tide-now">${ic('tide')}Open in Tide</button></div>
+    </div>
+  </section>
+  <div class="day">
+    <div class="col">
+      <section class="pane glass" aria-labelledby="h-day"><header><h3 id="h-day">The day</h3><span class="aside tnum">${P.today.filter(b => b.done).length} of ${P.today.length} done</span></header>
+        <ol class="sched">${sched}</ol></section>
+      <section class="pane glass" aria-labelledby="h-short"><header><h3 id="h-short">In short</h3><span class="aside">Brief from 07:30, updated 14:38</span></header>
+        <dl class="brief">${P.brief.items.map(i => `<dt>${esc(i.label)}</dt><dd>${esc(i.text)}</dd>`).join('')}</dl></section>
+    </div>
+    <div class="col">
+      <section class="pane glass" aria-labelledby="h-needs"><header><h3 id="h-needs">Needs you</h3><span class="aside">${unresolvedNeeds() ? unresolvedNeeds() + ' waiting' : 'All clear'}</span></header>
+        ${needs.map(needHTML).join('')}</section>
+      <section class="pane glass" aria-labelledby="h-study"><header><h3 id="h-study">Study</h3><button class="btn sm quiet" data-go="chat">${ic('chart')}This week</button></header>
+        <div class="study-top"><span class="big">${t.weekDoneH}</span><span class="of">of ${t.weekPlannedSoFarH} h planned so far, ${t.weekGoalH} h this week</span></div>
+        <div class="meter" role="img" aria-label="${t.weekDoneH} hours done of ${t.weekPlannedSoFarH} planned so far"><i class="done" style="width:${pct(t.weekDoneH)}"></i><span class="tick" style="left:${pct(t.weekPlannedSoFarH)}"></span></div>
+        <div class="meter-key"><span>Done</span><span>Planned by now: ${t.weekPlannedSoFarH} h</span></div>
+        <div class="study-sub">${esc(t.deck)}: ${Math.round(t.recall * 100)}% recall. Weakest first:</div>
+        <ul class="weak">${t.weakest.map(w => `<li><span>${esc(w)}</span><button class="lnk" data-tide-topic="${esc(w)}">${ic('tide')}Open</button></li>`).join('')}</ul>
+      </section>
+      <section class="pane glass" aria-labelledby="h-ag"><header><h3 id="h-ag">Agents</h3></header>
+        <div class="agents">${P.agents.map(a => {
+          const r = P.roster.find(x => x.agent === a.id);
+          const pill = r.state === 'working' ? `<span class="pill working">Working</span>` : r.state === 'needs' ? `<span class="pill needs">Needs you</span>` : a.state === 'done' ? `<span class="pill done">${ic('check')}Done</span>` : '';
+          return `<button class="agent" data-go="chat${a.id === 'plain' ? '' : '/' + a.id}">${av(a.id)}<span><b>${esc(a.id === 'plain' ? S.agentName : a.name)}</b> <span class="r">${esc(a.role)}</span><span class="s">${esc(a.status)}</span></span>${pill}</button>`;
+        }).join('')}</div></section>
+    </div>
+  </div></div>`;
+}
+
+/* ═══ Chat ═══ */
+function delHTML(d) {
+  const open = S.delOpen[d.agent], run = d.state === 'running';
+  return `<div class="del ${open ? 'open' : ''}">
+    <button class="del-h" data-del="${d.agent}" aria-expanded="${!!open}">${av(d.agent, 'sm')}
+      <span><b>${esc(K.agentName(d.agent))}</b><span class="task">${esc(d.task)}</span></span>
+      ${run ? `<span class="pill working"><span class="spin"></span><span class="tnum" data-live data-timer="125">${fmtT(125 + elapsed())}</span></span>` : `<span class="pill done">${ic('check')}<span class="tnum">${esc(d.took)}</span></span>`}
+      <span class="chev">${ic('chevr')}</span></button>
+    ${open ? `<div class="del-b"><ol class="steps">${d.steps.map((s, i) => `<li class="${run && i === d.steps.length - 1 ? 'live' : ''}">${esc(s)}</li>`).join('')}</ol>
+      <div class="res">${run ? '<span class="spin"></span>' : ic('check')}<span>${esc(d.result)}</span></div></div>` : ''}
+  </div>`;
+}
+function approvalHTML() {
+  const A = P.chat.approval, on = P.proposal.filter((_, i) => !S.off[i]);
+  const hours = on.reduce((a, b) => a + (K.toMin(b.end) - K.toMin(b.start)) / 60, 0);
+  const days = [...new Set(P.proposal.map(b => b.day))];
+  return `<section class="appr glass" aria-labelledby="h-appr">
+    <h4 id="h-appr">${S.added ? `Added ${on.length} blocks to your calendar` : `Add ${on.length} block${on.length === 1 ? '' : 's'} to your calendar`}</h4>
+    <p class="detail">${S.adjust ? `Untick anything you don’t want. ${on.length} blocks, ${hours} h.` : esc(A.detail)}</p>
+    ${days.map(d => `<div class="pday"><h5>${d.replace('Fri', 'Friday').replace('Sat', 'Saturday').replace('Sun', 'Sunday')} Dec</h5>
+      ${P.proposal.map((b, i) => b.day !== d ? '' : `<div class="prow ${S.off[i] ? 'off' : ''}">
+        ${S.adjust && !S.added ? `<button class="ck" role="checkbox" aria-checked="${!S.off[i]}" data-off="${i}" aria-label="${esc(b.title)}">${ic('check')}</button>` : `<span class="kd"><i style="background:${b.kind === 'tide' ? courseHue(b.title) : 'var(--s3)'}"></i></span>`}
+        <time>${b.start}–${b.end}</time><div><div class="t">${esc(b.title)}</div><div class="n">${esc(b.note)}</div></div></div>`).join('')}</div>`).join('')}
+    ${S.added ? `<div class="done-line">${ic('check')}<span class="receipt">calendar.create_events · ${on.length} events in ${esc(A.calendar)}</span><button class="btn sm" data-act="undo-add">${ic('undo')}Undo</button></div>`
+      : `<footer><button class="btn pri" data-act="add-blocks" ${on.length ? '' : 'disabled'}>Add ${on.length} block${on.length === 1 ? '' : 's'}</button>
+      <button class="btn" data-act="adjust" aria-pressed="${S.adjust}">${S.adjust ? 'Done adjusting' : A.secondary}</button>
+      <span class="cal">${ic('calendar')}${esc(A.calendar)}</span></footer>`}
+  </section>`;
+}
+const plMsg = (who, html) => `<div class="msg pl">${av(who)}<div class="body"><div class="who">${esc(who === 'plain' ? S.agentName : K.agentName(who))}</div>${html}</div></div>`;
+const meMsg = t => `<div class="msg"><div class="me-b">${esc(t)}</div></div>`;
+function extraHTML(agent) {
+  return S.extra.filter(m => m.agent === agent).map(m => m.me ? meMsg(m.text) : m.typing ? plMsg(agent, '<div class="typing" aria-label="Writing"><i></i><i></i><i></i></div>') : plMsg(agent, `<p>${esc(m.text)}</p>`)).join('');
+}
+function renderChat(agent) {
+  const C = P.chat;
+  let body, title, sub;
+  if (!agent) {
+    title = 'Next four days'; sub = 'With School, Work and Career';
+    body = meMsg(C.user1) +
+      plMsg('plain', `<p>${esc(C.plainIntro)}</p><div class="dels glass">${C.delegations.map(delHTML).join('')}</div>
+        <p>${esc(C.plainSummary)}</p>
+        <section class="chartp glass" aria-labelledby="h-chart"><header><h4 id="h-chart">${esc(P.studyChart.title)}</h4><span class="note">From Tide, hours by course</span>
+          <div class="seg" role="tablist" aria-label="Chart or table"><button role="tab" aria-selected="${S.chartMode === 'chart'}" data-cm="chart">${ic('chart')}Chart</button><button role="tab" aria-selected="${S.chartMode === 'table'}" data-cm="table">${ic('table')}Table</button></div></header>
+          ${K.chart.legend()}<div id="chart-host">${S.chartMode === 'table' ? K.chart.table() : ''}</div></section>
+        ${approvalHTML()}`) +
+      meMsg(C.user2) +
+      plMsg('plain', `<p>${esc(REMITA_REPLY)}</p>${S.resolved.n3 ? `<div class="resolved" style="margin-left:0">${ic('check')}<span>${esc(S.resolved.n3[0])}</span>${S.resolved.n3[1] ? `<span class="receipt">${esc(S.resolved.n3[1])}</span>` : ''}</div>`
+        : `<div style="display:flex;gap:6px"><button class="btn sm pri" data-need-act="n3" data-a="Open the portal">Open the portal</button><button class="btn sm" data-need-act="n3" data-a="Remind me tonight">Remind me tonight</button></div>`}`) +
+      extraHTML('plain');
+  } else {
+    const a = agentOf(agent), d = C.delegations.find(x => x.agent === agent), r = P.roster.find(x => x.agent === agent);
+    title = a.name; sub = a.role;
+    const card = { school: 'c8', work: 'c10', career: 'c15' }[agent];
+    body = `<div class="agent-head">${av(agent)}<div><h2>${esc(a.name)}</h2><p>${esc(a.role)}</p></div></div>` +
+      plMsg('plain', `<p>${esc(d.task)}.</p>`) +
+      plMsg(agent, `<ol class="steps" style="margin:4px 0 14px">${d.steps.map((s, i) => `<li class="${d.state === 'running' && i === d.steps.length - 1 ? 'live' : ''}">${esc(s)}</li>`).join('')}</ol>
+        <p>${esc(r.last)}.</p>
+        <div style="display:flex;gap:6px">${agent === 'work' ? `<button class="btn sm pri" data-go="tasks/card/c10">Read notes</button>` : ''}<button class="btn sm" data-go="tasks/card/${card}">Open the card</button></div>`) +
+      extraHTML(agent);
+  }
+  main.innerHTML = `<div class="chat view-in">
+    <header class="bar"><div><h1>${esc(title)}</h1></div><span class="sub">${esc(sub)}</span>
+      <div class="tools"><button class="ib" data-act="palette" aria-label="Search" title="Search ⌘K">${ic('search')}</button><button class="ib" data-act="thread-menu" aria-label="Conversation options">${ic('more')}</button></div></header>
+    <div class="thread" id="thread"><div class="col-c">${body}</div></div>
+    <div class="composer-wrap"><form class="composer glass" id="composer"><textarea rows="1" placeholder="Message ${esc(agent ? K.agentName(agent) : S.agentName)}" aria-label="Message"></textarea>
+      <button type="button" class="ib" data-act="attach" aria-label="Attach">${ic('attach')}</button>
+      <button class="send is-empty" type="submit" aria-label="Send">${ic('send')}</button></form></div>
+  </div>`;
+  if (S.chartMode === 'chart' && !agent) K.chart.render($('#chart-host'), { width: 660, height: 220, bar: 30 });
+  const f = $('#composer'), ta = $('textarea', f), sb = $('.send', f);
+  ta.oninput = () => { sb.classList.toggle('is-empty', !ta.value.trim()); f.classList.remove('nudge'); ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; };
+  ta.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); f.requestSubmit(); } };
+  f.onsubmit = e => { e.preventDefault(); const t = ta.value.trim(); if (!t) { f.classList.add('nudge'); ta.placeholder = 'Type a message first, then press Enter'; ta.focus(); return; } send(t, agent || 'plain'); };
+}
+function reply(t, agent) {
+  if (/remita|fee|rrr/i.test(t)) return 'The RRR isn’t generated yet. I can open the portal now and stop at the payment page, or remind you at 21:00.';
+  if (/henry|notes|rank/i.test(t)) return 'Work’s notes are on the Send Henry card: 7 decisions, 4 owners, 2 open questions. Read them and I’ll send them on Teams when you say.';
+  if (/tide|study|459|test/i.test(t)) return 'You’re in Tide on the 2024 past paper, 10 of 50 minutes in. I’ll check how it went at 15:20 and re-pace tonight if it ran short.';
+  if (/move|reschedule|later|tomorrow/i.test(t)) return 'I can move it. Tell me which block, and I’ll show you the new time before I change anything.';
+  return agent === 'plain' ? 'Noted. I’ll fold that into tonight’s look at the plan and show you anything that changes.' : `Got it. I’ll add that to what I’m working on and tell you when it’s ready.`;
+}
+function send(t, agent) {
+  S.extra.push({ agent, me: true, text: t }); const m = { agent, typing: true }; S.extra.push(m); render();
+  scrollThread();
+  setTimeout(() => { m.typing = false; m.text = reply(t, agent); if (K.route.current.view === 'chat') { render(); scrollThread(); } }, 1100);
+}
+const scrollThread = () => { const th = $('#thread'); if (th) th.scrollTop = th.scrollHeight; };
+
+/* ═══ Tasks ═══ */
+const opts = () => ({ area: S.area, filter: S.filter, q: S.q });
+function labHTML(id) { const l = K.board.label(id); return `<span class="lab"><i style="background:${l.color}"></i>${esc(l.name)}</span>`; }
+function cardHTML(c) {
+  const p = K.board.progress(c), ds = K.board.dueState(c);
+  return `<div class="crd ${c.done ? 'is-done' : ''}" data-card="${c.id}" tabindex="0" role="button" aria-label="${esc(c.title)}">
+    ${c.labels && c.labels.length ? `<div class="labs">${c.labels.map(labHTML).join('')}</div>` : ''}
+    <div class="ttl"><button class="cb" role="checkbox" aria-checked="${!!c.done}" data-complete="${c.id}" aria-label="Complete">${ic('check')}</button><span>${esc(c.title)}</span></div>
+    ${c.agent && c.agent.state !== 'done' ? `<div class="ag ${c.agent.state}"><b>${esc(K.agentName(c.assignee))}</b> ${esc(c.agent.note)}${c.agent.state === 'working' ? `<div class="pb"><i style="width:${(c.agent.progress || .1) * 100}%"></i></div>` : ''}</div>` : ''}
+    ${c.waiting ? `<div class="wait">${esc(c.waiting)}</div>` : ''}
+    <div class="meta">
+      ${c.due ? `<span class="due ${ds}">${ic('flag')}${esc(c.due.label)}</span>` : ''}
+      ${c.planned ? `<span>${ic('calendar')}${esc(c.planned)}</span>` : ''}
+      ${p ? `<span class="tnum">${ic('tasks')}${p[0]}/${p[1]}</span>` : ''}
+      ${c.tide ? `<span class="tidem" title="Opens in Tide">${ic('tide')}</span>` : ''}
+      ${c.source && !(c.tide && c.source.kind === 'tide') ? `<span title="${esc(K.sourceName(c.source))}">${K.sourceIcon(c.source.kind)}</span>` : ''}
+      ${c.assignee !== 'me' ? av(c.assignee, 'xs') : ''}
+    </div></div>`;
+}
+function renderTasks() {
+  const areas = [{ id: 'all', name: 'All' }, ...K.board.areas];
+  const filters = [['all', 'Everything'], ['mine', 'Mine'], ['agents', 'Agents'], ['soon', 'Due soon']];
+  const working = K.board.visible({ area: S.area }).filter(c => c.agent && (c.agent.state === 'working' || c.agent.state === 'needs'));
+  main.innerHTML = `<div class="tasks view-in">
+    <div class="thead">
+      <div class="thead-top"><h1>Tasks</h1>
+        <div class="tabs" role="tablist" aria-label="Boards">${areas.map(a => `<button class="tab" role="tab" aria-selected="${S.area === a.id}" data-area="${a.id}">${esc(a.name)}<span class="n">${K.board.visible({ area: a.id }).filter(c => !c.done).length}</span></button>`).join('')}</div>
+        <div class="right"><label class="srch">${ic('search')}<input id="tq" placeholder="Filter cards" value="${esc(S.q)}" aria-label="Filter cards"></label>
+          <div class="seg" role="group" aria-label="View"><button aria-pressed="${S.mode === 'board'}" data-mode="board" aria-label="Board">${ic('board')}Board</button><button aria-pressed="${S.mode === 'list'}" data-mode="list" aria-label="List">${ic('list')}List</button></div></div>
+      </div>
+      <div class="tbar"><div class="seg" role="group" aria-label="Filter">${filters.map(([id, l]) => `<button aria-pressed="${S.filter === id}" data-filter="${id}">${l}</button>`).join('')}</div></div>
+    </div>
+    <div>${working.length ? `<div class="wk-lab">${ic('focus')}Agents working</div><div class="wstrip">${working.map(c => `<button class="wk glass" data-open="${c.id}">
+        <span class="top">${av(c.assignee, 'xs')}<b>${esc(K.agentName(c.assignee))}</b><span class="pill ${c.agent.state}">${c.agent.state === 'working' ? 'Working' : 'Needs your read'}</span></span>
+        <span class="tt">${esc(c.title)}</span><span class="nt">${esc(c.agent.note)}</span>
+        ${c.agent.state === 'working' ? `<span class="pb"><i style="width:${(c.agent.progress || .1) * 100}%"></i></span>` : ''}</button>`).join('')}</div>` : ''}</div>
+    ${S.mode === 'board' ? `<div class="board" id="board">${K.board.lists.map(l => {
+      const cs = K.board.inList(l.id, opts());
+      return `<section class="lst" data-list="${l.id}" aria-label="${esc(l.name)}"><header><div><h3>${esc(l.name)} <span class="n">${cs.length}</span></h3>${l.hint ? `<span class="hint">${esc(l.hint)}</span>` : ''}</div></header>
+        <div class="cards" data-cards>${cs.map(cardHTML).join('')}</div>
+        <div class="add">${S.adding === l.id ? `<div class="add-f"><textarea id="addt" rows="2" placeholder="Pay Remita fri #money !" aria-label="New card">${esc(S.addText)}</textarea><div class="parsed" id="parsed"></div>
+          <div class="row"><button class="btn sm pri" data-act="add-card">Add card</button><button class="btn sm quiet" data-act="add-cancel">Cancel</button><small>fri, @career, #money, !</small></div></div>`
+          : `<button class="add-b" data-add="${l.id}">${ic('plus')}Add a card</button>`}</div></section>`;
+    }).join('')}</div>`
+    : `<div class="lview">${K.board.lists.map(l => { const cs = K.board.inList(l.id, opts()); return `<section class="lgrp glass"><h3>${esc(l.name)} <span class="n">${cs.length}</span></h3>
+        ${cs.length ? cs.map(c => { const ds = K.board.dueState(c); return `<div class="lrow ${c.done ? 'is-done' : ''}" data-open="${c.id}" tabindex="0" role="button"><button class="cb" role="checkbox" aria-checked="${!!c.done}" data-complete="${c.id}" aria-label="Complete">${ic('check')}</button>
+          <span class="tt">${esc(c.title)}</span><span class="labs">${(c.labels || []).map(labHTML).join('')}</span><span class="dd ${ds}">${c.due ? esc(c.due.label) : ''}</span>${av(c.assignee, 'xs')}</div>`; }).join('') : `<div class="empty">Nothing here with this filter.</div>`}</section>`; }).join('')}</div>`}
+  </div>`;
+  const board = $('#board');
+  if (board) K.dnd(board, {
+    onDrop(id, list, before) {
+      const c = K.board.byId(id), from = c.list, r = K.board.move(id, list, before);
+      if (from !== list) K.toast(`Moved to ${esc(K.board.listName(list))}`, { undo: () => K.board.restore(id, r.from, r.index) });
+    },
+    onOpen: id => K.route.go('tasks', 'card/' + id),
+  });
+  const tq = $('#tq'); if (tq) tq.oninput = () => { S.q = tq.value; const pos = tq.selectionStart; render(); const n = $('#tq'); n.focus(); n.setSelectionRange(pos, pos); };
+  const at = $('#addt'); if (at) {
+    const showParsed = () => { S.addText = at.value; const p = K.board.parse(at.value); $('#parsed').innerHTML = !at.value.trim() ? '' :
+      (p.due ? `<span class="chip ${p.due.urgent ? 'urgent' : ''}">${ic('flag')}${esc(p.due.label)}${p.due.urgent ? ', urgent' : ''}</span>` : '') +
+      p.labels.map(id => { const l = K.board.label(id); return `<span class="chip"><i class="kit-sw" style="background:${l.color}"></i>${esc(l.name)}</span>`; }).join('') +
+      (p.assignee !== 'me' ? `<span class="chip">${ic('hand')}${esc(K.agentName(p.assignee))}</span>` : ''); };
+    at.focus(); at.setSelectionRange(at.value.length, at.value.length); showParsed();
+    at.oninput = showParsed;
+    at.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); addCard(); } if (e.key === 'Escape') { S.adding = null; S.addText = ''; render(); } };
+  }
+}
+function addCard() {
+  const t = S.addText.trim(); if (!t) return;
+  const c = K.board.add(t, S.adding, S.area); S.addText = '';
+  if (c) K.toast(`Added “${esc(c.title)}”${Kit.isAgent(c.assignee) ? ` and handed it to ${esc(K.agentName(c.assignee))}` : ''}`, { icon: 'check', undo: K.board.remove.bind(null, c.id) });
+  render();
+}
+
+/* ── Card detail ── */
+let sheetFor = null, quietClose = false;
+function openCard(id) {
+  const c = K.board.byId(id); if (!c) { K.route.go('tasks'); return; }
+  if (sheetFor !== id || !$('.kit-sheet.cd')) {
+    quietClose = true; K.closeSheet(true); quietClose = false;
+    K.sheet('<div class="cd-top"></div><div class="cd-body"></div>', { side: 'right', cls: 'cd', onClose: () => { sheetFor = null; if (!quietClose && K.route.current.view === 'tasks' && K.route.current.arg) K.route.go('tasks'); } });
+    sheetFor = id;
+  }
+  fillCard(c);
+}
+function slotHTML(c) {
+  const slots = K.board.slots(c), i = (S.slot[c.id] || 0) % slots.length, s = slots[i];
+  const x = h => ((h - 8) / 14 * 100).toFixed(2) + '%', w = (a, b) => ((b - a) / 14 * 100).toFixed(2) + '%';
+  return `<div class="plan" aria-live="polite"><div class="when tnum">${esc(s.label)}</div><div class="why">${esc(s.why)}</div>
+    <div class="tl" role="img" aria-label="That day's busy blocks and the proposed slot">${s.busy.map(b => `<span class="b" title="${esc(b.t)}" style="left:${x(b.s)};width:${w(b.s, b.e)}"></span>`).join('')}<span class="b s" style="left:${x(s.start)};width:${w(s.start, s.end)}"></span></div>
+    <div class="tl-ax">${[8, 10, 12, 14, 16, 18, 20, 22].map(h => `<span style="left:${x(h)}">${String(h).padStart(2, '0')}</span>`).join('')}</div>
+    <div class="row"><button class="btn sm pri" data-act="plan-add" data-slot="${i}">Add to calendar</button><button class="btn sm" data-act="plan-next">Another time</button></div></div>`;
+}
+function fillCard(c) {
+  const el = $('.kit-sheet.cd'); if (!el) return;
+  const ae = document.activeElement; if (ae && el.contains(ae) && ae.matches('textarea, input')) { /* keep typing; refresh only live parts */ const a = $('#cd-activity', el); if (a) a.innerHTML = actHTML(c); return; }
+  const p = K.board.progress(c), ds = K.board.dueState(c);
+  $('.cd-top', el).innerHTML = `<span class="crumb">${ic('board')}${esc((K.board.areas.find(a => a.id === c.area) || { name: '' }).name)}</span>
+    <button class="pick" data-pick="list">${esc(K.board.listName(c.list))}${ic('chevd')}</button>
+    <span class="sp"></span><button class="ib" data-act="card-more" aria-label="More">${ic('more')}</button><button class="ib" data-act="close-card" aria-label="Close">${ic('x')}</button>`;
+  $('.cd-body', el).innerHTML = `
+    <textarea class="cd-title" id="cd-title" rows="1" aria-label="Title">${esc(c.title)}</textarea>
+    <dl class="props">
+      <dt>Labels</dt><dd>${(c.labels || []).map(labHTML).join('')}<button class="pick" data-pick="labels">${c.labels && c.labels.length ? ic('plus') : '<span class="ph">Add a label</span>'}</button></dd>
+      <dt>Assignee</dt><dd><button class="pick" data-pick="assignee">${av(c.assignee, 'xs')}${esc(K.agentName(c.assignee))}</button></dd>
+      <dt>Due</dt><dd><button class="pick ${ds}" data-pick="due">${c.due ? ic('flag') + esc(c.due.label) : '<span class="ph">No date</span>'}</button></dd>
+      ${c.planned ? `<dt>Planned</dt><dd><span class="pick" style="cursor:default">${ic('calendar')}${esc(c.planned)}</span></dd>` : ''}
+      ${c.source ? `<dt>From</dt><dd><span class="pick" style="cursor:default">${K.sourceIcon(c.source.kind)}${esc(K.sourceName(c.source))}</span></dd>` : ''}
+    </dl>
+    ${c.agent && c.agent.state !== 'done' ? `<div class="cd-agent ${c.agent.state}">${av(c.assignee, 'sm')}<div><b>${esc(K.agentName(c.assignee))}</b> ${c.agent.state === 'working' ? 'is working on it' : 'needs your read'}<div>${esc(c.agent.note)}</div>${c.agent.state === 'working' ? `<div class="pb"><i style="width:${(c.agent.progress || .1) * 100}%"></i></div>` : ''}</div></div>` : ''}
+    <div class="cd-acts">
+      <button class="btn" data-act="hand">${ic('hand')}Hand to agent</button>
+      <button class="btn" data-act="plan-it" aria-pressed="${!!S.showPlan[c.id]}">${ic('plan')}Plan it</button>
+      ${c.tide ? `<button class="btn" data-act="card-tide">${ic('tide')}Open in Tide</button>` : ''}
+      <button class="btn ${c.done ? '' : 'pri'}" data-act="card-done">${ic(c.done ? 'undo' : 'check')}${c.done ? 'Reopen' : 'Complete'}</button>
+    </div>
+    ${S.showPlan[c.id] ? slotHTML(c) : ''}
+    <div class="cd-sec"><h4>Notes</h4><textarea class="cd-desc" id="cd-desc" placeholder="Add notes, links or what done looks like" aria-label="Notes">${esc(c.desc || '')}</textarea></div>
+    <div class="cd-sec"><h4>Checklist ${p ? `<small>${p[0]} of ${p[1]}</small>` : ''}</h4>
+      ${p ? `<div class="clprog"><i style="width:${p[0] / p[1] * 100}%"></i></div>` : ''}
+      ${(c.checklist || []).map((it, i) => `<div class="cli ${it[1] ? 'on' : ''}"><button class="ck" role="checkbox" aria-checked="${it[1]}" data-cli="${i}" aria-label="${esc(it[0])}">${ic('check')}</button><span>${esc(it[0])}</span></div>`).join('')}
+      <label class="cl-add">${ic('plus')}<input id="cl-new" placeholder="Add an item" aria-label="Add a checklist item"></label></div>
+    <div class="cd-sec"><h4>Activity</h4><ul class="act" id="cd-activity">${actHTML(c)}</ul></div>`;
+  const ti = $('#cd-title', el); const fit = () => { ti.style.height = 'auto'; ti.style.height = ti.scrollHeight + 'px'; }; requestAnimationFrame(fit);
+  ti.oninput = fit;
+  ti.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); ti.blur(); } };
+  ti.onchange = () => { const v = ti.value.trim(); if (v && v !== c.title) { c.title = v; K.board.log(c.id, 'me', 'Renamed it'); K.board.emit(); K.toast('Title saved', { icon: 'check' }); } };
+  const de = $('#cd-desc', el); de.onchange = () => { c.desc = de.value; K.board.log(c.id, 'me', 'Edited the notes'); K.board.emit(); };
+  const cn = $('#cl-new', el); cn.onkeydown = e => { if (e.key === 'Enter' && cn.value.trim()) { (c.checklist ||= []).push([cn.value.trim(), false]); cn.value = ''; K.board.emit(); $('#cl-new').focus(); } };
+}
+function actHTML(c) {
+  return (c.activity || []).map(([w, t, time, x = {}]) => `<li class="${x.live ? 'live' : ''}">${av(w, 'xs')}<div><span class="w">${esc(K.agentName(w))}</span> <span class="x">${esc(t)}</span>${x.tool ? `<br><span class="receipt">${esc(x.tool)}</span>` : ''}</div><time>${esc(time)}</time></li>`).join('') || '<li><span></span><span class="empty" style="padding:0">Nothing yet.</span></li>';
+}
+function cardAct(act, btn) {
+  const c = K.board.byId(sheetFor); if (!c) return;
+  if (act === 'close-card') return K.closeSheet();
+  if (act === 'hand') return K.menu(btn, [{ header: 'Hand to' }, ...P.agents.map(a => ({ label: a.id === 'plain' ? S.agentName : a.name, sub: a.role, checked: c.assignee === a.id, run: () => {
+    const undo = K.board.handTo(c.id, a.id, () => {}); K.toast(`Handed to ${esc(a.name)}. Steps will appear in the activity`, { icon: 'hand', undo });
+  } }))]);
+  if (act === 'plan-it') { S.showPlan[c.id] = !S.showPlan[c.id]; return fillCard(c); }
+  if (act === 'plan-next') { S.slot[c.id] = (S.slot[c.id] || 0) + 1; return fillCard(c); }
+  if (act === 'plan-add') { const s = K.board.slots(c)[+btn.dataset.slot]; const undo = K.board.plan(c.id, s); S.showPlan[c.id] = false; K.toast(`Added to Calendar · Personal: <code>${esc(s.label)}</code>`, { icon: 'calendar', undo }); return fillCard(K.board.byId(c.id)); }
+  if (act === 'card-tide') return openTide(c.tide);
+  if (act === 'card-done') { const was = c.done; const prev = K.board.complete(c.id, !was); K.toast(was ? 'Reopened' : 'Completed', { icon: 'check', undo: () => K.board.restore(c.id, prev.list, prev.index) }); return; }
+  if (act === 'card-more') return K.menu(btn, [
+    { label: 'Copy link', icon: 'link', run: () => K.toast('Copied <code>plain://card/' + c.id + '</code>', { icon: 'link' }) },
+    { sep: true },
+    { label: 'Delete card', icon: 'trash', run: () => { const undo = K.board.remove(c.id); K.closeSheet(); K.toast('Deleted the card', { undo }); } },
+  ], { align: 'end' });
+}
+function pick(kind, btn) {
+  const c = K.board.byId(sheetFor);
+  if (kind === 'list') return K.menu(btn, K.board.lists.map(l => ({ label: l.name, checked: c.list === l.id, run: () => K.board.move(c.id, l.id) })));
+  if (kind === 'labels') return K.menu(btn, K.board.labels().map(l => ({ label: l.name, swatch: l.color, checked: (c.labels || []).includes(l.id) ? true : false, run: () => {
+    c.labels = c.labels || []; const i = c.labels.indexOf(l.id); i < 0 ? c.labels.push(l.id) : c.labels.splice(i, 1); K.board.emit(); } })).map(it => it.checked ? { ...it, swatch: null } : it));
+  if (kind === 'assignee') return K.menu(btn, [{ label: 'You', checked: c.assignee === 'me', run: () => { c.assignee = 'me'; c.agent = null; K.board.log(c.id, 'me', 'Took it back'); K.board.emit(); } }, { sep: true },
+    ...P.agents.map(a => ({ label: a.id === 'plain' ? S.agentName : a.name, sub: a.role, checked: c.assignee === a.id, run: () => K.board.handTo(c.id, a.id) }))]);
+  if (kind === 'due') return K.menu(btn, [['Today', 0], ['Fri 4 Dec', 1], ['Sat 5 Dec', 2], ['Sun 6 Dec', 3], ['Mon 7 Dec', 4], ['Tue 8 Dec', 5]].map(([l, d]) => ({ label: l, checked: c.due && c.due.label === l, run: () => { c.due = { label: l, days: d }; K.board.log(c.id, 'me', 'Due ' + l); K.board.emit(); } }))
+    .concat([{ sep: true }, { label: 'No date', run: () => { c.due = null; K.board.emit(); } }]));
+}
+
+/* ═══ Calendar + Inbox ═══ */
+function renderCalendar() {
+  const W = P.week, H0 = 8, H1 = 22, px = 40;
+  const y = h => (h - H0) * px;
+  main.innerHTML = `<div class="page view-in"><div class="page-h"><h1>This week</h1><span class="sub">30 Nov to 6 Dec. Dashed blocks are Plain’s proposal, not in your calendar yet.</span>
+    <div class="right"><button class="btn" data-go="chat">Review the proposal</button></div></div>
+    <div class="glass" style="border-radius:18px"><div class="wkgrid">
+      <div></div>${W.days.map((d, i) => `<div class="dh ${i === W.todayIndex ? 'td' : ''}">${d}</div>`).join('')}
+      <div class="hrs" style="height:${(H1 - H0) * px}px">${Array.from({ length: H1 - H0 }, (_, i) => `<span style="top:${i * px}px">${String(H0 + i).padStart(2, '0')}:00</span>`).join('')}</div>
+      ${W.days.map((d, i) => `<div class="dc ${i === W.todayIndex ? 'td' : ''}" style="height:${(H1 - H0) * px}px">
+        ${W.blocks.filter(b => b.d === i).map(b => `<div class="ev k-${b.k} ${b.proposed ? 'proposed' : ''} ${b.done ? 'done' : ''} ${b.missed ? 'missed' : ''} ${b.clash ? 'clash' : ''} ${b.now ? 'now' : ''}" style="top:${y(b.s) + 1}px;height:${(b.e - b.s) * px - 3}px;${b.clash ? 'left:50%' : ''}" title="${esc(b.t)}"><b>${esc(b.t)}</b>${Kit.fmtH(b.s)}</div>`).join('')}
+        ${i === W.todayIndex ? `<div class="cal-now" style="top:${y(P.now.minutes / 60)}px"></div>` : ''}</div>`).join('')}
+    </div><div class="cal-key"><span><i style="background:var(--s1)"></i>Study</span><span><i style="background:var(--hue-slate)"></i>Rank</span><span><i style="background:var(--s3)"></i>Career</span><span><i style="border:1.5px dashed var(--ink-4)"></i>Proposed</span><span><i style="box-shadow:inset 0 0 0 1.5px var(--urgent)"></i>Clash</span></div></div></div>`;
+}
+function renderInbox() {
+  main.innerHTML = `<div class="page view-in" style="max-width:860px;margin:0 auto"><div class="page-h"><h1>Inbox</h1><span class="sub">What Plain and the agents raised today</span></div>
+    <section class="pane glass">${P.inbox.map(needHTML).join('')}</section></div>`;
+}
+
+/* ═══ Palette, settings ═══ */
+function palette() {
+  const el = K.sheet(`<div class="pal-in">${ic('search')}<input id="pq" placeholder="Search cards, agents and views" aria-label="Search"><kbd>esc</kbd></div><div class="pal-list" id="pl"></div>`, { side: 'center', cls: 'pal' });
+  const items = q => {
+    const m = s => !q || s.toLowerCase().includes(q.toLowerCase());
+    const out = [];
+    const views = [['Today', 'today', 'today'], [S.agentName, 'chat', 'chat'], ['Tasks', 'tasks', 'board'], ['Calendar', 'calendar', 'calendar'], ['Inbox', 'inbox', 'inbox']].filter(v => m(v[0]));
+    if (views.length) out.push({ h: 'Go to' }, ...views.map(v => ({ label: v[0], icon: v[2], run: () => K.route.go(v[1]) })));
+    const ags = P.agents.filter(a => a.id !== 'plain' && (m(a.name) || m(a.role)));
+    if (ags.length) out.push({ h: 'Agents' }, ...ags.map(a => ({ label: a.name, sub: a.role, av: a.id, run: () => K.route.go('chat', a.id) })));
+    const cs = K.board.cards.filter(c => q && m(c.title)).slice(0, 6);
+    if (cs.length) out.push({ h: 'Cards' }, ...cs.map(c => ({ label: c.title, sub: K.board.listName(c.list), icon: 'tasks', run: () => K.route.go('tasks', 'card/' + c.id) })));
+    const acts = [['Switch appearance', 'moon', () => toggleTheme()], ['New card in Inbox', 'plus', () => { S.adding = 'inbox'; S.mode = 'board'; K.route.go('tasks'); }], ['Settings', 'settings', () => settings()]].filter(a => m(a[0]));
+    if (acts.length) out.push({ h: 'Actions' }, ...acts.map(a => ({ label: a[0], icon: a[1], run: a[2] })));
+    return out;
+  };
+  let list = [], k = 0;
+  const draw = () => {
+    list = items($('#pq').value); const sel = list.filter(x => !x.h); k = Math.min(k, sel.length - 1);
+    let j = -1;
+    $('#pl').innerHTML = list.map(x => x.h ? `<div class="pal-h">${esc(x.h)}</div>` : (j++, `<button class="pal-i ${j === k ? 'kb' : ''}" data-pi="${j}">${x.av ? av(x.av, 'xs') : ic(x.icon)}<span>${esc(x.label)}</span>${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</button>`)).join('') || '<div class="empty" style="padding:16px">No matches. Try a card title or an agent.</div>';
+  };
+  const run = i => { const it = list.filter(x => !x.h)[i]; if (!it) return; K.closeSheet(); setTimeout(it.run, 10); };
+  draw(); const q = $('#pq'); q.focus();
+  q.oninput = () => { k = 0; draw(); };
+  q.onkeydown = e => { const n = list.filter(x => !x.h).length; if (e.key === 'ArrowDown') { e.preventDefault(); k = (k + 1) % n; draw(); } if (e.key === 'ArrowUp') { e.preventDefault(); k = (k - 1 + n) % n; draw(); } if (e.key === 'Enter') run(k); };
+  $('#pl').onclick = e => { const b = e.target.closest('[data-pi]'); if (b) run(+b.dataset.pi); };
+}
+function settings() {
+  const el = K.sheet(`<div class="set"><h2>Settings</h2><p>Plain keeps its data on this Mac, as files you can read.</p>
+    <h3>Cover painting</h3><div class="covers" role="radiogroup" aria-label="Cover painting">${PAINTINGS.map((p, i) => `<button class="cov" role="radio" aria-checked="${S.cover === i}" data-cov="${i}"><span class="im" style="background-image:url('${p.file}')"></span><span><i>${esc(p.title)}</i><br>${esc(p.artist)}</span></button>`).join('')}</div>
+    <h3>Agent</h3>
+    <div class="fld"><span>Name<small>What you call your chief of staff</small></span><input type="text" id="an" value="${esc(S.agentName)}" aria-label="Agent name"></div>
+    <div class="fld"><span>Ask before sending or moving anything<small>Always on for mail, messages and calendar</small></span><button class="sw" role="switch" aria-checked="true" disabled aria-label="Ask before sending"></button></div>
+    <div class="fld"><span>Dark appearance<small>Dusk under the trees</small></span><button class="sw" role="switch" id="sw-dark" aria-checked="${K.theme.isDark()}" aria-label="Dark appearance"></button></div>
+    <div style="display:flex;justify-content:flex-end;margin-top:16px"><button class="btn pri" data-x="close">Done</button></div></div>`, { side: 'center', cls: 'set-sheet' });
+  el.onclick = e => {
+    const c = e.target.closest('[data-cov]'); if (c) { setCover(+c.dataset.cov); $$('.cov', el).forEach(b => b.setAttribute('aria-checked', b === c)); render(); }
+    if (e.target.closest('#sw-dark')) { toggleTheme(); $('#sw-dark', el).setAttribute('aria-checked', K.theme.isDark()); }
+    if (e.target.closest('[data-x="close"]')) K.closeSheet();
+  };
+  $('#an', el).onchange = e => { S.agentName = e.target.value.trim() || 'Plain'; render(); K.toast(`Your agent is now called ${esc(S.agentName)}`, { icon: 'check' }); };
+}
+function toggleTheme() { K.theme.toggle(); render(); }
+
+/* ═══ Render + events ═══ */
+function render() {
+  const { view, arg } = K.route.current;
+  const keep = main.querySelector('.thread, .board, .lview') ; const st = main.scrollTop, inner = keep ? keep.scrollTop : 0, innerL = keep ? keep.scrollLeft : 0;
+  const same = render._last === view + '/' + (view === 'tasks' ? '' : arg);
+  renderSide(view, arg);
+  if (view === 'chat') renderChat(arg && agentOf(arg) ? arg : '');
+  else if (view === 'tasks') renderTasks();
+  else if (view === 'calendar') renderCalendar();
+  else if (view === 'inbox') renderInbox();
+  else renderToday();
+  main.dataset.rv = ++S.rv;
+  if (same) { main.scrollTop = st; const k2 = main.querySelector('.thread, .board, .lview'); if (k2) { k2.scrollTop = inner; k2.scrollLeft = innerL; } $$('.view-in', main).forEach(v => v.classList.remove('view-in')); }
+  render._last = view + '/' + (view === 'tasks' ? '' : arg);
+  if (view === 'tasks' && arg.startsWith('card/')) openCard(arg.slice(5));
+  else if ($('.kit-sheet.cd')) { quietClose = true; K.closeSheet(); quietClose = false; sheetFor = null; }
+}
+K.route.start(render, 'today');
+K.board.on(() => {
+  const { view, arg } = K.route.current;
+  if (view === 'tasks' || view === 'today') render();
+  const c = sheetFor && K.board.byId(sheetFor); if (c) fillCard(c);
+});
+K.keys({ 'mod+k': () => $('.kit-sheet.pal') ? K.closeSheet() : palette(), 'mod+j': toggleTheme });
+
+document.addEventListener('click', e => {
+  const t = e.target;
+  const a = t.closest('[data-act]');
+  if (a) {
+    const act = a.dataset.act;
+    if (act === 'palette') return palette();
+    if (act === 'settings') return settings();
+    if (act === 'theme') return toggleTheme();
+    if (act === 'pause') { S.paused = !S.paused; render(); return K.toast(S.paused ? 'Paused the Tide session' : 'Resumed in Tide', { icon: S.paused ? 'pause' : 'play' }); }
+    if (act === 'tide-now') return openTide(K.board.byId('c1').tide);
+    if (act === 'adjust') { S.adjust = !S.adjust; return render(); }
+    if (act === 'add-blocks') { S.added = true; S.adjust = false; render(); const n = P.proposal.filter((_, i) => !S.off[i]).length; return K.toast(`<code>calendar.create_events</code> ${n} events in Calendar · Personal`, { icon: 'check', undo: () => { S.added = false; render(); } }); }
+    if (act === 'undo-add') { S.added = false; render(); return K.toast('Removed the blocks from your calendar', { icon: 'undo' }); }
+    if (act === 'thread-menu') return K.menu(a, [{ label: 'Pin conversation', icon: 'flag', run: () => K.toast('Pinned “Next four days”', { icon: 'flag' }) }, { label: 'Share as Markdown', icon: 'share', run: () => K.toast('Copied the conversation as Markdown', { icon: 'check' }) }], { align: 'end' });
+    if (act === 'attach') return K.toast('Drop a file, or paste a link, and Plain will read it', { icon: 'attach' });
+    if (act === 'add-card') return addCard();
+    if (act === 'add-cancel') { S.adding = null; S.addText = ''; return render(); }
+    return cardAct(act, a);
+  }
+  const na = t.closest('[data-need-act]'); if (na) return needAct(na);
+  const un = t.closest('[data-undo-need]'); if (un) { delete S.resolved[un.dataset.undoNeed]; render(); return K.toast('Undone', { icon: 'undo' }); }
+  const tt = t.closest('[data-tide-topic]'); if (tt) return openTide({ scope: 'folder:School/ECN459', topic: tt.dataset.tideTopic });
+  const dl = t.closest('[data-del]'); if (dl) { S.delOpen[dl.dataset.del] = !S.delOpen[dl.dataset.del]; return render(); }
+  const cm = t.closest('[data-cm]'); if (cm) { S.chartMode = cm.dataset.cm; return render(); }
+  const of = t.closest('[data-off]'); if (of) { S.off[of.dataset.off] = !S.off[of.dataset.off]; return render(); }
+  const ar = t.closest('[data-area]'); if (ar) { S.area = ar.dataset.area; return render(); }
+  const fl = t.closest('[data-filter]'); if (fl) { S.filter = fl.dataset.filter; return render(); }
+  const md = t.closest('[data-mode]'); if (md) { S.mode = md.dataset.mode; return render(); }
+  const ad = t.closest('[data-add]'); if (ad) { S.adding = ad.dataset.add; S.addText = ''; return render(); }
+  const cp = t.closest('[data-complete]'); if (cp) { e.stopPropagation(); const c = K.board.byId(cp.dataset.complete), was = c.done, prev = K.board.complete(c.id, !was); return K.toast(was ? `Reopened “${esc(c.title)}”` : `Completed “${esc(c.title)}”`, { icon: 'check', undo: () => K.board.restore(c.id, prev.list, prev.index) }); }
+  const op = t.closest('[data-open]'); if (op) return K.route.go('tasks', 'card/' + op.dataset.open);
+  const pk = t.closest('[data-pick]'); if (pk) return pick(pk.dataset.pick, pk);
+  const cl = t.closest('[data-cli]'); if (cl) { const c = K.board.byId(sheetFor); const it = c.checklist[+cl.dataset.cli]; it[1] = !it[1]; K.board.log(c.id, 'me', (it[1] ? 'Ticked ' : 'Unticked ') + it[0]); return K.board.emit(); }
+});
+document.addEventListener('keydown', e => { const r = e.target.closest && e.target.closest('.lrow[data-open]'); if (r && e.target === r && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); K.route.go('tasks', 'card/' + r.dataset.open); } });
+})();
+</script>
+</body>
+</html>
