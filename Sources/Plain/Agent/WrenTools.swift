@@ -581,6 +581,48 @@ enum WrenTools {
             if notes.isEmpty { return .read("\(chat): no messages in that time.") }
             return .read("\(chat):\n" + notes.map { "[\(Day.dayLabel($0.at)) \(Day.hhmm($0.at))] \($0.from): \($0.text)" }.joined(separator: "\n"))
         },
+        WrenTool(name: "study", summary: "The owner's studying, from Tide (the study app they use): exam window and exam dates per course, school deadlines, the revision blocks of Tide's exam plan, and what they actually studied in the last days (minutes per day, notebook and topic, flashcards, quiz accuracy). Use before planning study, and to check real progress against the plan.",
+                 args: [("days?", "how many past days of studying, default 14")]) { _, a in
+            let days = max(1, min(90, a.int("days") ?? 14))
+            let key = DateFormatter(); key.dateFormat = "yyyy-MM-dd"; key.locale = Locale(identifier: "en_US_POSIX")
+            let today = key.string(from: Date())
+            let ahead = key.string(from: Date().addingTimeInterval(120 * 86400))
+            async let ex = try? TideAPI.exams()
+            async let dl = try? TideAPI.deadlines()
+            async let bl = try? TideAPI.blocks(from: today, to: ahead)
+            async let sm = try? TideAPI.summary(days: days)
+            let (exams, deadlines, blocks, summary) = await (ex, dl, bl, sm)
+            guard exams != nil || summary != nil else { return .fail("Tide isn't answering: it needs to be open, with Tools › Study API on.") }
+            var out: [String] = []
+            if let e = exams {
+                var lines = ["## Exams" + (e.window.map { " (window \($0.start) to \($0.end))" } ?? "")]
+                lines += e.exams.map { "- \($0.course) \($0.title ?? "")\($0.units.map { ", \($0) units" } ?? ""): " + ($0.date.map { "exam \($0)" + ($0 == nil ? "" : "") } ?? "date not set yet") }
+                out.append(lines.joined(separator: "\n"))
+            }
+            if let d = deadlines, !d.deadlines.isEmpty {
+                out.append("## Deadlines\n" + d.deadlines.map { "- \($0.date)\($0.end.map { " to \($0)" } ?? ""): \($0.title)" }.joined(separator: "\n"))
+            }
+            if let b = blocks {
+                if b.blocks.isEmpty { out.append("## Tide's revision plan\nNo revision plan accepted in Tide yet.") }
+                else {
+                    let left = b.blocks.filter { !$0.done }
+                    out.append("## Tide's revision plan (\(b.blocks.count) blocks, \(left.count) to do)\n" + left.prefix(30).map { "- \($0.date) \($0.start ?? "") \($0.minutes) min \($0.course ?? "") \($0.topic ?? $0.kind ?? "")" }.joined(separator: "\n"))
+                }
+            }
+            if let s = summary {
+                var lines = ["## Studied, last \(days) days: \(s.totals.inRange) min over \(s.totals.studyDays) days (today \(s.totals.today) min, streak \(s.totals.streak))"]
+                if let now = s.now { lines.append("Studying right now: \(now.label), \(now.minutes) min so far.") }
+                let recent = s.days.suffix(7).map { "\($0.date.suffix(5)) \($0.minutes)m" }
+                lines.append("Last 7 days: " + recent.joined(separator: " · "))
+                if !s.notebooks.isEmpty { lines.append("By notebook: " + s.notebooks.prefix(8).map { "\($0.notebook) \($0.minutes)m" }.joined(separator: ", ")) }
+                if !s.topics.isEmpty { lines.append("By topic: " + s.topics.prefix(10).map { "\($0.label) \($0.minutes)m" }.joined(separator: ", ")) }
+                if s.flashcards.reviewed > 0 { lines.append("Flashcards: \(s.flashcards.reviewed) reviewed, \(s.flashcards.again) again.") }
+                if s.answers.total > 0 { lines.append("Quiz answers: \(s.answers.right) right, \(s.answers.partly) partly, \(s.answers.wrong) wrong of \(s.answers.total).") }
+                out.append(lines.joined(separator: "\n"))
+            }
+            out.append("## Opening Tide\nPut a Tide link in a study block's notes so it opens there: tide://session?mode=teach&topic=<topic> (learn), mode=quiz or mode=recall (revise), tide://exam?topic=<topic>&questions=5&minutes=45 (a timed past-question style exam), tide://practice (practice). URL-encode the topic.")
+            return .read(out.joined(separator: "\n\n"), step: "Checked Tide: exams, deadlines and your studying")
+        },
         WrenTool(name: "whatsapp_files", summary: "Files shared in a WhatsApp chat or group (course outlines, PDFs, Word files, images), newest first, with the path on this Mac to open with docs_read.",
                  args: [("chat", "the chat or group name, or part of it"), ("days?", "how far back, default 60")]) { _, a in
             guard let chat = Channels.whatsappChat(named: a.s("chat")) else { return .fail("No WhatsApp chat matches \"\(a.s("chat"))\".") }

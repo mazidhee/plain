@@ -126,6 +126,30 @@ enum TideAPI {
         try await get("summary", query: [URLQueryItem(name: "days", value: "\(days)")], as: Summary.self, token: token)
     }
 
+    struct Exams: Decodable {
+        struct Window: Decodable { var start: String; var end: String }
+        struct Exam: Decodable { var course: String; var title: String?; var units: Int?; var compulsory: Bool?; var date: String?; var confirmed: Bool? }
+        var window: Window?
+        var exams: [Exam]
+    }
+    struct Deadlines: Decodable {
+        struct Deadline: Decodable { var title: String; var date: String; var end: String? }
+        var deadlines: [Deadline]
+    }
+    struct Blocks: Decodable {
+        struct Block: Decodable { var date: String; var start: String?; var minutes: Int; var kind: String?; var course: String?; var title: String?; var topic: String?; var done: Bool }
+        var accepted: String?
+        var blocks: [Block]
+    }
+
+    /// Tide's School: the exam window and each course's exam date.
+    static func exams(token: String? = Keychain.tideToken) async throws -> Exams { try await get("school/exams", as: Exams.self, token: token) }
+    static func deadlines(token: String? = Keychain.tideToken) async throws -> Deadlines { try await get("school/deadlines", as: Deadlines.self, token: token) }
+    /// The revision blocks of Tide's exam plan between two days ("2026-12-03").
+    static func blocks(from: String, to: String, token: String? = Keychain.tideToken) async throws -> Blocks {
+        try await get("school/blocks", query: [URLQueryItem(name: "from", value: from), URLQueryItem(name: "to", value: to)], as: Blocks.self, token: token)
+    }
+
     static func sessions(from: Date, token: String? = Keychain.tideToken) async throws -> [Session] {
         let day = DateFormatter()
         day.dateFormat = "yyyy-MM-dd"
