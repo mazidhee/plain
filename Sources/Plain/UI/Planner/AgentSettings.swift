@@ -63,6 +63,7 @@ struct AgentSettings: View {
             mailCard
             PhoneSection(planner: planner, bridge: planner.imessage, telegram: planner.telegram)
             permissions
+            BrowserCard()
             SCard(title: "Helpers", footer: "Either way, everything still asks before it sends, moves or deletes.") {
                 SRow(title: "Make my own bots too", detail: "Off: you talk to \(name), and it starts helper agents by itself when a job needs them. On: you can also make and manage separate bots in the sidebar.") {
                     PSwitch(on: Binding(get: { Harness.shared.showBots }, set: { Harness.shared.showBots = $0; planner.objectWillChange.send() }))
@@ -142,6 +143,34 @@ struct AgentSettings: View {
             .font(.system(size: 12.5)).foregroundStyle(P.cream)
             .padding(.horizontal, 10).frame(width: width, height: 28)
             .background(RoundedRectangle(cornerRadius: P.r(7), style: .continuous).fill(P.ink3))
+    }
+}
+
+/// Which browser the web tools use: Ardia, or Dia (or another Chromium) through its remote debugging.
+struct BrowserCard: View {
+    @StateObject private var choice = Box(Browser.choice.rawValue)
+    @StateObject private var status = Box("Checking…")
+
+    var body: some View {
+        SCard(title: "Browser", footer: "Dia and Chrome are driven through remote debugging, which lets programs on this Mac control the browser while it's on. Turn it off in chrome://inspect/#remote-debugging when you don't need it; it also turns itself off when the browser restarts.") {
+            SRow(title: "Use", detail: "Auto uses Ardia when it answers, otherwise the first browser with remote debugging on (Dia first). Plain works in a tab of its own and closes it after; your other tabs are left alone.") {
+                Segmented(options: BrowserChoice.allCases.map { ($0.rawValue, $0.title) },
+                          value: Binding(get: { choice.value }, set: { choice.value = $0; Browser.choice = BrowserChoice(rawValue: $0) ?? .auto; refresh() }))
+            }
+            SDivider()
+            SRow(title: "Now", detail: status.value) {
+                PButton("Check", .quiet) { refresh() }
+            }
+            SDivider()
+            SRow(title: "Turning it on in Dia", detail: "Open chrome://inspect/#remote-debugging in Dia and turn on \"Allow remote debugging for this browser instance\". The first time Plain connects, Dia asks to allow it: press Allow.") { EmptyView() }
+        }
+        .onAppear { refresh() }
+    }
+
+    private func refresh() {
+        status.value = "Checking…"
+        let box = status
+        DispatchQueue.global().async { let s = Browser.status(); DispatchQueue.main.async { box.value = s } }
     }
 }
 
