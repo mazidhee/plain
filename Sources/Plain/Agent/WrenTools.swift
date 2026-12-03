@@ -583,11 +583,12 @@ enum WrenTools {
             let r = ArdiaSteps.act(steps)
             return r.ok ? .done(a.s("why").isEmpty ? "Did it in Ardia" : a.s("why"), r.text) : .fail(r.text)
         },
-        WrenTool(name: "media_transcribe", summary: "Transcribe a video or audio recording on this Mac, with timestamps, plus frames every few minutes and the names read on screen (meeting tiles, slides). For a Google Drive video, first try Drive's own transcript in the browser (web_look open, web_act press Play, open Transcript, web_look read --scroll -s <panel>); use this when there is none. It downloads through the owner's signed-in browser into Plain's folder, hears it with Apple's on-device speech and reads frames on the Mac: nothing leaves the Mac. Results are kept, so asking again is instant.",
-                 args: [("source", "the recording's link (Google Drive or another page the owner can open) or a file path on the Mac"), ("every?", "minutes between frames, default 2")]) { _, a in
-            let r = await Media.transcribe(a.s("source"), everyMinutes: Double(a.s("every")) ?? 2)
+        WrenTool(name: "media_transcribe", summary: "The transcript of a video or audio recording, with timestamps, in one call. For a Google Drive link it reads Drive's own transcript in the owner's signed-in browser (opens it, plays it muted, opens Transcript, reads the whole panel), which takes seconds: don't do those steps yourself. When Drive has none, or with on_device=true, it downloads the file through their browser and transcribes it on this Mac with Apple's on-device speech, plus frames every few minutes and the names read on screen (meeting tiles, slides). A file path on the Mac works too. Nothing leaves the Mac. Results are kept, so asking again is instant.",
+                 args: [("source", "the recording's link (Google Drive or another page the owner can open) or a file path on the Mac"), ("every?", "minutes between frames, default 2"),
+                        ("on_device?", "true to download and transcribe on the Mac even when Drive has a transcript (for names on screen and frames)")]) { _, a in
+            let r = await Media.transcribe(a.s("source"), everyMinutes: Double(a.s("every")) ?? 2, onDevice: a.bool("on_device", default: false))
             guard let result = r.result else { return .fail(r.problem ?? "Couldn't transcribe it.") }
-            return .read(Media.format(result), step: "Transcribed the recording")
+            return .read(Media.format(result), step: result.engine == Media.driveEngine ? "Read Drive's transcript" : "Transcribed the recording")
         },
         WrenTool(name: "whatsapp_read", summary: "Read a WhatsApp chat or group by name (the user's own WhatsApp on this Mac): its recent messages, oldest first.",
                  args: [("chat", "the chat or group name, or part of it"), ("days?", "how far back, default 3")]) { _, a in

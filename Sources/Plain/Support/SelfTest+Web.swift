@@ -92,4 +92,90 @@ extension SelfTest {
         check(ArdiaSteps.refs(inText: "- button \"Play (k)\" [ref=e6]\n  - link \"Docs\" [ref=f1e7]")["f1e7"]?.name == "Docs", "web: refs read from snapshot text, frames too")
         check(ArdiaSteps.trim((1...300).map { "line \($0)" }.joined(separator: "\n"), lines: 80).contains("… 220 more lines"), "web: long output is cut and says so")
     }
+
+    /// The Drive recipe and the download against a fake ardia that plays Drive's part: never the owner's browser.
+    static func fakeDriveChecks() {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("plain-fakedrive-\(UUID().uuidString)", isDirectory: true)
+        Media.folderOverride = dir
+        var calls: [String] = []
+        var downloadDir: String?
+        defer { Media.folderOverride = nil; ArdiaCLI.fake = nil; try? FileManager.default.removeItem(at: dir) }
+        func json(_ o: Any) -> String { String(data: try! JSONSerialization.data(withJSONObject: o), encoding: .utf8)! }
+        func ok(_ cmd: String, _ result: [String: Any] = [:]) -> [String: Any] { ["command": [cmd], "success": true, "result": result, "error": NSNull()] }
+        let video = Data([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32] + [UInt8](repeating: 7, count: 500))
+        // Drive's side: what each page does when clicked. `kind` picks the case.
+        var kind = "small"
+        func startDownload(slow: Bool) -> [String: Any] {
+            let guid = UUID().uuidString.lowercased()
+            if let d = downloadDir {
+                let partial = URL(fileURLWithPath: d).appendingPathComponent(guid + ".crdownload")
+                try? Data(video.prefix(10)).write(to: partial)
+                DispatchQueue.global().asyncAfter(deadline: .now() + (slow ? 1.5 : 0.1)) {
+                    try? video.write(to: partial); try? FileManager.default.moveItem(atPath: partial.path, toPath: d + "/" + guid)
+                }
+            }
+            return ["clicked": "x", "changes": ["document": "same", "downloads": [["guid": guid, "name": "meeting.mp4", "state": "inProgress"]]]]
+        }
+        ArdiaCLI.fake = { args, input in
+            calls.append(args.joined(separator: " ") + (input.map { " <<" + $0.replacingOccurrences(of: "\n", with: " | ") } ?? ""))
+            if args.first == "batch" {
+                let lines = (input ?? "").split(separator: "\n").map(String.init)
+                var out: [[String: Any]] = []
+                for l in lines {
+                    if l.contains("setDownloadBehavior") {
+                        if let words = try? JSONSerialization.jsonObject(with: Data(l.utf8)) as? [String], let pi = words.firstIndex(of: "--params"),
+                           let params = try? JSONSerialization.jsonObject(with: Data(words[pi + 1].utf8)) as? [String: Any] {
+                            downloadDir = params["downloadPath"] as? String
+                        }
+                        out.append(ok("cdp")); continue
+                    }
+                    if l.contains("#plain-media-download") {
+                        if kind == "small" || kind == "slow" { out.append(ok("click", startDownload(slow: kind == "slow"))) }
+                        else { out.append(ok("click", ["clicked": "x", "changes": ["document": "new", "downloads": []]])) }
+                        continue
+                    }
+                    if l.contains("#uc-download-link") {
+                        if kind == "big" { out.append(ok("click", startDownload(slow: false))) }
+                        else { out.append(["command": ["click"], "success": false, "result": NSNull(), "error": "No element matches", "code": "not_found"]) }
+                        continue
+                    }
+                    if l.contains("Download anyway") { out.append(["command": ["find"], "success": false, "result": NSNull(), "error": "no match", "code": "no_match"]); continue }
+                    if l.hasPrefix("get title") { out.append(ok("get", ["title": "Google Drive - Access denied"])); continue }
+                    if l.hasPrefix("get text") { out.append(ok("get", ["text": "You need access\nAsk for access, or switch to an account with access."])); continue }
+                    if l.contains("Transcript click") { out.append(kind == "notranscript" ? ["command": ["find"], "success": false, "result": NSNull(), "error": "no match", "code": "no_match"] : ok("find")); continue }
+                    out.append(ok(String(l.prefix(8))))
+                }
+                return (true, json(out))
+            }
+            if args.first == "read" && args.contains("--scroll") {
+                if kind == "notranscript" { return (false, "✗ No scroll box (not_found)") }
+                // Drive's panel: a time on its own line, then the words.
+                return (true, (0..<137).map { "\($0 / 2):\(String(format: "%02d", ($0 % 2) * 30))\nLine \($0) of the bridge session\($0 == 136 ? " and that is the end." : ".")" }.joined(separator: "\n"))
+            }
+            if args.first == "read" { return (true, "Meeting.mp4\nShare") }
+            return (true, "✓ Done")
+        }
+        let tr = Media.driveTranscript(page: "https://drive.google.com/file/d/abc/view")
+        check(tr.lines.count == 137 && tr.lines[1].start == 30 && tr.lines.last?.text.contains("the end") == true, "drive: the whole transcript panel is read", "\(tr.lines.count) \(tr.problem ?? "")")
+        let setup = calls.first { $0.hasPrefix("batch") } ?? ""
+        check(setup.contains("Mute (m)") && setup.contains("--name Play") && setup.contains("--name Transcript")
+              && setup.range(of: "Mute")!.lowerBound < setup.range(of: "--name Play")!.lowerBound, "drive: muted, then Play, then Transcript, in one call", setup)
+        check(calls.last == "close", "drive: its own tab is closed after")
+        kind = "notranscript"
+        check(Media.driveTranscript(page: "https://drive.google.com/file/d/n/view").lines.isEmpty, "drive: no transcript is said, not invented")
+        for (k, what) in [("small", "a direct download"), ("big", "past Drive's virus-scan page"), ("slow", "a download that outlasts a browser command")] {
+            kind = k; calls = []
+            let into = dir.appendingPathComponent(k, isDirectory: true)
+            try? FileManager.default.createDirectory(at: into, withIntermediateDirectories: true)
+            let r = Media.fetch(page: "https://drive.google.com/file/d/\(k)/view", link: "https://drive.usercontent.google.com/download?id=\(k)", into: into)
+            check(r.path?.lastPathComponent == "source.mp4" && (try? Data(contentsOf: r.path!)) == video, "drive: \(what) comes through", r.problem ?? "")
+            check(calls.contains { $0.contains("\"behavior\":\"default\"") } && calls.last == "close", "drive: the browser's download setting is put back after \(k)", calls.joined(separator: "\n"))
+        }
+        kind = "denied"
+        let denied = dir.appendingPathComponent("denied", isDirectory: true)
+        try? FileManager.default.createDirectory(at: denied, withIntermediateDirectories: true)
+        let d = Media.fetch(page: "https://drive.google.com/file/d/x/view", link: "https://drive.usercontent.google.com/download?id=x", into: denied)
+        check(d.path == nil && d.problem?.contains("You need access") == true, "drive: a refusal says what the page said", d.problem ?? "")
+        check(Media.transcriptLines("[00:05] Hello there\n0:10\nNext one\ncontinued\n1:02:03 Late").map(\.start) == [5, 10, 3723], "drive: transcript times in either layout")
+    }
 }

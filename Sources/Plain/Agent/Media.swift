@@ -53,35 +53,144 @@ enum Media {
         return "https://drive.usercontent.google.com/download?id=\(id)&export=download&confirm=t"
     }
 
+    /// Media's own Ardia session, so opening and closing its tabs leaves the agent's browsing tab alone.
+    static var browserSession: URL {
+        let session = folder.appendingPathComponent("ardia-session", isDirectory: true)
+        try? FileManager.default.createDirectory(at: session, withIntermediateDirectories: true)
+        return session
+    }
+
     /// Downloads through the owner's own browser, so their Google sign-in is used. Returns the file or why not.
     static func fetch(_ url: String, into dir: URL) -> (path: URL?, problem: String?) {
+        let page = driveID(url).map { "https://drive.google.com/file/d/\($0)/view" } ?? url
+        return fetch(page: page, link: downloadURL(url), into: dir)
+    }
+
+    /// The file behind `link`, fetched from `page` in the owner's browser. Drive's address answers a cross-site
+    /// link by navigating, so a page that comes back instead of a file (Drive's "can't scan this file for viruses"
+    /// warning) has its Download anyway button pressed. The download goes straight into Plain's folder and is
+    /// waited for as long as it keeps growing: a long recording takes minutes, far past a browser command's 25 s.
+    static func fetch(page: String, link: String, into dir: URL, stall: TimeInterval = 120, limit: TimeInterval = 2700) -> (path: URL?, problem: String?) {
         if let existing = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil))?
             .first(where: { $0.lastPathComponent.hasPrefix("source.") }) {
             return (existing, nil)
         }
-        guard ArdiaCLI.binary != nil else { return (nil, "The ardia command isn't installed, so Plain can't download through your browser.") }
-        let target = dir.appendingPathComponent("source.download")
-        let page = driveID(url).map { "https://drive.google.com/file/d/\($0)/view" } ?? url
-        let link = downloadURL(url)
-        let js = "(()=>{const a=document.createElement('a');a.id='plain-media-download';a.href=\(jsonString(link));a.download='source';a.textContent='download';a.style.cssText='position:fixed;top:0;left:0;z-index:2147483647';document.body.appendChild(a);return 'ready'})()"
-        let steps = ["open \(page)", "wait --load domcontentloaded", "eval -b \(Data(js.utf8).base64EncodedString())",
-                     "download #plain-media-download \"\(target.path)\""].joined(separator: "\n")
-        // Its own Ardia session, so closing the download tab leaves the agent's browsing tab alone.
-        let session = folder.appendingPathComponent("ardia-session", isDirectory: true)
-        try? FileManager.default.createDirectory(at: session, withIntermediateDirectories: true)
-        let r = ArdiaCLI.run(["batch", "--bail"], input: steps + "\n", timeout: 1800, directory: session)
-        _ = ArdiaCLI.run(["close"], timeout: 20, directory: session)
-        guard FileManager.default.fileExists(atPath: target.path) else {
-            return (nil, "The download didn't come through (\(r.out.suffix(400))). If the owner can only view it, use Drive's own transcript instead.")
+        guard ArdiaCLI.binary != nil || ArdiaCLI.fake != nil else { return (nil, "The ardia command isn't installed, so Plain can't download through your browser.") }
+        let incoming = dir.appendingPathComponent("incoming", isDirectory: true)
+        try? FileManager.default.removeItem(at: incoming)
+        try? FileManager.default.createDirectory(at: incoming, withIntermediateDirectories: true)
+        let session = browserSession
+        let params = String(data: try! JSONSerialization.data(withJSONObject: ["behavior": "allowAndName", "downloadPath": incoming.path, "eventsEnabled": true]), encoding: .utf8)!
+        // Downloads go to Plain's folder only while this runs; the browser's own setting comes back after.
+        let arm = ArdiaSteps.join(["cdp", "Browser.setDownloadBehavior", "--params", params, "--target", "browser"])
+        defer {
+            _ = ArdiaCLI.run(["cdp", "Browser.setDownloadBehavior", "--params", "{\"behavior\":\"default\"}", "--target", "browser"], timeout: 20, directory: session)
+            _ = ArdiaCLI.run(["close"], timeout: 20, directory: session)
         }
-        let kind = sniff(target) ?? "mp4"
+        let js = "(()=>{const a=document.createElement('a');a.id='plain-media-download';a.href=\(jsonString(link));a.download='source';a.textContent='download';a.style.cssText='position:fixed;top:0;left:0;z-index:2147483647';document.body.appendChild(a);return 'ready'})()"
+        func guid(_ steps: [ArdiaSteps.Step]?) -> String? {
+            for s in steps ?? [] {
+                let changes = s.result?["changes"] as? [String: Any]
+                if let d = (changes?["downloads"] as? [[String: Any]])?.first, let g = d["guid"] as? String { return g }
+            }
+            return nil
+        }
+        func batch(_ lines: [String]) -> [ArdiaSteps.Step]? {
+            ArdiaSteps.parse(ArdiaCLI.run(["batch", "--json"], input: lines.joined(separator: "\n") + "\n", timeout: 120, directory: session, cap: nil).out)
+        }
+        let first = batch([ArdiaSteps.join(["open", page]), "eval -b \(Data(js.utf8).base64EncodedString())", arm, "click #plain-media-download"])
+        if let open = first?.first, !open.ok { return (nil, "The page didn't open: \(open.error ?? "no answer").") }
+        if first == nil { return (nil, "Ardia didn't answer (is it open, with Settings › Let the ardia command control Ardia on?).") }
+        var id = guid(first)
+        if id == nil {
+            // A page came back instead of the file: Drive's virus-scan warning has a Download anyway button.
+            let second = batch([arm, "click #uc-download-link"])
+            id = guid(second)
+            if id == nil, second?.last?.ok != true { id = guid(batch([arm, "find role button click --name \"Download anyway\""])) }
+        }
+        guard let id else {
+            let page = ArdiaSteps.parse(ArdiaCLI.run(["batch", "--json"], input: "get title\nget text body\n", timeout: 30, directory: session, cap: nil).out)
+            let title = (page?.first?.result?["text"] ?? page?.first?.result?["title"]).map { "\($0)" } ?? ""
+            let body = (page?.last?.result?["text"] as? String).map { $0.split(whereSeparator: \.isNewline).prefix(4).joined(separator: " ") } ?? ""
+            let said = [title, String(body.prefix(240))].filter { !$0.isEmpty }.joined(separator: ": ")
+            return (nil, "Drive didn't hand over the file\(said.isEmpty ? "" : " (the page says: \(said))"). If the owner can only view it, use Drive's own transcript instead.")
+        }
+        // Wait for the download to finish: the browser renames <guid>.crdownload to <guid> when it's done.
+        let done = incoming.appendingPathComponent(id), partial = incoming.appendingPathComponent(id + ".crdownload")
+        let started = Date()
+        var lastSize = -1, lastGrowth = Date()
+        while !FileManager.default.fileExists(atPath: done.path) {
+            let size = ((try? FileManager.default.attributesOfItem(atPath: partial.path))?[.size] as? Int) ?? 0
+            if size != lastSize { lastSize = size; lastGrowth = Date() }
+            if Date().timeIntervalSince(lastGrowth) > stall { return (nil, "The download stopped growing at \(size / 1_000_000) MB. Try again, or use Drive's own transcript.") }
+            if Date().timeIntervalSince(started) > limit { return (nil, "The download was still going after \(Int(limit / 60)) minutes. Try again later, or use Drive's own transcript.") }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        let kind = sniff(done) ?? "mp4"
         let named = dir.appendingPathComponent("source.\(kind)")
-        try? FileManager.default.moveItem(at: target, to: named)
-        if let html = try? String(contentsOf: named, encoding: .utf8), html.lowercased().contains("<html") {
+        try? FileManager.default.moveItem(at: done, to: named)
+        try? FileManager.default.removeItem(at: incoming)
+        if sniff(named) == nil, let head = try? FileHandle(forReadingFrom: named), let d = try? head.read(upToCount: 2048),
+           String(decoding: d, as: UTF8.self).lowercased().contains("<html") {
             try? FileManager.default.removeItem(at: named)
             return (nil, "Drive sent a web page instead of the video (download may be turned off for this file). Use Drive's transcript in the browser instead.")
         }
         return (named, nil)
+    }
+
+    /// Drive's own transcript, read in the owner's browser: opens the file, starts it muted (Drive turns
+    /// Transcript on once it plays), opens Transcript and reads the whole panel, scrolling it to the end.
+    /// Nil when there's no transcript to read.
+    static func driveTranscript(page: String) -> (lines: [Line], problem: String?) {
+        guard ArdiaCLI.binary != nil || ArdiaCLI.fake != nil else { return ([], "The ardia command isn't installed.") }
+        let session = browserSession
+        defer { _ = ArdiaCLI.run(["close"], timeout: 20, directory: session) }
+        let setup = [ArdiaSteps.join(["open", page]),
+                     // Muted first where the player says so (not Unmute, which would turn sound on).
+                     #"find role button --name "Mute (m)" --exact click"#, #"find role button --name "Mute" --exact click"#,
+                     "find role button --name Play click", #"find role button --name "Play (k)" --exact click"#,
+                     "wait 1500", "find role button --name Transcript click", "wait 1200"]
+        let ran = ArdiaSteps.parse(ArdiaCLI.run(["batch", "--json"], input: setup.joined(separator: "\n") + "\n", timeout: 120, directory: session, cap: nil).out)
+        guard let ran, ran.first?.ok == true else { return ([], "The page didn't open in Ardia.") }
+        let panels = [#"[aria-label*="ranscript" i]:not(button)"#, "[role=complementary]", "[role=dialog]", "aside"]
+        for sel in panels {
+            let r = ArdiaCLI.run(["read", "--scroll", "-s", sel, "--timeout", "60000"], timeout: 90, directory: session, cap: nil)
+            let lines = transcriptLines(ArdiaSteps.plain(r.out))
+            if lines.count >= 3 { return (lines, nil) }
+        }
+        let whole = ArdiaCLI.run(["read"], timeout: 60, directory: session, cap: nil).out
+        if let at = whole.range(of: "Transcript") {
+            let lines = transcriptLines(String(whole[at.upperBound...]))
+            if lines.count >= 3 { return (lines, nil) }
+        }
+        return ([], "Drive showed no transcript for it.")
+    }
+
+    /// Timed lines from a transcript panel's text: "0:12 words", or a time on its own line with the words after it.
+    static func transcriptLines(_ text: String) -> [Line] {
+        func seconds(_ t: String) -> Double? {
+            let p = t.split(separator: ":").map { Double($0) }
+            guard p.count >= 2, p.count <= 3, p.allSatisfy({ $0 != nil }) else { return nil }
+            return p.compactMap { $0 }.reduce(0) { $0 * 60 + $1 }
+        }
+        var out: [Line] = []
+        var pending: Double?
+        for raw in text.components(separatedBy: .newlines) {
+            let l = raw.trimmingCharacters(in: .whitespaces)
+            guard !l.isEmpty, !l.hasPrefix("[read ") else { continue }
+            if let m = l.range(of: #"^\[?(\d{1,2}:\d{2}(?::\d{2})?)\]?(?:\s+|$)"#, options: .regularExpression) {
+                let stamp = String(l[m]).trimmingCharacters(in: CharacterSet(charactersIn: "[] "))
+                let rest = String(l[m.upperBound...]).trimmingCharacters(in: .whitespaces)
+                guard let t = seconds(stamp) else { continue }
+                if rest.isEmpty { pending = t } else { out.append(Line(start: t, end: t, text: rest)); pending = nil }
+            } else if let t = pending {
+                out.append(Line(start: t, end: t, text: l)); pending = nil
+            } else if !out.isEmpty, out.count < 100_000 {
+                out[out.count - 1].text += " " + l
+            }
+        }
+        for i in out.indices { out[i].end = i + 1 < out.count ? max(out[i].start, out[i + 1].start) : out[i].start }
+        return out
     }
 
     static func jsonString(_ s: String) -> String {
@@ -280,7 +389,7 @@ enum Media {
     }
 
     /// Transcribes a link or a file on the Mac, from the cache when it was done before.
-    static func transcribe(_ source: String, everyMinutes: Double = 2) async -> (result: Result?, problem: String?) {
+    static func transcribe(_ source: String, everyMinutes: Double = 2, onDevice: Bool = false) async -> (result: Result?, problem: String?) {
         let trimmed = source.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return (nil, "Give a link or a file path.") }
         let local = trimmed.hasPrefix("/") || trimmed.hasPrefix("~") || trimmed.hasPrefix("file://")
@@ -294,9 +403,18 @@ enum Media {
         }
         let dir = folder.appendingPathComponent(key(cacheKey), isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let saved = dir.appendingPathComponent("result.json")
-        if let data = try? Data(contentsOf: saved), let cached = try? JSONDecoder().decode(Result.self, from: data) { return (cached, nil) }
+        // Heard on the Mac goes in result-device.json, Drive's own transcript in result.json (older runs kept theirs there too).
+        let saved = dir.appendingPathComponent("result-device.json")
+        for f in onDevice ? ["result-device.json", "result.json"] : ["result.json", "result-device.json"] {
+            if let data = try? Data(contentsOf: dir.appendingPathComponent(f)), let cached = try? JSONDecoder().decode(Result.self, from: data),
+               !(onDevice && cached.engine == driveEngine) { return (cached, nil) }
+        }
 
+        // A Drive recording: Drive's own transcript, read in the browser, is much faster than downloading it.
+        if !local, onDevice == false, let id = driveID(trimmed) {
+            let drive = driveTranscript(page: "https://drive.google.com/file/d/\(id)/view")
+            if !drive.lines.isEmpty { return (saveDriveTranscript(drive.lines, source: trimmed, in: dir), nil) }
+        }
         let file: URL
         if local {
             file = URL(fileURLWithPath: path)
@@ -321,8 +439,26 @@ enum Media {
         return (result, nil)
     }
 
+    static let driveEngine = "Google Drive's own transcript"
+
+    /// Keeps a transcript read off Drive's page like one heard on the Mac.
+    static func saveDriveTranscript(_ lines: [Line], source: String, in dir: URL) -> Result {
+        let transcript = dir.appendingPathComponent("transcript.txt")
+        try? lines.map { "[\(clock($0.start))] \($0.text)" }.joined(separator: "\n").write(to: transcript, atomically: true, encoding: .utf8)
+        let result = Result(source: source, file: "", duration: lines.last?.end ?? 0, lines: lines, frames: [], names: [],
+                            engine: driveEngine, transcriptPath: transcript.path)
+        if let data = try? JSONEncoder().encode(result) { try? data.write(to: dir.appendingPathComponent("result.json")) }
+        return result
+    }
+
     /// What the agent reads: names on screen, frames, then the timed transcript (long ones are cut, with the file named).
     static func format(_ r: Result, limit: Int = 40_000) -> String {
+        if r.engine == driveEngine {
+            var body = r.lines.map { "[\(clock($0.start))] \($0.text)" }.joined(separator: "\n")
+            if body.count > limit { body = String(body.prefix(limit)) + "\n… (cut here; the rest is in \(r.transcriptPath))" }
+            return "From \(driveEngine), read in the owner's browser (\(r.lines.count) lines, to \(clock(r.duration))). Full transcript: \(r.transcriptPath)\n"
+                + "For the names on screen (meeting tiles, slides), call again with on_device=true: it downloads the video and reads frames on the Mac.\nTranscript:\n" + body
+        }
         var out = ["Transcribed on this Mac (\(r.engine)), \(clock(r.duration)) long. Full transcript: \(r.transcriptPath)"]
         out.append(r.names.isEmpty ? "Names seen on screen: none read." : "Names seen on screen (most seen first): " + r.names.prefix(25).joined(separator: ", "))
         if !r.frames.isEmpty {
