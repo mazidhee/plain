@@ -73,6 +73,8 @@ final class HostDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate,
             let parent = getppid()
             Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in if getppid() != parent { NSApp.terminate(nil) } }
             Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.planner.imessage.sendOutbox() }
+            TextingStyle.refreshIfStale()
+            Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { _ in TextingStyle.refreshIfStale() }
             MailKeeper.start()
         } else {
             startServer()

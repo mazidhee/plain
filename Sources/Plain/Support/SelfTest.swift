@@ -35,6 +35,7 @@ enum SelfTest {
         agentParts()
         agent()
         misc()
+        textingStyle()
         sound()
         print("selftest: \(passes) passed, \(failures) failed")
         return failures == 0
@@ -757,6 +758,22 @@ enum SelfTest {
         s.ambience = .ocean
         s.toggleMusic()
         check(!s.musicOn && s.isPlaying, "music off from a fresh station really pauses", s.debugState)
+    }
+
+    static func textingStyle() {
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        let samples = ["ok cool", "lmaooo no way", "yeah im on it", "omw 😂", "ngl that was mid", "k", "lol fr",
+                       "wyd later", "bet", "yeah sure", "idk tbh", "Plain: should not count", "sounds good 👍",
+                       "lmao", "nah", "ok", "haha ok", "see u at 5", "yep", "on my way", "omg 😂", "cool"]
+        let sent = samples.enumerated().map { ($1, t0.addingTimeInterval(Double($0) * 30)) }
+        let p = TextingStyle.profile(sent, now: t0)
+        check(p?.samples == 21, "texting style skips Plain's own replies", "\(p?.samples ?? -1)")
+        check((p?.lowercaseStart ?? 0) > 0.8 && (p?.endsWithPeriod ?? 1) == 0, "texting style sees lowercase, no full stops")
+        check(p?.laugh == "lmao" || p?.laugh == "lmaooo", "texting style finds the laugh", p?.laugh ?? "nil")
+        check(p?.medianChars ?? 99 <= 25 && (p?.summary.contains("very short") ?? false), "texting style says very short", p?.summary ?? "")
+        check(TextingStyle.profile(Array(sent.prefix(5))) == nil, "texting style needs enough messages")
+        let json = (try? JSONEncoder().encode(p)).flatMap { String(data: $0, encoding: .utf8) } ?? ""
+        check(!json.contains("no way") && !json.contains("see u"), "texting style keeps no message text")
     }
 
     static func misc() {
