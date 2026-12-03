@@ -555,23 +555,33 @@ enum WrenTools {
             let r = ArdiaBrowser.act(a.s("tab"), index: a.int("index") ?? -1, action: a.s("action").lowercased(), text: a.s("text"), confirmed: a.bool("confirmed", default: false))
             return r.ok ? .done("\(a.s("action").capitalized) in Ardia", r.text) : .fail(r.text)
         },
-        WrenTool(name: "web_look", summary: "Look at the web in the user's own browser (Ardia, signed in to all their accounts), in a background tab of your own. Runs one `ardia browse` command that only looks: open <url> --read, read, snapshot -i (numbered refs like @e12), form (every field with its ref and the submit button), links <pattern>, query <css>, tab list, back, scroll, wait. Pass the command's words as args.",
-                 args: [("args", "array of strings, e.g. [\"open\",\"https://portal.example.edu\",\"--read\"] or [\"form\"]")],
+        WrenTool(name: "web_look", summary: "Look at the web in the user's own browser (Ardia, signed in to all their accounts), in a background tab of your own. One `ardia browse` command that only looks (or several, one per line): open <url> --read, read, read -s <selector>, read --scroll -s <list or panel>, snapshot -i (controls with refs like @e12), form (every field with its ref and the submit button), links <pattern>, query <css>, tab list, back, scroll, wait. web_act already returns the page after acting, so look again only when you need text it didn't show.",
+                 args: [("command", "the command as you'd type it after `ardia browse`, e.g. open https://portal.example.edu --read, or read --scroll -s '[aria-label=Transcript]'")],
                  unavailable: { _ in ArdiaCLI.binary == nil ? "The ardia command isn't installed" : nil }) { _, a in
-            let words = (a.raw["args"] as? [Any])?.map { "\($0)" } ?? a.s("args").split(separator: " ").map(String.init)
-            guard let verb = words.first?.lowercased(), ArdiaCLI.looks.contains(verb) else {
-                return .fail("web_look only runs commands that look (open, read, snapshot, form, links, query, tab, back, scroll, wait). Use web_act to click, fill or submit.")
+            let raw = a.raw["command"] ?? a.raw["args"] ?? a.raw["commands"] ?? a.raw["cmd"]
+            var commands: [[String]] = ArdiaSteps.lines(raw).map(ArdiaSteps.words)
+            if commands.count > 1, let w = raw as? [Any], ArdiaSteps.isOneCommand(w.map { "\($0)" }) == false, w.allSatisfy({ !"\($0)".contains(" ") }) {
+                commands = [w.map { "\($0)" }]
             }
-            let r = ArdiaCLI.run(words)
-            return r.ok ? .read(r.out, step: "Looking in Ardia") : .fail(r.out)
+            commands = commands.map { c in
+                // A bare address means open it.
+                if let f = c.first, f.contains("://") || f.hasPrefix("www.") { return ["open"] + c }
+                return c
+            }
+            guard !commands.isEmpty else { return .fail("Give the command, e.g. open https://example.com --read, or snapshot -i.") }
+            if let bad = commands.first(where: { !ArdiaCLI.looks.contains($0.first?.lowercased() ?? "") }) {
+                return .fail("web_look only runs commands that look (open, read, snapshot, form, links, query, tab, back, scroll, wait); \(bad.first ?? "that") changes the page, so use web_act for it.")
+            }
+            let r = ArdiaSteps.look(commands)
+            return r.ok ? .read(r.text, step: "Looking in Ardia") : .fail(r.text)
         },
-        WrenTool(name: "web_act", summary: "Act in the user's own browser (Ardia, signed in) in your background tab: one batch of `ardia browse` steps, one per line, using refs from web_look (click @e10, fill @e11 \"text\", select @e12 Option, check @e13, press Enter, upload @e14 /path). End with form or read to see the result. When a control you need is disabled or missing, first try the obvious step that would bring it up (press Play on a video, expand a section, scroll, close a dialog or banner, wait for the page to load), look again, and only then report it as a blocker. Steps that submit, register, pay, send or delete only after the user said yes to exactly that.",
-                 args: [("steps", "the batch, one step per line"), ("why", "what this does, in a few words, for the user")],
+        WrenTool(name: "web_act", summary: "Act in the user's own browser (Ardia, signed in) in your background tab, several steps in one call: `ardia browse` steps one per line, using refs from the last page you saw (click @e10, fill @e11 \"text\", select @e12 Option, check @e13, press Enter, upload @e14 /path, find role button click --name Play, wait 1000, read -s <sel>). It answers with what each step changed and the page's controls afterwards, so you don't need to look again; a ref that went stale is retried on the fresh page by itself. Pack every step you can name into one call. When a control you need is disabled or missing, first try the obvious step that would bring it up (press Play on a video, expand a section, scroll, close a dialog or banner, wait for the page to load), and only then report it as a blocker. Steps that submit, register, pay, send or delete only after the user said yes to exactly that.",
+                 args: [("steps", "the steps, one per line (a list of lines works too)"), ("why?", "what this does, in a few words, for the user")],
                  effect: .write, unavailable: { _ in ArdiaCLI.binary == nil ? "The ardia command isn't installed" : nil }) { _, a in
-            let steps = a.s("steps")
-            guard !steps.isEmpty else { return .fail("Give the steps, one per line.") }
-            let r = ArdiaCLI.run(["batch", "--bail"], input: steps + "\n", timeout: 300)
-            return r.ok ? .done(a.s("why").isEmpty ? "Did it in Ardia" : a.s("why"), r.out) : .fail(r.out)
+            let steps = ArdiaSteps.lines(a.raw["steps"] ?? a.raw["step"] ?? a.raw["commands"] ?? a.raw["command"] ?? a.raw["actions"] ?? a.raw["args"])
+            guard !steps.isEmpty else { return .fail("Give the steps, one per line, e.g. click @e6 then read -s main.") }
+            let r = ArdiaSteps.act(steps)
+            return r.ok ? .done(a.s("why").isEmpty ? "Did it in Ardia" : a.s("why"), r.text) : .fail(r.text)
         },
         WrenTool(name: "media_transcribe", summary: "Transcribe a video or audio recording on this Mac, with timestamps, plus frames every few minutes and the names read on screen (meeting tiles, slides). For a Google Drive video, first try Drive's own transcript in the browser (web_look open, web_act press Play, open Transcript, web_look read --scroll -s <panel>); use this when there is none. It downloads through the owner's signed-in browser into Plain's folder, hears it with Apple's on-device speech and reads frames on the Mac: nothing leaves the Mac. Results are kept, so asking again is instant.",
                  args: [("source", "the recording's link (Google Drive or another page the owner can open) or a file path on the Mac"), ("every?", "minutes between frames, default 2")]) { _, a in

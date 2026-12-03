@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Wren using your own browser, Ardia, where you're already signed in: open a page in a new tab, read it
@@ -134,14 +135,27 @@ enum ArdiaCLI {
     static let looks: Set<String> = ["open", "goto", "navigate", "visit", "read", "read-urls", "snapshot", "snap", "links", "query", "form",
                                      "get", "text", "tab", "back", "forward", "reload", "refresh", "scroll", "wait", "is", "find", "a11y", "here"]
 
-    static func run(_ args: [String], input: String? = nil, timeout: TimeInterval = 120, directory: URL? = nil) -> (ok: Bool, out: String) {
+    static func sessionName(_ folder: URL) -> String {
+        "plain-" + String(SHA256.hash(data: Data(folder.standardizedFileURL.path.utf8)).prefix(5).map { String(format: "%02x", $0) }.joined())
+    }
+
+    /// Self-tests stand in for the ardia command here: (arguments, stdin) → (exit 0, output).
+    static var fake: (([String], String?) -> (ok: Bool, out: String))?
+
+    /// Runs `ardia browse <args>`. Output is cut at `cap` characters (nil keeps all of it, for --json).
+    static func run(_ args: [String], input: String? = nil, timeout: TimeInterval = 120, directory: URL? = nil, cap: Int? = 14_000) -> (ok: Bool, out: String) {
+        if let fake { let r = fake(args, input); return (r.ok, cap.map { String(r.out.prefix($0)) } ?? r.out) }
         guard let bin = binary else { return (false, "The ardia command isn't installed.") }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: bin)
         p.arguments = ["browse"] + args
-        p.currentDirectoryURL = directory ?? session
+        let folder = directory ?? session
+        p.currentDirectoryURL = folder
         var env = ProcessInfo.processInfo.environment
         env["PATH"] = (env["PATH"] ?? "") + ":/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin"
+        // A named session per folder: left out, ardia picks one per calling process, so a test run or a
+        // restarted engine would lose its tab, and Media's own download session could share Wren's.
+        env["AGENT_BROWSER_SESSION"] = sessionName(folder)
         p.environment = env
         let out = Pipe(), err = Pipe(), inp = Pipe()
         p.standardOutput = out; p.standardError = err; p.standardInput = inp
@@ -158,6 +172,6 @@ enum ArdiaCLI {
         let o = String(decoding: data, as: UTF8.self)
         let e = String(decoding: err.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         let text = (o + (e.isEmpty ? "" : "\n" + e)).trimmingCharacters(in: .whitespacesAndNewlines)
-        return (p.terminationStatus == 0, String(text.prefix(14_000)))
+        return (p.terminationStatus == 0, cap.map { String(text.prefix($0)) } ?? text)
     }
 }

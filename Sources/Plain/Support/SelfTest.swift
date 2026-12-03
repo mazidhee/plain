@@ -36,6 +36,7 @@ enum SelfTest {
         agentParts()
         sendChecks()
         mediaChecks()
+        webChecks()
         agent()
         misc()
         textingStyle()
