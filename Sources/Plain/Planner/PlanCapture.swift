@@ -16,8 +16,12 @@ enum PlanCapture {
         /// The day (YYYY-MM-DD) and time (HH:MM) it names, when it names them.
         var day: String?
         var time: String?
+        /// When a range is given ("08:00–10:00"), where it ends.
+        var end: String?
         var place: String?
         var cancelled: Bool?
+        /// For a class: cancelled, held (confirmed it's on), moved or venue (where it is changed).
+        var status: String?
         /// How it's handed in ("by email", "on the portal").
         var how: String?
         /// Where it came from.
@@ -174,7 +178,7 @@ enum PlanCapture {
         let from = has("^[A-Za-z0-9+/=_-]{16,}$", from) ? "someone in the group" : from
         func item(_ kind: Item.Kind, _ title: String, place: String? = nil, cancelled: Bool? = nil, how: String? = nil) -> Item {
             Item(id: stableID([app, chat ?? "", from, String(Int(sent.timeIntervalSince1970)), kind.rawValue]), kind: kind, title: title, course: code,
-                 day: when.map(Day.key), time: time?.0, place: place, cancelled: cancelled, how: how, app: app, chat: chat, from: from, at: sent,
+                 day: when.map(Day.key), time: time?.0, end: nil, place: place, cancelled: cancelled, status: nil, how: how, app: app, chat: chat, from: from, at: sent,
                  quote: quote, link: app.hasPrefix("Teams") ? "msteams://" : "whatsapp://", agent: agent, state: "pending", found: nil)
         }
         let isClass = has("\\b(class|classes|lecture|lectures|tutorial|lecture|seminar)\\b", lower)
@@ -184,16 +188,33 @@ enum PlanCapture {
         let work = has("\\b(assignments?|term paper|essay|project|report|homework|coursework|submission|form)\\b", lower)
         let due = work && has("\\b(due|deadline|submit|submitted|submission|sent|send|hand in|latest|on or before|before|by|closes?|fill)\\b", lower)
 
-        // A class moved or cancelled: needs a course or class word, and a when or a where.
-        if isClass, moved || cancelled, cancelled || when != nil || time != nil || place(in: clean) != nil {
+        // A class moved, cancelled, confirmed or given a new venue: needs a class word or a course code (a code
+        // alone only when the message isn't about a test or a piece of work), and a when or a where.
+        let reschedule = has("\\b(moved|moving|shifted|rescheduled|postponed|brought forward|changed to|instead|now holds?|now be held|will now)\\b", lower)
+        let holding = has("\\b(holding|will hold|holds|is on|is still on|will (still )?(take place|be held)|takes place|confirmed)\\b", lower)
+        let venue = has("\\b(new venue|venue|now in|now at)\\b", lower) && place(in: clean) != nil
+        let classy = isClass || (code != nil && test == nil && !work)
+        if classy, cancelled || reschedule || holding || venue, cancelled || when != nil || time != nil || place(in: clean) != nil {
             let what = code ?? "Class"
-            if cancelled && !moved {
-                return item(.classChange, "\(what) cancelled" + (when.map { " \(label($0))" } ?? ""), cancelled: true)
-            }
             let p = place(in: clean)
-            let at = [when.map(label), time?.0].compactMap { $0 }.joined(separator: " ")
-            let title = "\(what) moved" + (p.map { " to \($0)" } ?? "") + (at.isEmpty ? "" : (p == nil ? " to " : ", ") + at)
-            return item(.classChange, title, place: p)
+            let at = [when.map(label), time.map { t in t.1.map { "\(t.0)–\($0)" } ?? t.0 }].compactMap { $0 }.joined(separator: " ")
+            var i: Item
+            if cancelled && !reschedule {
+                i = item(.classChange, "\(what) cancelled" + (when.map { " \(label($0))" } ?? ""), cancelled: true)
+                i.status = "cancelled"
+            } else if reschedule {
+                let title = "\(what) moved" + (p.map { " to \($0)" } ?? "") + (at.isEmpty ? "" : (p == nil ? " to " : ", ") + at)
+                i = item(.classChange, title, place: p)
+                i.status = "moved"
+            } else if holding {
+                i = item(.classChange, "\(what) is holding" + (at.isEmpty ? "" : " \(at)") + (p.map { ", \($0)" } ?? ""), place: p)
+                i.status = "held"
+            } else {
+                i = item(.classChange, "\(what) venue: \(p ?? "changed")" + (at.isEmpty ? "" : ", \(at)"), place: p)
+                i.status = "venue"
+            }
+            if let end = time?.1 { i.end = end }
+            return i
         }
         // A meeting moved or cancelled (Teams, mail): "moved the sync to 15:00", "standup is now 3pm".
         let meeting = first("\\b(sync|stand-?up|meeting|call|1:1|one-on-one|demo|review|check-?in|catch-?up|retro|huddle)\\b", lower)

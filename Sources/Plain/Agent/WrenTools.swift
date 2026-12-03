@@ -955,7 +955,7 @@ enum WrenTools {
             await MainActor.run { p.memory.learn([a.s("line")]) }
             return .done("Remembered: \(a.s("line"))")
         },
-    ] + planning + replanning + Health.tools + EngineJobs.tools
+    ] + planning + replanning + classNews + Health.tools + EngineJobs.tools
 
     // MARK: Planning 2.0
 
@@ -1081,7 +1081,7 @@ extension WrenTools {
         case "teams_draft": return "Typing it in Teams"
         case "teams_send": return "Sending on Teams"
         case "mail_send": return "Sending the email"
-        case "class_schedule", "whatsapp_chats", "set_class_channel": return "Checking your class channel"
+        case "class_schedule", "class_news", "whatsapp_chats", "set_class_channel": return "Checking your class channel"
         case "brief": return "Putting the brief together"
         case "meal_plan": return "Planning meals"
         default: return "Working on it"

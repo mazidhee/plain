@@ -36,6 +36,7 @@ enum SelfTest {
         hostChecks()
         thinkingChecks()
         schoolChecks()
+        classNewsChecks()
         agentParts()
         sendChecks()
         alertChecks()
