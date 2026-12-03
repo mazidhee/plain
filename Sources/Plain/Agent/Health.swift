@@ -51,9 +51,16 @@ struct HealthProbes {
     }
     var browserStatus: () -> String = { Browser.status() }
     var accessibility: () -> Bool = { AXIsProcessTrusted() }
+    /// Full Disk Access as Plain uses it: Mail's or WhatsApp's database opens. (TCC.db itself stays
+    /// unreadable on recent macOS even with the permission on, so it can't be the test.)
     var fullDiskAccess: () -> Bool = {
-        let tcc = (NSHomeDirectory() as NSString).appendingPathComponent("Library/Application Support/com.apple.TCC/TCC.db")
-        return FileManager.default.isReadableFile(atPath: tcc)
+        let fm = FileManager.default
+        let home = NSHomeDirectory() as NSString
+        let mail = ((try? fm.contentsOfDirectory(atPath: home.appendingPathComponent("Library/Mail"))) ?? [])
+            .filter { $0.hasPrefix("V") }.map { home.appendingPathComponent("Library/Mail/\($0)/MailData/Envelope Index") }
+        let whatsapp = home.appendingPathComponent("Library/Group Containers/group.net.whatsapp.WhatsApp.shared/ChatStorage.sqlite")
+        let tcc = home.appendingPathComponent("Library/Application Support/com.apple.TCC/TCC.db")
+        return (mail + [whatsapp, tcc]).contains { fm.isReadableFile(atPath: $0) && (fm.contents(atPath: $0)?.isEmpty == false || $0 == tcc) }
     }
     /// macOS's Automation answer for one app, without ever asking: noErr allowed, -1743 refused,
     /// -1744 not asked yet, -600 the app isn't running.
@@ -236,6 +243,9 @@ enum Health {
         } else if let s = pr.relayStatus(), now.timeIntervalSince(s.seen) < 30 * 60 {
             if let problem = s.problem { add("imessage", "iMessage channel", "capability", .degraded, problem, fix: "Log in to the relay's Mac user and open Messages.") }
             else { add("imessage", "iMessage channel", "capability", .ok, "Relay seen \(ago(s.seen)).") }
+        } else if pr.relayStatus() == nil {
+            add("imessage", "iMessage channel", "capability", .off, "Set up but never started: the relay's Mac user hasn't run Plain yet.",
+                fix: "Optional. To text Plain as its own contact, log in to the relay's Mac user once.")
         } else {
             add("imessage", "iMessage channel", "capability", .down, "The relay hasn't been seen\(pr.relayStatus().map { " since \(ago($0.seen))" } ?? "").",
                 fix: "Log in to the relay's Mac user (fast user switching) so Plain runs there.")
