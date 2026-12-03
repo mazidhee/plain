@@ -917,7 +917,7 @@ final class Planner: ObservableObject {
         for i in p.blocks.indices {
             let b = p.blocks[i]
             if b.isFixed {
-                if b.state == .removed, let id = b.eventID, !b.title.hasPrefix("Skipping: "),
+                if !Self.testRun, b.state == .removed, let id = b.eventID, !b.title.hasPrefix("Skipping: "),
                    let ev = (targetEvents + events).first(where: { $0.id == id }), let a = accounts.first(where: { $0.source == b.source }) {
                     do { try await a.skip(ev); steps.append("Freed \(ev.title) on the calendar") } catch { failures.append("\(error)") }
                 }
@@ -945,7 +945,8 @@ final class Planner: ObservableObject {
         store.save(p)
         // Sweep the calendar: anything Plain wrote for this day that isn't in the plan now goes, so replans
         // never leave a second breakfast behind.
-        if let date = Day.date(p.day) {
+        // (Never in a test run: a scratch plan doesn't know the real calendar's blocks.)
+        if !Self.testRun, let date = Day.date(p.day) {
             let keep = Set(p.blocks.compactMap(\.eventID))
             var swept = 0
             for ev in await events(on: date) where ev.madeByPlain && !keep.contains(ev.id) {
