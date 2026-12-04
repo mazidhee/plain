@@ -1015,6 +1015,42 @@ enum WrenTools {
             let inputs = await p.gatherRange(from: from, to: to, fresh: false)
             return .read(Planner.workloadText(Planner.propose(inputs, from: from, to: to, now: Date(), fresh: false)), step: "Checked your workload")
         },
+        WrenTool(name: "files_list", summary: "List a folder in the owner's home folder (Downloads, Desktop, Documents, ~/Documents/school…): totals, kinds, then each file and subfolder with kind, size and date, capped for big folders. Reads only. Refuses folders outside home and Library or hidden folders.",
+                 args: [("folder", "Downloads, Desktop, Documents, a path like ~/Documents/school, or a full path inside the home folder"),
+                        ("depth?", "1 to 3: how far into subfolders, default 1"), ("sort?", "date (newest first, default), name, size or kind")]) { _, a in
+            do {
+                let url = try Tidy.safeFolder(a.s("folder"), allowHome: true)
+                return .read(Tidy.listText(url, depth: min(max(a.int("depth") ?? 1, 1), 3), sort: a.s("sort")), step: "Looked through \(url.lastPathComponent)")
+            } catch { return .fail((error as? Tidy.Refusal)?.text ?? "\(error)") }
+        },
+        WrenTool(name: "tidy_plan", summary: "Propose tidying a folder (Downloads, Desktop…): loose files grouped into folders by school, work or kind (installers, images, videos, documents, archives, other), folders already there reused, files from the last two days and every existing subfolder left alone; flags duplicates, old installers and big files. Never deletes or renames. Returns a plan with an id and move ids; nothing moves until tidy_apply.",
+                 args: [("folder", "the folder: Downloads, Desktop, ~/Documents/school or a full path in the home folder")]) { _, a in
+            do {
+                let r = try Tidy.plan(a.s("folder"))
+                return .read(Tidy.planText(r), step: "Planned a tidy of \(r.plan.name)")
+            } catch { return .fail((error as? Tidy.Refusal)?.text ?? "\(error)") }
+        },
+        WrenTool(name: "tidy_apply", summary: "Do a tidy plan the owner approved: moves only (no renames, no deletes, nothing overwritten; a name already taken is skipped), never into or out of folders' contents beyond the plan. Writes an undo log. Only after the owner said yes to this plan.",
+                 args: [("id", "the plan id from tidy_plan"), ("ids?", "only these: move ids (m1,m4), file names or folder names, comma-separated; default all")], effect: .write) { _, a in
+            do {
+                let (r, moved, skipped) = try Tidy.applyPlan(a.s("id"), ids: a.list("ids"))
+                let into = Dictionary(grouping: moved, by: { (($0.to as NSString).deletingLastPathComponent as NSString).lastPathComponent }).map { "\($0.key) \($0.value.count)" }.sorted()
+                var text = "Moved \(moved.count) file\(moved.count == 1 ? "" : "s") in \(r.plan.name)" + (into.isEmpty ? "." : ": " + into.joined(separator: ", ") + ".") + " Nothing deleted or renamed."
+                if !skipped.isEmpty { text += "\nSkipped \(skipped.count): " + skipped.prefix(15).joined(separator: "; ") }
+                if !moved.isEmpty { text += "\nUndo with tidy_undo {id: \"\(r.id)\"}." }
+                return ToolResult(ok: true, text: text, step: "Tidied \(r.plan.name): moved \(moved.count) file\(moved.count == 1 ? "" : "s")")
+            } catch { return .fail((error as? Tidy.Refusal)?.text ?? "\(error)") }
+        },
+        WrenTool(name: "tidy_undo", summary: "Undo a tidy: every file it moved goes back where it was (when that place is still free), and the folders it made are removed if empty.",
+                 args: [("id", "the tidy's id")], effect: .write) { _, a in
+            do {
+                let (r, back, stuck, removed) = try Tidy.undoPlan(a.s("id"))
+                var text = "Put back \(back) file\(back == 1 ? "" : "s") in \(r.plan.name)."
+                if !removed.isEmpty { text += " Removed the empty folders it made: " + removed.joined(separator: ", ") + "." }
+                if !stuck.isEmpty { text += "\nCouldn't put back \(stuck.count): " + stuck.prefix(15).joined(separator: "; ") }
+                return ToolResult(ok: true, text: text, step: "Undid the tidy of \(r.plan.name)")
+            } catch { return .fail((error as? Tidy.Refusal)?.text ?? "\(error)") }
+        },
     ]
 }
 

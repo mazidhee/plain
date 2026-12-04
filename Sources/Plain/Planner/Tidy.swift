@@ -3,7 +3,7 @@ import Foundation
 /// Tidying a folder: the agent proposes moves into a few subfolders, the user approves, Plain moves
 /// them. Nothing is deleted or overwritten, everything stays inside the folder, and it can all be undone.
 struct TidyPlan: Codable, Equatable {
-    struct Move: Codable, Equatable { var file: String; var to: String }
+    struct Move: Codable, Equatable { var file: String; var to: String; var id: String? = nil }
     struct Done: Codable, Equatable { var from: String; var to: String }
 
     /// The folder, as a full path.
@@ -81,7 +81,7 @@ enum Tidy {
             guard names.contains(m.file), !m.file.contains("/"), !seen.contains(m.file), let to = clean(m.to),
                   to.split(separator: "/").first.map(String.init) != m.file else { return nil }
             seen.insert(m.file)
-            return .init(file: m.file, to: to)
+            return .init(file: m.file, to: to, id: m.id)
         }
     }
 
