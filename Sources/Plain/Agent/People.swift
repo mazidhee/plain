@@ -42,6 +42,10 @@ enum People {
     @discardableResult
     static func upsert(name: String, alias: String? = nil, relation: String? = nil, note: String? = nil, whatsapp: String? = nil,
                        email: String? = nil, topic: String? = nil, talked: Date? = nil) -> Person {
+        // People memory never keeps a private topic: such a note, topic or relation isn't saved.
+        let relation = relation.flatMap { PrivateTopics.matches($0) ? nil : $0 }
+        let note = note.flatMap { PrivateTopics.matches($0) ? nil : $0 }
+        let topic = topic.flatMap { PrivateTopics.matches($0) ? nil : $0 }
         var all = load()
         let n = norm(name)
         var i = all.firstIndex { norm($0.name) == n || $0.aliases.contains { norm($0) == n } || (whatsapp != nil && $0.whatsapp == whatsapp) }
@@ -92,7 +96,7 @@ enum People {
         let all = load()
         let known = all.filter { $0.relation != nil || !$0.aliases.isEmpty || !$0.notes.isEmpty }
         let recent = all.filter { p in !known.contains(p) }.sorted { ($0.lastTalked ?? .distantPast) > ($1.lastTalked ?? .distantPast) }
-        return (known + recent).prefix(limit).map(line).joined(separator: "\n")
+        return (known + recent).map(line).filter { PrivateTopics.keep($0) }.prefix(limit).joined(separator: "\n")
     }
 
     static func line(_ p: Person) -> String {

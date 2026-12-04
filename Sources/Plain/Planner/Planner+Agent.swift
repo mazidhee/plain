@@ -32,6 +32,8 @@ extension Planner {
 
     var openMail: [MailItem] { mail.filter { $0.state == .open && $0.kind != .skip } }
     var mailToAnswer: [MailItem] { openMail.filter { $0.kind == .reply } }
+    /// Open mail Plain may use on its own: mail about a private topic is left out unless the owner asked.
+    var agentMail: [MailItem] { openMail.filter(\.shareable) }
 
     func checkMailIfDue(_ now: Date) {
         guard settings.mailTriage, !mailChecking else { return }
@@ -322,7 +324,7 @@ extension Planner {
 
     /// Mail waiting on the user, for the chat prompt.
     func mailContext() -> String {
-        let list = openMail.filter { $0.kind != .fyi }.prefix(12)
+        let list = agentMail.filter { $0.kind != .fyi }.prefix(12)
         guard !list.isEmpty else { return "" }
         return "\n\nMail waiting:\n" + list.map { m in
             "- id \(m.id.prefix(24)) · \(label(m)) · \(m.kind.rawValue)\(m.urgent ? ", urgent" : "") · \(m.from): \(m.subject). \(m.why)\n  \(m.snippet.replacingOccurrences(of: "\n", with: " ").prefix(220))"
@@ -333,7 +335,7 @@ extension Planner {
     func label(_ m: MailItem) -> String { mailAccount(m.account)?.label ?? "Work" }
 
     func mailForText() -> String {
-        let r = mailToAnswer, t = openMail.filter { $0.kind == .todo }
+        let r = agentMail.filter { $0.kind == .reply }, t = agentMail.filter { $0.kind == .todo }
         guard !r.isEmpty || !t.isEmpty else { return lastMailCheck == nil ? "I haven't read your mail yet today." : "Nothing in your work mail needs you." }
         var lines: [String] = []
         if !r.isEmpty { lines.append("Needs a reply:\n" + r.prefix(5).map { "• \($0.from): \($0.why.isEmpty ? $0.subject : $0.why)" }.joined(separator: "\n")) }

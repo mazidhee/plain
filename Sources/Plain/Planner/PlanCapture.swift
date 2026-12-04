@@ -315,7 +315,7 @@ enum PlanCapture {
             if let i = parse(n.text, sent: n.at, app: "Teams", chat: nil, from: who, agent: "work", requests: true, me: me) { found.append(i) }
         }
         // Mail waiting on the owner: what the subject and the start of the message say.
-        for m in await MainActor.run(body: { p.openMail }) where m.received >= since {
+        for m in await MainActor.run(body: { p.agentMail }) where m.received >= since {
             if let i = parse("\(m.subject). \(m.snippet)", sent: m.received, app: "Mail", chat: nil, from: m.from, agent: "work", requests: true, me: me) { found.append(i) }
         }
         return found

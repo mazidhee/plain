@@ -221,7 +221,7 @@ enum Briefs {
         // While you were away: what came in since you stopped.
         let away = last.lastActive ?? yesterday.addingTimeInterval(22 * 3600)
         var over: [Line] = []
-        let newMail = await MainActor.run { p.mail.filter { $0.received >= away } }
+        let newMail = await MainActor.run { p.mail.filter { $0.received >= away && $0.shareable } }
         if !newMail.isEmpty { over.append(Line(text: "\(newMail.count) new email\(newMail.count == 1 ? "" : "s")", detail: newMail.prefix(3).map(\.from).joined(separator: ", "), source: "Mail")) }
         if let chat = Channels.classChannel(chosen: await MainActor.run { p.classChannel }), let msgs = Channels.whatsapp(chat: chat, since: away), !msgs.isEmpty {
             over.append(Line(text: "\(msgs.count) message\(msgs.count == 1 ? "" : "s") in \(chat)", detail: msgs.suffix(2).map { "\($0.from): \(ClaudeSessions.clean($0.text, 90))" }.joined(separator: " · "), source: "WhatsApp"))
@@ -264,9 +264,9 @@ enum Briefs {
         if !classLines.isEmpty { sections.append(Section(title: "Classes", symbol: "graduationcap", lines: classLines)) }
 
         // Mail and Teams.
-        let (mail, accounts) = await MainActor.run { (p.mailToAnswer, p.mailAccounts) }
+        let (mail, accounts) = await MainActor.run { (p.agentMail.filter { $0.kind == .reply }, p.mailAccounts) }
         var inbox = mail.prefix(3).map { Line(text: "\($0.from): \($0.subject)", detail: $0.why.nilIfEmpty, source: "Mail", warn: $0.urgent) }
-        let todoMail = await MainActor.run { p.openMail.filter { $0.kind == .todo && $0.urgent } }
+        let todoMail = await MainActor.run { p.agentMail.filter { $0.kind == .todo && $0.urgent } }
         inbox += todoMail.prefix(2).map { Line(text: $0.todo ?? $0.subject, detail: "from \($0.from)", source: "Mail", warn: true) }
         let teams = Channels.teams(since: now.addingTimeInterval(-14 * 3600), accounts: accounts)
         inbox += teams.notes.prefix(4).map { Line(text: "\($0.from): \(ClaudeSessions.clean($0.text, 120))", source: "Teams") }

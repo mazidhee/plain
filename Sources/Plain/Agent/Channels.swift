@@ -31,7 +31,7 @@ enum Channels {
             let title = req["titl"] as? String ?? "", sub = req["subt"] as? String ?? "", body = req["body"] as? String ?? ""
             let at = Date(timeIntervalSinceReferenceDate: Double(r[1] as? String ?? "") ?? 0)
             let from = [title, sub].filter { !$0.isEmpty }.joined(separator: " · ")
-            return body.isEmpty ? nil : Note(app: r[0] as? String ?? prefix, from: from, text: body, at: at)
+            return body.isEmpty || !PrivateTopics.keep(from, body) ? nil : Note(app: r[0] as? String ?? prefix, from: from, text: body, at: at)
         }
     }
 
@@ -59,7 +59,7 @@ enum Channels {
         }
         // The same message can arrive as a notification and an email.
         var seen = Set<String>()
-        out = out.sorted { $0.at > $1.at }.filter { seen.insert("\($0.from.prefix(20))|\($0.text.prefix(40))").inserted }
+        out = out.sorted { $0.at > $1.at }.filter { PrivateTopics.keep($0.from, $0.text) && seen.insert("\($0.from.prefix(20))|\($0.text.prefix(40))").inserted }
         return (out, problem)
     }
 
@@ -86,7 +86,7 @@ enum Channels {
             SELECT IFNULL(ZPARTNERNAME,''), IFNULL(ZLASTMESSAGEDATE,0) FROM ZWACHATSESSION
             WHERE ZPARTNERNAME IS NOT NULL AND ZPARTNERNAME != '' ORDER BY ZLASTMESSAGEDATE DESC LIMIT \(limit)
             """, []) else { return nil }
-        return rows.filter { $0.count == 2 }.map { ($0[0], coreDate($0[1])) }
+        return rows.filter { $0.count == 2 && PrivateTopics.keep($0[0]) }.map { ($0[0], coreDate($0[1])) }
     }
 
     /// The chat whose name best matches `name` (exact, then starts with, then contains), most recent first.
@@ -130,7 +130,8 @@ enum Channels {
             (chat: r[0], note: Note(app: "WhatsApp", from: r[4] == "1" ? "You" : r[3].components(separatedBy: "@").first ?? r[3], text: r[1], at: coreDate(r[2])))
         }
         let seen = Set(named.map { "\($0.chat)|\($0.note.at.timeIntervalSince1970)" })
-        return named + hits.filter { !seen.contains("\($0.chat)|\($0.note.at.timeIntervalSince1970)") }
+        return (named + hits.filter { !seen.contains("\($0.chat)|\($0.note.at.timeIntervalSince1970)") })
+            .filter { PrivateTopics.keep($0.chat, $0.note.from, $0.note.text) }
     }
 
     /// What came in across chats since `since` (not from the user), grouped by chat, busiest first.
@@ -148,7 +149,9 @@ enum Channels {
                 by[r[0]]!.1.append(Note(app: "WhatsApp", from: r[4].components(separatedBy: "@").first ?? r[4], text: r[2], at: coreDate(r[3])))
             }
         }
-        return order.map { (chat: $0, group: by[$0]!.0, notes: by[$0]!.1.reversed()) }
+        // A chat that names a private topic anywhere stays out whole.
+        return order.map { (chat: $0, group: by[$0]!.0, notes: Array(by[$0]!.1.reversed())) }
+            .filter { c in PrivateTopics.keep(c.chat) && c.notes.allSatisfy { PrivateTopics.keep($0.from, $0.text) } }
     }
 
     /// The user's own recent WhatsApp messages across chats, newest first: (chat, text, date).
@@ -159,7 +162,7 @@ enum Channels {
             WHERE m.ZISFROMME = 1 AND m.ZMESSAGEDATE > ? AND m.ZTEXT IS NOT NULL AND length(m.ZTEXT) > 3
             ORDER BY m.ZMESSAGEDATE DESC LIMIT \(limit)
             """, [String(since.timeIntervalSinceReferenceDate)]) else { return nil }
-        return rows.filter { $0.count == 3 }.map { ($0[0], $0[1], coreDate($0[2])) }
+        return rows.filter { $0.count == 3 && PrivateTopics.keep($0[0], $0[1]) }.map { ($0[0], $0[1], coreDate($0[2])) }
     }
 
     /// Files shared in a WhatsApp chat (documents and images), newest first: (title, date, sender, path or nil
@@ -172,7 +175,8 @@ enum Channels {
             ORDER BY m.ZMESSAGEDATE DESC LIMIT \(limit)
             """, [chat, String(since.timeIntervalSinceReferenceDate)]) else { return nil }
         let base = (whatsappDB as NSString).deletingLastPathComponent + "/Message/"
-        return rows.filter { $0.count == 6 }.compactMap { r in
+        guard PrivateTopics.keep(chat) else { return [] }
+        return rows.filter { $0.count == 6 && PrivateTopics.keep($0[0]) }.compactMap { r in
             let local = r[1].isEmpty ? nil : base + r[1]
             let exists = local.map { FileManager.default.fileExists(atPath: $0) } ?? false
             let title = r[0].isEmpty ? ((r[1] as NSString).lastPathComponent) : r[0]
@@ -191,6 +195,7 @@ enum Channels {
 
     /// Messages in a WhatsApp chat since `since`, oldest first.
     static func whatsapp(chat: String, since: Date, limit: Int = 120) -> [Note]? {
+        guard PrivateTopics.keep(chat) else { return [] }
         guard let rows = AppleMail.rows(whatsappDB, """
             SELECT IFNULL(m.ZTEXT,''), m.ZMESSAGEDATE, IFNULL(m.ZPUSHNAME, IFNULL(m.ZFROMJID,'')), m.ZISFROMME
             FROM ZWAMESSAGE m JOIN ZWACHATSESSION c ON c.Z_PK = m.ZCHATSESSION
@@ -212,7 +217,7 @@ enum Channels {
     private static func notes(_ rows: [[String]], _ chat: String) -> [Note] {
         rows.filter { $0.count == 4 }.map { r in
             Note(app: "WhatsApp", from: r[3] == "1" ? "You" : r[2].components(separatedBy: "@").first ?? r[2], text: r[0], at: coreDate(r[1]))
-        }.reversed()
+        }.filter { PrivateTopics.keep($0.from, $0.text) }.reversed()
     }
 
     struct ClassItem: Codable, Equatable { var title: String; var start: String?; var end: String?; var room: String?; var note: String? }

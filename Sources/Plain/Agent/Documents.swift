@@ -14,8 +14,14 @@ enum Documents {
     static func load() -> [String: Entry] { JSONFiles.load([String: Entry].self, from: indexURL) ?? [:] }
     static func save(_ index: [String: Entry]) { JSONFiles.save(index, to: indexURL) }
 
-    /// A file's text, up to `limit` characters.
+    /// A file's text, up to `limit` characters; nil for a file about a private topic unless the owner asked.
     static func text(_ path: String, limit: Int = 20_000) -> String? {
+        guard let t = rawText(path, limit: limit) else { return nil }
+        return PrivateTopics.keep(path, t) ? t : nil
+    }
+
+    /// A file's text, unfiltered.
+    static func rawText(_ path: String, limit: Int = 20_000) -> String? {
         let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
         let ext = url.pathExtension.lowercased()
         var out: String?
@@ -90,7 +96,7 @@ enum Documents {
     static func recall(_ query: String, folder: String?, limit: Int = 12) -> String {
         let words = query.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init).filter { $0.count > 2 }
         let scope = folder.map { ($0 as NSString).expandingTildeInPath }
-        let index = load().values.filter { scope == nil || $0.path.hasPrefix(scope!) }
+        let index = load().values.filter { (scope == nil || $0.path.hasPrefix(scope!)) && PrivateTopics.keep($0.path, $0.summary) }
         let scored = index.map { e -> (Entry, Int) in
             let hay = (e.path + " " + e.summary).lowercased()
             return (e, words.filter { hay.contains($0) }.count)
@@ -105,7 +111,7 @@ enum Documents {
         let found = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         p.waitUntilExit()
         let spot = found.split(separator: "\n").map(String.init)
-            .filter { !seen.contains($0) && readable.contains(($0 as NSString).pathExtension.lowercased()) && !$0.contains("/node_modules/") }
+            .filter { !seen.contains($0) && PrivateTopics.keep($0) && readable.contains(($0 as NSString).pathExtension.lowercased()) && !$0.contains("/node_modules/") }
             .prefix(limit)
         if !spot.isEmpty { lines.append("Also mentioned in:\n" + spot.map { "- " + $0.replacingOccurrences(of: NSHomeDirectory(), with: "~") }.joined(separator: "\n")) }
         return lines.isEmpty ? "Nothing in the documents about \"\(query)\"." : lines.joined(separator: "\n")

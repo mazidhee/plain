@@ -312,7 +312,7 @@ extension Planner {
         }
 
         // Work waiting in mail: replies batched, mail to-dos not already in Things one by one.
-        let open = await MainActor.run { self.openMail }
+        let open = await MainActor.run { self.agentMail }
         let replies = open.filter { $0.kind == .reply }
         if let firstWorkDay = days.first(where: { rules.workDays.contains(cal.component(.weekday, from: $0)) }) {
             if !replies.isEmpty {

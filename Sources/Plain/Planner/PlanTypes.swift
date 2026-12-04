@@ -387,7 +387,8 @@ final class WrenMemory {
                 .filter { $0.hasPrefix("- ") }.map { String($0.dropFirst(2)) }
         }
         set {
-            let kept = Array(newValue.filter { !$0.isEmpty }.suffix(Self.limit))
+            // Memory never keeps a private topic, even when the owner asked about one.
+            let kept = Array(PrivateTopics.clean(newValue.filter { !$0.isEmpty }).suffix(Self.limit))
             let text = "# What Wren has learned\n\nEdit or delete any line. Wren reads this before planning.\n\n" + kept.map { "- \($0)" }.joined(separator: "\n") + "\n"
             try? text.write(to: url, atomically: true, encoding: .utf8)
         }
@@ -398,7 +399,7 @@ final class WrenMemory {
         var all = lines
         var src = sources
         let stamp = Day.dayLabel(Date()) == "today" ? { let f = DateFormatter(); f.setLocalizedDateFormatFromTemplate("d MMM"); return f.string(from: Date()) }() : Day.dayLabel(Date())
-        for line in new.map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) }) where !line.isEmpty {
+        for line in new.map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) }) where !line.isEmpty && !PrivateTopics.matches(line) {
             let head = line.lowercased().prefix(24)
             all.removeAll { $0.lowercased().hasPrefix(head) }
             all.append(line)

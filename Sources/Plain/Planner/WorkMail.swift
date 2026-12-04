@@ -85,7 +85,7 @@ enum AppleMail {
             return Message(rowID: id, messageID: r[1].trimmingCharacters(in: CharacterSet(charactersIn: "<>")), from: r[2].isEmpty ? r[3] : r[2], address: r[3],
                            subject: r[4], received: Date(timeIntervalSince1970: Double(r[5]) ?? 0), read: r[6] == "1", flagged: r[7] == "1",
                            category: Int(r[8]) ?? -1, automated: r[9] != "0", replied: r[10] == "1")
-        }
+        }.filter { PrivateTopics.keep($0.from, $0.address, $0.subject) }
     }
 
     /// The user's own sent mail for one account since a date, newest first: (rowID, to, subject, date).
@@ -102,7 +102,7 @@ enum AppleMail {
         return found.compactMap { r in
             guard r.count == 4, let id = Int64(r[0]) else { return nil }
             return (id, r[1], r[2], Date(timeIntervalSince1970: Double(r[3]) ?? 0))
-        }
+        }.filter { PrivateTopics.keep($0.to, $0.subject) }
     }
 
     /// People the user writes to, by how often, for turning "Kenny" into an address.
@@ -148,7 +148,11 @@ enum AppleMail {
             for store in (try? fm.contentsOfDirectory(atPath: box.path)) ?? [] where !store.hasSuffix(".mbox") {
                 for name in ["\(rowID).emlx", "\(rowID).partial.emlx"] {
                     let url = box.appendingPathComponent("\(store)/Data/\(shard)Messages/\(name)")
-                    if let d = try? Data(contentsOf: url) { return MIME.text(emlx: d) }
+                    if let d = try? Data(contentsOf: url) {
+                        // A message about a private topic reads as nothing unless the owner asked about it.
+                        guard let t = MIME.text(emlx: d) else { return nil }
+                        return PrivateTopics.keep(t) ? t : nil
+                    }
                 }
             }
         }
@@ -370,6 +374,11 @@ enum MIME {
         }
         return out.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
     }
+}
+
+extension MailItem {
+    /// False for mail about a private topic, unless the owner asked about it directly.
+    var shareable: Bool { PrivateTopics.keep(from, address, subject, snippet) }
 }
 
 /// One email the agent looked at, and what it thinks should happen.

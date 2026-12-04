@@ -12,7 +12,8 @@ enum DailyNotes {
     }
     static func url(_ day: String) -> URL { folder.appendingPathComponent("\(day).md") }
     static func read(_ day: String) -> String? { try? String(contentsOf: url(day), encoding: .utf8) }
-    static func write(_ day: String, _ text: String) { try? text.write(to: url(day), atomically: true, encoding: .utf8) }
+    /// Notes never keep a private topic, even from a day the owner asked about one.
+    static func write(_ day: String, _ text: String) { try? PrivateTopics.redactLines(text).write(to: url(day), atomically: true, encoding: .utf8) }
 
     /// Days whose note mentions every word of the query, newest first, with the matching lines.
     static func search(_ query: String, limit: Int = 8) -> [(day: String, lines: [String])] {
@@ -20,7 +21,8 @@ enum DailyNotes {
         let names = ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).filter { $0.hasSuffix(".md") }.sorted(by: >)
         var out: [(String, [String])] = []
         for n in names {
-            guard let text = try? String(contentsOf: folder.appendingPathComponent(n), encoding: .utf8) else { continue }
+            guard let read = try? String(contentsOf: folder.appendingPathComponent(n), encoding: .utf8) else { continue }
+            let text = PrivateTopics.redact(read)
             let low = text.lowercased()
             guard words.isEmpty || words.allSatisfy(low.contains) else { continue }
             let hits = text.split(separator: "\n").map(String.init).filter { l in words.contains { l.lowercased().contains($0) } }
