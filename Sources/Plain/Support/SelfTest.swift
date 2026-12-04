@@ -25,6 +25,7 @@ enum SelfTest {
         tideAPI()
         planner()
         dayLedger()
+        claudeSessionChecks()
         planChecks()
         settleChecks()
         placerChecks()

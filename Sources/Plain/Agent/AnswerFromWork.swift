@@ -16,7 +16,7 @@ extension ClaudeSessions {
         let since = Date().addingTimeInterval(-Double(days) * 86400)
         var found: [(Int, Snippet)] = []
         let dirs = (try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
-        for dir in dirs {
+        for dir in dirs where !isPlainOwn(projectDir: dir.lastPathComponent) {
             let files = (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
             for f in files where f.pathExtension == "jsonl" {
                 guard let m = try? f.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate, m >= since,

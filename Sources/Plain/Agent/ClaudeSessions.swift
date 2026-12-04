@@ -31,12 +31,37 @@ enum ClaudeSessions {
         return URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".claude/projects")
     }
 
-    /// Sessions touched since `since`, newest first. Plain's own helper runs are left out.
+    /// Plain's own agent turns run through Claude Code (the app's `nod-claude-code-*` working folder, or
+    /// anything under its data folder): they are Plain talking to itself, never the owner's work.
+    static func isPlainOwn(folder: String) -> Bool {
+        let last = (folder as NSString).lastPathComponent
+        return last.hasPrefix("nod-claude-code") || folder.contains("/Library/Application Support/nod")
+            || folder.contains("/Plain Bots") || folder.hasSuffix("Application Support/Plain") || folder.contains("/private/tmp/")
+    }
+
+    /// The same test on a ~/.claude/projects folder name, where every "/" became "-".
+    static func isPlainOwn(projectDir: String) -> Bool {
+        projectDir.contains("nod-claude-code") || projectDir.contains("-Library-Application-Support-nod")
+    }
+
+    /// Text that isn't something a person asked or a name for the work: a raw JSON payload Plain handed
+    /// Claude Code, or Claude Code's own notice that it compacted the conversation.
+    static func isNoise(_ s: String) -> Bool {
+        let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.isEmpty { return true }
+        if t.hasPrefix("{") || t.hasPrefix("[{") || t.hasPrefix("[\"") { return true }
+        let low = t.lowercased()
+        return low.hasPrefix("the conversation history before this point was compacted")
+            || low.hasPrefix("this session is being continued from a previous conversation")
+            || low.contains("conversation history before this point was compacted")
+    }
+
+    /// Sessions touched since `since`, newest first. Plain's own helper and agent runs are left out.
     static func recent(since: Date, limit: Int = 20) -> [Session] {
         let fm = FileManager.default
         guard let projects = try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) else { return [] }
         var files: [(URL, Date)] = []
-        for p in projects {
+        for p in projects where !isPlainOwn(projectDir: p.lastPathComponent) {
             guard let items = try? fm.contentsOfDirectory(at: p, includingPropertiesForKeys: [.contentModificationDateKey]) else { continue }
             for f in items where f.pathExtension == "jsonl" {
                 let m = (try? f.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
@@ -44,7 +69,7 @@ enum ClaudeSessions {
             }
         }
         return files.sorted { $0.1 > $1.1 }.prefix(limit * 2).compactMap { read($0.0, modified: $0.1) }
-            .filter { !$0.folder.contains("/Plain Bots") && !$0.folder.hasSuffix("Application Support/Plain") && !$0.folder.contains("/private/tmp/") }
+            .filter { !isPlainOwn(folder: $0.folder) }
             .prefix(limit).map { $0 }
     }
 
@@ -74,9 +99,9 @@ enum ClaudeSessions {
         }
         for o in lines(tail) {
             switch o["type"] as? String {
-            case "custom-title": if let t = o["customTitle"] as? String, !t.isEmpty { custom = t }
-            case "ai-title": if let t = o["aiTitle"] as? String, !t.isEmpty { ai = t }
-            case "last-prompt": if let t = o["lastPrompt"] as? String, !t.isEmpty { s.lastPrompt = t }
+            case "custom-title": if let t = o["customTitle"] as? String, !isNoise(t) { custom = t }
+            case "ai-title": if let t = o["aiTitle"] as? String, !isNoise(t) { ai = t }
+            case "last-prompt": if let t = o["lastPrompt"] as? String, !isNoise(t) { s.lastPrompt = t }
             case "user":
                 if let t = userText(o) { s.lastPrompt = t; s.turns += 1 }
             case "assistant":
@@ -87,7 +112,7 @@ enum ClaudeSessions {
             if let b = o["gitBranch"] as? String, !b.isEmpty { s.branch = b }
             if let t = o["timestamp"] as? String, let d = iso(t) { s.updated = max(s.updated, d) }
         }
-        if s.folder.isEmpty { return nil }
+        if s.folder.isEmpty || isPlainOwn(folder: s.folder) { return nil }
         // A name the user gave beats the one Claude Code made up.
         s.title = custom.isEmpty ? ai : custom
         if s.title.isEmpty { s.title = String((firstPrompt.isEmpty ? s.lastPrompt : firstPrompt).prefix(60)) }
@@ -119,7 +144,7 @@ enum ClaudeSessions {
 
     private static func meaningful(_ s: String) -> String? {
         let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty, !t.hasPrefix("<"), !t.hasPrefix("Caveat:"), !t.hasPrefix("[Request interrupted") else { return nil }
+        guard !t.isEmpty, !t.hasPrefix("<"), !t.hasPrefix("Caveat:"), !t.hasPrefix("[Request interrupted"), !isNoise(t) else { return nil }
         return t
     }
 
