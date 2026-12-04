@@ -111,7 +111,19 @@ final class HostDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     private func makeWindow() {
         let cfg = WKWebViewConfiguration()
         cfg.websiteDataStore = .default()
+        let localOnly = LocalOnly.on
+        if localOnly {
+            cfg.userContentController.add(EgressReporter(), name: "plainEgress")
+            cfg.userContentController.addUserScript(WKUserScript(source: LocalOnly.reporterScript, injectionTime: .atDocumentStart, forMainFrameOnly: false))
+        }
         web = WKWebView(frame: .zero, configuration: cfg)
+        if localOnly {
+            // Nothing in the window loads from another host (the rules compile before the app's page is up).
+            WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "plain-local-only", encodedContentRuleList: LocalOnly.ruleListJSON()) { [weak self] list, error in
+                if let list { self?.web.configuration.userContentController.add(list) }
+                else { ClaudeCLI.log("local-only rules didn't compile: \(error.map { "\($0)" } ?? "unknown")") }
+            }
+        }
         web.navigationDelegate = self
         web.uiDelegate = self
         web.allowsBackForwardNavigationGestures = true
@@ -140,6 +152,11 @@ final class HostDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         if let u = a.request.url, let h = u.host, h != "127.0.0.1", h != "localhost", a.navigationType == .linkActivated {
             NSWorkspace.shared.open(u); return decisionHandler(.cancel)
+        }
+        // Local-only: a page or frame from another host isn't loaded in the window (a click opens it above).
+        if let u = a.request.url, !LocalOnly.isLocal(u), LocalOnly.on {
+            LocalOnly.logBlocked(host: u.host ?? u.scheme ?? "unknown")
+            return decisionHandler(.cancel)
         }
         decisionHandler(.allow)
     }
@@ -243,4 +260,12 @@ final class HostDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate,
     }
 
     @objc private func reloadPage() { web.reload() }
+}
+
+/// Logs the other hosts the app window's page tried to reach (Local-only blocks them).
+final class EgressReporter: NSObject, WKScriptMessageHandler {
+    func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
+        guard let host = m.body as? String, LocalOnly.on else { return }
+        LocalOnly.logBlocked(host: host)
+    }
 }

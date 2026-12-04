@@ -77,4 +77,36 @@ extension SelfTest {
         check(memory.lines == ["Studies after 23:00"] && memory.sources["Onboarding at BofA starts 8 Dec"] == nil, "private: memory keeps no private line", "\(memory.lines)")
         check(PrivateTopics.clean(["a", "BofA b", "c"]) == ["a", "c"], "private: clean drops private lines")
     }
+
+    /// Local-only for the app window: the rule list, what it lets through, privacy.json and the block log.
+    static func localOnlyChecks() {
+        let json = LocalOnly.ruleListJSON()
+        let rules = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [[String: Any]]
+        check(rules?.first.map { ($0["action"] as? [String: String])?["type"] == "block" } == true && (rules?.count ?? 0) > 3, "local-only: rules start by blocking everything", json)
+        check(rules?.allSatisfy { (($0["trigger"] as? [String: Any])?["url-filter"] as? String).flatMap { try? NSRegularExpression(pattern: $0) } != nil } == true, "local-only: every filter is a valid pattern")
+        for u in ["http://127.0.0.1:5173/", "http://127.0.0.1:5173/api/x?y=1", "http://localhost:3000/a.png", "ws://127.0.0.1:5173/socket", "http://[::1]:8080/", "data:image/png;base64,AA", "blob:http://127.0.0.1:5173/abc", "about:blank"] {
+            check(!LocalOnly.blocks(u, rules: json), "local-only: \(u) loads")
+        }
+        for u in ["https://tile.openstreetmap.org/1/2/3.png", "https://us.i.posthog.com/e/", "https://127.0.0.1.evil.com/x", "http://localhost.evil.io/", "wss://ws.example.com/", "https://fonts.gstatic.com/x.woff2", "file:///etc/hosts"] {
+            check(LocalOnly.blocks(u, rules: json), "local-only: \(u) is blocked")
+        }
+        check(LocalOnly.isLocal(URL(string: "http://127.0.0.1:5173/")!) && !LocalOnly.isLocal(URL(string: "https://example.com")!) && LocalOnly.isLocal(URL(string: "about:blank")!), "local-only: navigations to this Mac only")
+        let fm = FileManager.default
+        try? fm.removeItem(at: PlainPaths.file("privacy.json"))
+        check(LocalOnly.on, "local-only: on when privacy.json is missing")
+        try? Data(#"{"localOnly":false}"#.utf8).write(to: PlainPaths.file("privacy.json"))
+        check(!LocalOnly.on, "local-only: privacy.json turns it off")
+        try? fm.removeItem(at: PlainPaths.file("privacy.json"))
+        let log = fm.temporaryDirectory.appendingPathComponent("plain-egress-\(UUID().uuidString).jsonl")
+        defer { try? fm.removeItem(at: log) }
+        let t = Date()
+        let a = LocalOnly.logBlocked(host: "Tile.OpenStreetMap.org", now: t, file: log)
+        let b = LocalOnly.logBlocked(host: "tile.openstreetmap.org", now: t.addingTimeInterval(30), file: log)
+        let c = LocalOnly.logBlocked(host: "tile.openstreetmap.org", now: t.addingTimeInterval(61), file: log)
+        let d = LocalOnly.logBlocked(host: "localhost", now: t, file: log)
+        let lines = ((try? String(contentsOf: log, encoding: .utf8)) ?? "").split(separator: "\n")
+        let first = lines.first.flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: String] }
+        check(a && !b && c && !d && lines.count == 2, "local-only: a host is logged at most once a minute, never this Mac", "\(lines)")
+        check(first?["host"] == "tile.openstreetmap.org" && first?["via"] == "app window" && first?["at"].flatMap { ISO8601DateFormatter().date(from: $0) } != nil, "local-only: a log line is time, host and app window", "\(first ?? [:])")
+    }
 }
