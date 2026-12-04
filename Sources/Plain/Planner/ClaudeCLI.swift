@@ -110,9 +110,13 @@ enum ClaudeCLI {
          "--system-prompt", system]
     }
 
+    /// What may go to Claude: private topics are left out unless the owner asked about one directly.
+    static func outgoing(_ text: String) -> String { PrivateTopics.redact(text) }
+
     /// Runs one prompt and returns Claude's text.
     static func ask(_ prompt: String, system: String, model: String = "opus", timeout: TimeInterval = 180, purpose: String = "other") async throws -> String {
         guard let bin = binary else { log("no claude binary found"); throw Failure.notInstalled }
+        let prompt = outgoing(prompt), system = outgoing(system)
         let t0 = Date()
         let (out, err) = try await run(bin, arguments(model: model, system: system), stdin: prompt, timeout: timeout)
         guard let json = try? JSONSerialization.jsonObject(with: Data(out.utf8)) as? [String: Any] else {
@@ -137,6 +141,10 @@ enum ClaudeCLI {
     static func askAboutFiles(_ prompt: String, paths: [String], system: String, model: String = "sonnet", timeout: TimeInterval = 300, purpose: String = "documents") async throws -> String {
         let t0 = Date()
         guard let bin = binary else { throw Failure.notInstalled }
+        let prompt = outgoing(prompt), system = outgoing(system)
+        // A file that names a private topic isn't handed over (Claude reads these files itself).
+        let paths = PrivateTopics.allowed ? paths : paths.filter { p in !PrivateTopics.matches(p) && !(Documents.rawText(p, limit: 20_000).map(PrivateTopics.matches) ?? false) }
+        guard !paths.isEmpty else { throw Failure.failed(PrivateTopics.marker) }
         let dirs = Array(Set(paths.map { ($0 as NSString).deletingLastPathComponent }))
         var args = ["-p", "--model", model, "--output-format", "json", "--tools", "Read", "--allowedTools", "Read", "--strict-mcp-config",
                     "--setting-sources", "", "--no-session-persistence", "--permission-mode", "dontAsk", "--system-prompt", system]

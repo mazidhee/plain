@@ -201,10 +201,11 @@ if let bot = argument(after: "--mcp") {
     if ProcessInfo.processInfo.environment["PLAIN_EVENT_WATCH"] == "1" { EngineEvents.start() }
     Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { _ in
         for r in MCPBridge.pending() {
-            let raw = (try? JSONSerialization.jsonObject(with: Data(r.args.utf8)) as? [String: Any]) ?? [:]
-            Task {
-                let key = (try? JSONSerialization.jsonObject(with: Data(r.args.utf8)) as? [String: Any])?["_session"] as? String
-                let result = WrenTools.named(r.tool) == nil ? ToolResult.fail("No tool \(r.tool).") : await ArdiaCLI.$sessionKey.withValue(key) { await WrenTools.run(r.tool, raw, planner: planner) }
+            var raw = (try? JSONSerialization.jsonObject(with: Data(r.args.utf8)) as? [String: Any]) ?? [:]
+            let open = raw.removeValue(forKey: "_private") as? String == "allow"
+            Task { [raw] in
+                let key = raw["_session"] as? String
+                let result = WrenTools.named(r.tool) == nil ? ToolResult.fail("No tool \(r.tool).") : await ArdiaCLI.$sessionKey.withValue(key) { await PrivateTopics.$allowed.withValue(open) { await WrenTools.run(r.tool, raw, planner: planner) } }
                 MCPBridge.answer(r.id, result.text, error: !result.ok)
             }
         }

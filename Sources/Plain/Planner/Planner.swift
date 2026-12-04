@@ -1916,7 +1916,12 @@ final class Planner: ObservableObject {
         Task { await reply(to: t) }
     }
 
+    /// The owner's own message: a private topic is let through only when they name it themselves.
     func reply(to text: String) async {
+        await PrivateTopics.$allowed.withValue(PrivateTopics.matches(text)) { await replyTurn(to: text) }
+    }
+
+    private func replyTurn(to text: String) async {
         let now = Date()
         let viewed = day
         let prompt = chatPrompt(now: now, viewed: viewed)

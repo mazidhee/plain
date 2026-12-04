@@ -79,7 +79,8 @@ enum WrenTools {
         if Planner.testRun, t.effect == .write, ["add_event", "move_event", "delete_event", "add_todo", "tick_todo", "set_alarm", "cancel_alarm", "carry_over", "keep_awake", "teams_draft", "teams_send", "mail_send"].contains(name) {
             return .done("(test run) would \(name): \(Planner.argText(raw))")
         }
-        let r = await t.run(planner, Args(raw: raw))
+        var r = await t.run(planner, Args(raw: raw))
+        r.text = PrivateTopics.redact(r.text)
         ClaudeCLI.log("tool \(name) \(r.ok ? "ok" : "failed"): \(r.text.prefix(160).replacingOccurrences(of: "\n", with: " "))")
         return r
     }
@@ -332,7 +333,7 @@ enum WrenTools {
         },
         WrenTool(name: "plan_day", summary: "Plan a whole day into time blocks from the calendar, to-dos, routines and the note, and put it on the calendar. Done and started blocks stay.",
                  args: [("day", "today, tomorrow, a weekday or YYYY-MM-DD"), ("note?", "what the user said about that day"),
-                        ("must?", "every hard requirement they gave, one per line, with length and window: \"90m Daniel demo prep before 12:00\", \"2h BofA prep after 07:10\", \"30m run at 21:00\". These are checked and placed if the plan misses them.")], effect: .write) { p, a in
+                        ("must?", "every hard requirement they gave, one per line, with length and window: \"90m Daniel demo prep before 12:00\", \"2h interview prep after 07:10\", \"30m run at 21:00\". These are checked and placed if the plan misses them.")], effect: .write) { p, a in
             guard let d = day(a.s("day")) else { return .fail("I couldn't read the day.") }
             let rules = a.s("must").split(whereSeparator: { $0 == "\n" || $0 == ";" }).compactMap { PlanRequirement.parse(String($0), on: d) }
             await p.autoPlanDay(d, note: a.s("note").isEmpty ? "Planned because the user asked." : a.s("note"), quiet: true, rules: rules)
@@ -1075,7 +1076,7 @@ enum MailSearch {
             let acct = accounts.first { r[5].contains($0.id) }?.id ?? ""
             let from = r[1].isEmpty ? r[2] : "\(r[1]) <\(r[2])>"
             return Hit(id: "\(acct):\(r[0])", from: r[6].isEmpty ? from : "\(from) to \(r[6])", subject: r[3], received: Date(timeIntervalSince1970: Double(r[4]) ?? 0))
-        }
+        }.filter { PrivateTopics.keep($0.from, $0.subject) }
     }
 
     /// "account:rowid" from search, or a triaged mail item's id.
@@ -1085,7 +1086,7 @@ enum MailSearch {
             return AppleMail.body(account: parts[0].isEmpty ? (accounts.first?.id ?? "") : parts[0], rowID: row)
         }
         let items = JSONFiles.load([MailItem].self, from: PlainPaths.file("mail.json")) ?? []
-        guard let m = items.first(where: { $0.id == id || $0.id.hasPrefix(id) }) else { return nil }
+        guard let m = items.first(where: { $0.id == id || $0.id.hasPrefix(id) }), PrivateTopics.keep(m.from, m.address, m.subject, m.snippet) else { return nil }
         return AppleMail.body(account: m.account ?? accounts.first?.id ?? "", rowID: m.rowID) ?? m.snippet
     }
 }

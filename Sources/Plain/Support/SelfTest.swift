@@ -27,6 +27,7 @@ enum SelfTest {
         dayLedger()
         ownerDayChecks()
         tidyChecks()
+        privateChecks()
         claudeSessionChecks()
         planChecks()
         settleChecks()
