@@ -70,9 +70,10 @@ struct BriefPage: View {
     }
 
     private var shown: Briefs.Brief? {
-        if let b = planner.brief, b.kind == kind.value, b.day == Day.key(Date()) || kind.value == .evening { return b }
-        let today = Day.key(Date())
-        let yesterday = Day.key(Calendar.current.date(byAdding: .day, value: -1, to: Date())!)
+        let day = Day.ownerDay()
+        let today = Day.key(day)
+        if let b = planner.brief, b.kind == kind.value, b.day == today || kind.value == .evening { return b }
+        let yesterday = Day.key(Calendar.current.date(byAdding: .day, value: -1, to: day)!)
         return Briefs.load(kind.value, today) ?? (kind.value == .evening ? Briefs.load(.evening, yesterday) : nil)
     }
 

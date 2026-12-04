@@ -119,8 +119,8 @@ extension Planner {
     func journalToday(now: Date = Date()) async -> DayRecord {
         let segs = await MainActor.run { app?.appUsage.allSegments(now: now) ?? [] }
         let sessions = await MainActor.run { app?.store.sessions ?? [] }
-        // Before 4am it's still the day before, as far as the Mac day goes.
-        let day = now.addingTimeInterval(-4 * 3600)
+        // Before the owner's wake-up it's still the day before, as far as the Mac day goes.
+        let day = Day.ownerDay(now)
         let claude = ClaudeSessions.recent(since: Calendar.current.startOfDay(for: day))
         let r = MacJournal.build(day: day, segments: segs, sessions: sessions, plan: store.load(Day.key(day)), claude: claude, now: now)
         MacJournal.save(r)

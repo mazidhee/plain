@@ -293,6 +293,26 @@ enum Day {
         return Double(c.hour ?? 0) + Double(c.minute ?? 0) / 60
     }
 
+    /// The owner's wake-up ("HH:mm"): the profile's once it's set, else 05:00. The Planner keeps it current.
+    static var ownerWake = "05:00"
+
+    /// The day the owner is living, as a start of day. Before their wake-up it's still the day before
+    /// (up past midnight on Thursday is Thursday night, not Friday). Briefs, evening reviews and
+    /// "yesterday" use this; planning keeps calendar days.
+    static func ownerDay(_ now: Date = Date(), wake: String? = nil) -> Date {
+        let today = Calendar.current.startOfDay(for: now)
+        guard beforeWake(now, wake: wake) else { return today }
+        return Calendar.current.date(byAdding: .day, value: -1, to: today) ?? today
+    }
+
+    /// Past midnight but not yet the owner's wake-up.
+    static func beforeWake(_ now: Date = Date(), wake: String? = nil) -> Bool {
+        guard let w = at(now, wake ?? ownerWake) else { return false }
+        return now < w
+    }
+
+    static func ownerKey(_ now: Date = Date()) -> String { key(ownerDay(now)) }
+
     static func tomorrow(after date: Date = Date()) -> Date {
         Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: date))!
     }

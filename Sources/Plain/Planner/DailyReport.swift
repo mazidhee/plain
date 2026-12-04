@@ -116,15 +116,17 @@ extension Planner {
     /// The evening review: once a day, at the start of wind-down (or 9:30 pm), written up, saved,
     /// posted in the chat and sent to the phone if away.
     func dailyReviewIfDue(_ now: Date) {
-        let key = Day.key(now)
+        // Up past midnight, the review is still for the day before.
+        let day = Day.ownerDay(now)
+        let key = Day.key(day)
         let flag = "review-\(key)"
         guard settings.dailyReview, !UserDefaults.standard.bool(forKey: flag), !reviewing else { return }
-        let at: Date? = profile.windDown.isEmpty ? Day.at(now, "21:30") : Day.at(now, profile.bed)?.addingTimeInterval(-Double(profile.windDownMinutes) * 60)
+        let at: Date? = profile.windDown.isEmpty ? Day.at(day, "21:30") : Day.at(day, profile.bed)?.addingTimeInterval(-Double(profile.windDownMinutes) * 60)
         guard let at, now >= at, now.timeIntervalSince(at) < 3 * 3600 else { return }
         UserDefaults.standard.set(true, forKey: flag)
         reviewing = true
         Task {
-            var r = await report(for: now, now: now)
+            var r = await report(for: day, now: now)
             r.note = await writeNote(r)
             JSONFiles.save(r, to: Self.reviewsDir.appendingPathComponent("\(key).json"))
             let text = Self.summary(r)

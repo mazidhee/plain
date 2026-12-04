@@ -63,8 +63,9 @@ enum Briefs {
 
     /// The brief to show now: this evening's after it's made, else this morning's, else last night's.
     static func latest(now: Date = Date()) -> Brief? {
-        let today = Day.key(now)
-        let yesterday = Day.key(Calendar.current.date(byAdding: .day, value: -1, to: now)!)
+        let day = Day.ownerDay(now)
+        let today = Day.key(day)
+        let yesterday = Day.key(Calendar.current.date(byAdding: .day, value: -1, to: day)!)
         return load(.evening, today) ?? load(.morning, today) ?? load(.evening, yesterday)
     }
 
@@ -92,8 +93,10 @@ enum Briefs {
     /// `which` picks by id or title; empty takes everything unfinished today.
     @discardableResult
     static func carry(_ which: [String], planner: Planner, now: Date = Date()) async -> [String] {
-        let today = planner.store.load(Day.key(now))
-        var items = unfinished(today, now: now.addingTimeInterval(24 * 3600))
+        // Up past midnight, "today" is still the day being wrapped up and "tomorrow" is the calendar day.
+        let day = Day.ownerDay(now)
+        let today = planner.store.load(Day.key(day))
+        var items = unfinished(today, now: day.addingTimeInterval(48 * 3600))
         if !which.isEmpty {
             let wanted = which.map { $0.lowercased() }
             items = items.filter { i in wanted.contains { i.thingsID?.lowercased() == $0 || i.title.lowercased().contains($0) } }
@@ -107,15 +110,15 @@ enum Briefs {
             items = items.filter { $0.thingsID.map(open.contains) ?? true }
         }
         guard !items.isEmpty else { return [] }
-        let tomorrow = Day.tomorrow(after: now)
+        let tomorrow = Day.tomorrow(after: day)
         for i in items { if let id = i.thingsID { _ = try? await planner.things.request("PATCH", "tasks/\(id)", body: ["when": "tomorrow"]) } }
         var all = carried(for: tomorrow)
         for i in items where !all.contains(i) { all.append(i) }
         JSONFiles.save(all, to: carryURL(tomorrow))
-        var rec = MacJournal.load(Day.key(now)) ?? DayRecord(day: Day.key(now))
+        var rec = MacJournal.load(Day.key(day)) ?? DayRecord(day: Day.key(day))
         rec.carried = TickSync.unique(rec.carried + items.map(\.title))
         MacJournal.save(rec)
-        if var b = load(.evening, Day.key(now)) { b.carried = true; save(b) }
+        if var b = load(.evening, Day.key(day)) { b.carried = true; save(b) }
         return items.map(\.title)
     }
 
@@ -159,7 +162,11 @@ enum Briefs {
 
     // MARK: Building
 
-    static func build(_ kind: Kind, planner: Planner, now: Date = Date(), post: Bool) async -> Brief {
+    /// Makes and saves a brief. The morning one waits for the owner's wake-up: before it, it's still last
+    /// night, so nil comes back and nothing is saved.
+    @discardableResult
+    static func build(_ kind: Kind, planner: Planner, now: Date = Date(), post: Bool) async -> Brief? {
+        if kind == .morning, Day.beforeWake(now) { return nil }
         let b = kind == .morning ? await morning(planner, now: now) : await evening(planner, now: now)
         save(b)
         await MainActor.run {
@@ -175,7 +182,7 @@ enum Briefs {
     }
 
     static func morning(_ p: Planner, now: Date) async -> Brief {
-        let today = Calendar.current.startOfDay(for: now)
+        let today = Day.ownerDay(now)
         let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: today)!
         var sections: [Section] = []
 
@@ -293,7 +300,8 @@ enum Briefs {
     }
 
     static func evening(_ p: Planner, now: Date) async -> Brief {
-        let today = Calendar.current.startOfDay(for: now)
+        // After midnight but before wake-up it's still the evening of the day before.
+        let today = Day.ownerDay(now)
         // Today's ticks first, so done things aren't offered as left over.
         await p.syncTicks(now: now)
         let open = await p.loadTodos().map { Set($0.map(\.id)) }
@@ -318,7 +326,7 @@ enum Briefs {
         if !rec.claude.isEmpty {
             sections.append(Section(title: "Claude Code", symbol: "terminal", lines: rec.claude.prefix(4).map { Line(text: "\($0.title) (\($0.project))", detail: ClaudeSessions.clean($0.lastReply.isEmpty ? $0.lastPrompt : $0.lastReply, 110), source: "Claude Code") }))
         }
-        let tomorrow = Day.tomorrow(after: now)
+        let tomorrow = Day.tomorrow(after: today)
         let tEvents = await p.events(on: tomorrow).filter { !$0.madeByPlain }
         let tPlan = p.store.load(Day.key(tomorrow))
         var next: [Line] = []
@@ -326,7 +334,7 @@ enum Briefs {
         else { next.append(Line(text: "Tomorrow isn't planned yet", detail: "plan it now, or I'll draft it at the check-in", source: "Plan")) }
         next += tEvents.prefix(4).map { Line(text: "\(Day.time.string(from: $0.start)) \($0.title)", detail: $0.location, source: "Calendar") }
         let profile = await MainActor.run { p.profile }
-        if !profile.windDown.isEmpty { next.append(Line(text: "Wind down at \(Day.time.string(from: Day.at(now, profile.bed)?.addingTimeInterval(Double(-profile.windDownMinutes * 60)) ?? now)), bed by \(profile.bed), up at \(profile.wake)", source: "Sleep")) }
+        if !profile.windDown.isEmpty { next.append(Line(text: "Wind down at \(Day.time.string(from: Day.at(today, profile.bed)?.addingTimeInterval(Double(-profile.windDownMinutes * 60)) ?? now)), bed by \(profile.bed), up at \(profile.wake)", source: "Sleep")) }
         sections.append(Section(title: "Tomorrow", symbol: "moon.stars", lines: next))
         let done = rec.done.count
         var lead = done == 0 ? "Nothing got ticked off today." : "\(done) thing\(done == 1 ? "" : "s") done today"
@@ -346,8 +354,9 @@ enum Briefs {
     static func tick(_ p: Planner, now: Date) {
         let d = UserDefaults.standard
         let key = Day.key(now)
+        let evening = Day.ownerDay(now), eveningKey = Day.key(evening)
         if now.timeIntervalSince(lastJournal) > 15 * 60 { lastJournal = now; Task { _ = await p.journalToday(now: now) } }
-        if p.settings.morningBrief, d.string(forKey: "briefMorning") != key, let wake = Day.at(now, p.dayStart), now >= wake,
+        if p.settings.morningBrief, d.string(forKey: "briefMorning") != key, !Day.beforeWake(now), let wake = Day.at(now, p.dayStart), now >= wake,
            Calendar.current.component(.hour, from: now) < 14, AppUsage.secondsIdle() < 120 || now.timeIntervalSince(wake) > 45 * 60 {
             d.set(key, forKey: "briefMorning")
             Task { await build(.morning, planner: p, now: now, post: true) }
@@ -358,8 +367,8 @@ enum Briefs {
             d.set(key, forKey: "briefShown")
             DispatchQueue.main.async { NSWorkspace.shared.open(URL(string: "plain://brief")!) }
         }
-        if d.bool(forKey: "eveningBriefOff") == false, d.string(forKey: "briefEvening") != key, let at = eveningTime(p, on: now), now >= at {
-            d.set(key, forKey: "briefEvening")
+        if d.bool(forKey: "eveningBriefOff") == false, d.string(forKey: "briefEvening") != eveningKey, let at = eveningTime(p, on: evening), now >= at {
+            d.set(eveningKey, forKey: "briefEvening")
             Task { await build(.evening, planner: p, now: now, post: true) }
         }
     }

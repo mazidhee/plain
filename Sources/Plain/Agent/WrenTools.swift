@@ -930,7 +930,9 @@ enum WrenTools {
             return .done("The class channel is \(a.s("name"))")
         },
         WrenTool(name: "brief", summary: "Build the morning or evening brief now and show it.", args: [("kind", "morning or evening")]) { p, a in
-            let b = await Briefs.build(a.s("kind").lowercased().hasPrefix("e") ? .evening : .morning, planner: p, post: false)
+            guard let b = await Briefs.build(a.s("kind").lowercased().hasPrefix("e") ? .evening : .morning, planner: p, post: false) else {
+                return .read("It's still last night (before the \(Day.ownerWake) wake-up), so there's no morning brief yet. The evening brief covers the day that's ending.")
+            }
             return .read(b.text)
         },
         WrenTool(name: "add_routine", summary: "Add something regular to the user's days (push-ups, meditation, a run).",

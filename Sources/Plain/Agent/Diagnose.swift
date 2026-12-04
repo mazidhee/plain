@@ -193,11 +193,11 @@ enum Diagnose {
 
         // Briefs.
         await step(log, "Morning brief", limit: 200) {
-            let b = await Briefs.build(.morning, planner: p, post: false)
+            guard let b = await Briefs.build(.morning, planner: p, post: false) else { return (true, "Not made before wake-up (\(Day.ownerWake)); it's still last night") }
             return (!b.sections.isEmpty, "\(b.sections.map { "\($0.title) \($0.lines.count)" }.joined(separator: ", ")) — \(ClaudeSessions.clean(b.lead, 120))")
         }
         await step(log, "Evening brief and carry-over list", limit: 120) {
-            let b = await Briefs.build(.evening, planner: p, post: false)
+            guard let b = await Briefs.build(.evening, planner: p, post: false) else { return (false, "No evening brief") }
             return (!b.sections.isEmpty, "\(b.sections.map { "\($0.title) \($0.lines.count)" }.joined(separator: ", ")); \(b.carry.count) to carry")
         }
         await step(log, "Habits and goals") {

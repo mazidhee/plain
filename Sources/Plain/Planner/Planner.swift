@@ -171,7 +171,9 @@ final class Planner: ObservableObject {
     private var titling: Set<String> = []
     @Published var routines: [Routine] { didSet { JSONFiles.save(routines, to: PlainPaths.file("routines.json")) } }
     /// Sleep, routines, food and training.
-    @Published var profile: WrenProfile { didSet { JSONFiles.save(profile, to: PlainPaths.file("profile.json")) } }
+    @Published var profile: WrenProfile { didSet { JSONFiles.save(profile, to: PlainPaths.file("profile.json")); Day.ownerWake = Self.wake(of: profile) } }
+    /// When the owner's day starts for briefs and reviews: the profile's wake-up, else 05:00.
+    static func wake(of p: WrenProfile) -> String { p.isEmpty ? "05:00" : p.wake }
     /// The agent's name, what it calls the user, how it talks and its voice.
     @Published var identity: AgentIdentity {
         didSet {
@@ -229,7 +231,9 @@ final class Planner: ObservableObject {
         let today = Day.key(Date())
         plan = store.load(today) ?? DayPlan(day: today)
         routines = JSONFiles.load([Routine].self, from: PlainPaths.file("routines.json")) ?? []
-        profile = JSONFiles.load(WrenProfile.self, from: PlainPaths.file("profile.json")) ?? WrenProfile()
+        let loadedProfile = JSONFiles.load(WrenProfile.self, from: PlainPaths.file("profile.json")) ?? WrenProfile()
+        profile = loadedProfile
+        Day.ownerWake = Self.wake(of: loadedProfile)
         identity = JSONFiles.load(AgentIdentity.self, from: PlainPaths.file("identity.json")) ?? AgentIdentity()
         mail = JSONFiles.load([MailItem].self, from: PlainPaths.file("mail.json")) ?? []
         loadChats()
