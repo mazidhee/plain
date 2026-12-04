@@ -228,7 +228,7 @@ extension Tidy {
         if !recent.isEmpty { kept.append("\(recent.count) changed in the last two days (maybe still in use): " + recent.prefix(10).joined(separator: ", ") + (recent.count > 10 ? ", …" : "")) }
         if !unfinished.isEmpty {
             kept.append("\(unfinished.count) unfinished download\(unfinished.count == 1 ? "" : "s")")
-            flags.append(.init(kind: "unfinished", files: unfinished, note: "Downloads that never finished. Plain leaves them; the owner can delete them."))
+            flags.append(.init(kind: "unfinished", files: unfinished, note: "Downloads that may never have finished. Plain leaves them; the owner can delete them. One that did finish can get its real name back with files_rename (it checks the file is whole first)."))
         }
         let subfolders = all.filter(\.folder).count
         if subfolders > 0 { kept.append("\(subfolders) folder\(subfolders == 1 ? "" : "s") already there, with everything in them") }

@@ -1052,6 +1052,27 @@ enum WrenTools {
                 return ToolResult(ok: true, text: text, step: "Undid the tidy of \(r.plan.name)")
             } catch { return .fail((error as? Tidy.Refusal)?.text ?? "\(error)") }
         },
+        WrenTool(name: "files_rename", summary: "Rename files in the owner's home folder, each in its own folder (a new name only, never a move). Never overwrites: a name already taken is skipped. Refuses Library, hidden folders and files, apps and symlinks. Writes an undo log (files_rename_undo). Common case: a finished download left as name.pdf.crdownload or name.pdf.download; leave out to and the suffix comes off, but only when the file's own bytes show a complete PDF, Word, Excel, PowerPoint or Pages file, zip or image.",
+                 args: [("items", "JSON array of {path, to?}: path like ~/Downloads/Offer.pdf.crdownload (or a full path in home), to the new file name in the same folder (leave out to take a .crdownload/.download suffix off)")], effect: .write) { _, a in
+            guard let items = Tidy.renameItems(a.raw["items"]), !items.isEmpty else { return .fail("Send items as a JSON array of {path, to}.") }
+            do {
+                let (r, renamed, skipped) = try Tidy.rename(items)
+                var text = renamed.isEmpty ? "Renamed nothing." : "Renamed \(renamed.count) file\(renamed.count == 1 ? "" : "s"):\n" + renamed.prefix(30).map { "- \(($0.from as NSString).lastPathComponent) → \(($0.to as NSString).lastPathComponent)" }.joined(separator: "\n")
+                if renamed.count > 30 { text += "\n- and \(renamed.count - 30) more" }
+                if !skipped.isEmpty { text += "\nSkipped \(skipped.count): " + skipped.prefix(15).joined(separator: "; ") }
+                if !renamed.isEmpty { text += "\nNothing was overwritten, moved or deleted. Undo with files_rename_undo {id: \"\(r.id)\"}." }
+                return ToolResult(ok: !renamed.isEmpty || skipped.isEmpty, text: text, step: "Renamed \(renamed.count) file\(renamed.count == 1 ? "" : "s")")
+            } catch { return .fail((error as? Tidy.Refusal)?.text ?? "\(error)") }
+        },
+        WrenTool(name: "files_rename_undo", summary: "Undo a files_rename: every file it renamed gets its old name back (when that name is still free).",
+                 args: [("id", "the rename's id")], effect: .write) { _, a in
+            do {
+                let (_, back, stuck) = try Tidy.undoRename(a.s("id"))
+                var text = "Gave \(back) file\(back == 1 ? "" : "s") back \(back == 1 ? "its" : "their") old name\(back == 1 ? "" : "s")."
+                if !stuck.isEmpty { text += "\nCouldn't undo \(stuck.count): " + stuck.prefix(15).joined(separator: "; ") }
+                return ToolResult(ok: true, text: text, step: "Undid the rename")
+            } catch { return .fail((error as? Tidy.Refusal)?.text ?? "\(error)") }
+        },
     ]
 }
 
