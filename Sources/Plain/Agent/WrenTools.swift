@@ -722,7 +722,7 @@ enum WrenTools {
                     ?? "\n  not downloaded to this Mac yet: call \(WhatsAppDownload.call(chat: chat, file: f.title, message: f.message)), then docs_read the path it returns")
             }.joined(separator: "\n"))
         },
-        WrenTool(name: "whatsapp_search", summary: "Search the text of all the user's WhatsApp chats and groups.",
+        WrenTool(name: "whatsapp_search", summary: "Search all the user's WhatsApp chats and groups: chat and contact names (a person's one-to-one chat, whatever its age, with its latest messages) and message text.",
                  args: [("text", "words to find"), ("days?", "how far back, default 30")]) { _, a in
             let since = Date().addingTimeInterval(-Double(a.int("days") ?? 30) * 86400)
             guard let hits = Channels.whatsappSearch(a.s("text"), since: since) else { return .fail("WhatsApp can't be read: Plain needs Full Disk Access.") }

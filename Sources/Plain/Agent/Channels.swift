@@ -100,15 +100,37 @@ enum Channels {
 
     /// Messages containing `text` across every chat since `since`, newest first: (chat, note).
     static func whatsappSearch(_ text: String, since: Date, limit: Int = 60) -> [(chat: String, note: Note)]? {
+        // Chats whose own name or a sender's name matches ("Dr Abiola, BofA") come first with their latest
+        // messages, whatever the date: a name lives in the chat list, not in the message text.
+        var named: [(chat: String, note: Note)] = []
+        if let chats = AppleMail.rows(whatsappDB, """
+            SELECT DISTINCT c.Z_PK FROM ZWACHATSESSION c
+            WHERE c.ZPARTNERNAME LIKE ? OR c.Z_PK IN (SELECT m.ZCHATSESSION FROM ZWAMESSAGE m WHERE m.ZPUSHNAME LIKE ?)
+            ORDER BY c.ZLASTMESSAGEDATE DESC LIMIT 8
+            """, ["%" + text + "%", "%" + text + "%"]) {
+            for c in chats where c.count == 1 {
+                let msgs = AppleMail.rows(whatsappDB, """
+                    SELECT IFNULL(c.ZPARTNERNAME,''), IFNULL(m.ZTEXT,''), m.ZMESSAGEDATE, IFNULL(m.ZFROMJID,''), m.ZISFROMME
+                    FROM ZWAMESSAGE m JOIN ZWACHATSESSION c ON c.Z_PK = m.ZCHATSESSION
+                    WHERE c.Z_PK = ? AND m.ZTEXT IS NOT NULL AND m.ZTEXT != ''
+                    ORDER BY m.ZMESSAGEDATE DESC LIMIT 6
+                    """, [c[0]]) ?? []
+                named += msgs.filter { $0.count == 5 }.map { r in
+                    (r[0], Note(app: "WhatsApp", from: r[4] == "1" ? "You" : r[3].components(separatedBy: "@").first ?? r[3], text: r[1], at: coreDate(r[2])))
+                }
+            }
+        }
         guard let rows = AppleMail.rows(whatsappDB, """
             SELECT IFNULL(c.ZPARTNERNAME,''), IFNULL(m.ZTEXT,''), m.ZMESSAGEDATE, IFNULL(m.ZFROMJID,''), m.ZISFROMME
             FROM ZWAMESSAGE m JOIN ZWACHATSESSION c ON c.Z_PK = m.ZCHATSESSION
             WHERE m.ZTEXT LIKE ? AND m.ZMESSAGEDATE > ?
             ORDER BY m.ZMESSAGEDATE DESC LIMIT \(limit)
             """, ["%" + text + "%", String(since.timeIntervalSinceReferenceDate)]) else { return nil }
-        return rows.filter { $0.count == 5 }.map { r in
-            (r[0], Note(app: "WhatsApp", from: r[4] == "1" ? "You" : r[3].components(separatedBy: "@").first ?? r[3], text: r[1], at: coreDate(r[2])))
+        let hits = rows.filter { $0.count == 5 }.map { r in
+            (chat: r[0], note: Note(app: "WhatsApp", from: r[4] == "1" ? "You" : r[3].components(separatedBy: "@").first ?? r[3], text: r[1], at: coreDate(r[2])))
         }
+        let seen = Set(named.map { "\($0.chat)|\($0.note.at.timeIntervalSince1970)" })
+        return named + hits.filter { !seen.contains("\($0.chat)|\($0.note.at.timeIntervalSince1970)") }
     }
 
     /// What came in across chats since `since` (not from the user), grouped by chat, busiest first.
