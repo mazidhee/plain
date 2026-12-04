@@ -36,6 +36,22 @@ struct DailyReport: Codable, Equatable {
     var made = Date()
 
     var keptBlocks: Int { blocks.filter { $0.status == .kept || $0.status == .ahead }.count }
+
+    /// The day in plain lines for the evening review: what got done, what slipped, where the time went.
+    static func reviewText(_ r: DailyReport) -> String {
+        var l = ["Day: \(r.day)"]
+        let kept = r.blocks.filter { $0.status == .kept || $0.status == .ahead }
+        let slipped = r.blocks.filter { $0.status == .missed || $0.status == .partly }
+        l.append("Done in Things: " + (r.thingsDone.isEmpty ? "nothing ticked off" : r.thingsDone.joined(separator: "; ")))
+        l.append("Blocks kept: " + (kept.isEmpty ? "none" : kept.map { "\($0.title) (\($0.done)/\($0.planned) min)" }.joined(separator: "; ")))
+        l.append("Blocks slipped: " + (slipped.isEmpty ? "none" : slipped.map { "\($0.title) at \(Day.hhmm($0.start)), \($0.status.rawValue), \($0.done)/\($0.planned) min" }.joined(separator: "; ")))
+        l.append("Focus \(r.focusMinutes) min of \(r.plannedFocus) planned; study \(r.studyMinutes) min")
+        l.append("At the Mac \(r.screenMinutes) min" + (r.first.map { ", \(Day.hhmm($0))" } ?? "") + (r.last.map { "–\(Day.hhmm($0))" } ?? "")
+                 + (r.apps.isEmpty ? "" : "; most in " + r.apps.prefix(4).map { "\($0.name) \($0.minutes) min" }.joined(separator: ", ")))
+        if !r.botRuns.isEmpty { l.append("Agents ran: " + r.botRuns.prefix(5).joined(separator: "; ")) }
+        if let n = r.note, !n.isEmpty { l.append("Saved review note: \(n)") }
+        return l.joined(separator: "\n")
+    }
 }
 
 extension Planner {

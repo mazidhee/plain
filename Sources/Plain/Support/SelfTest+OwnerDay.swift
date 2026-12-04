@@ -16,5 +16,14 @@ extension SelfTest {
         check(Day.key(Day.ownerDay(Day.at(fri, 6, 0))) == "2026-12-03", "owner day: follows the profile's wake-up")
         Day.ownerWake = saved
         check(Planner.wake(of: WrenProfile()) == "05:00", "owner day: no profile means a 05:00 wake-up")
+        // The evening review reads the day back: done, slipped and why, time spent.
+        var r = DailyReport(day: "2026-12-03")
+        r.thingsDone = ["Submit the baseline assessment"]
+        r.blocks = [.init(title: "ECN 453 reading", kind: "study", start: Day.at(fri, 10), planned: 60, done: 10, status: .missed),
+                    .init(title: "PRD review", kind: "work", start: Day.at(fri, 14), planned: 90, done: 90, status: .kept)]
+        r.screenMinutes = 300; r.apps = [.init(name: "Ardia", minutes: 120)]
+        let text = DailyReport.reviewText(r)
+        check(text.contains("Blocks slipped: ECN 453 reading at 10:00, missed, 10/60 min") && text.contains("PRD review (90/90 min)")
+              && text.contains("Submit the baseline assessment") && text.contains("Ardia 120 min"), "day review: done, slipped and time spent", text)
     }
 }

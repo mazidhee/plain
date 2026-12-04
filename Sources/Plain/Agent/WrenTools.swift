@@ -382,6 +382,14 @@ enum WrenTools {
             let today = await p.journalToday()
             return .read("Today so far: \(today.line)\n" + MacJournal.context(days: a.int("days") ?? 3))
         },
+        WrenTool(name: "day_review", summary: "How a day went, for the evening review: the plan's blocks kept, partly kept or missed (planned and done minutes), to-dos finished in Things, focus and study time, hours at the Mac and the main apps, and the saved review's note. Today (up past midnight, the day before) unless a day is given.",
+                 args: [("day?", "today, yesterday or YYYY-MM-DD; default the day being lived")]) { p, a in
+            let d: Date
+            if a.s("day").isEmpty || a.s("day").lowercased() == "today" { d = Day.ownerDay() }
+            else if let x = day(a.s("day")) { d = x } else { return .fail("I couldn't read the day \"\(a.s("day"))\".") }
+            let r = await p.report(for: d)
+            return .read(DailyReport.reviewText(r), step: "Looked back at \(Day.dayLabel(d))")
+        },
         WrenTool(name: "mail_waiting", summary: "Email waiting on the user (work and personal): who, what, why, any drafted reply, with ids. Refreshed first when older than 30 minutes; says when it was last checked.") { p, _ in
             let last = await MainActor.run { p.lastMailCheck }
             if Date().timeIntervalSince(last ?? .distantPast) > 30 * 60 {
