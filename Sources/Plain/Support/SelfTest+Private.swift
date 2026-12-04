@@ -19,7 +19,12 @@ extension SelfTest {
         try? Data(#"{"topics":["Acme Corp"," "]}"#.utf8).write(to: PrivateTopics.url)
         try? fm.setAttributes([.modificationDate: Date().addingTimeInterval(10)], ofItemAtPath: PrivateTopics.url.path)
         check(PrivateTopics.topics == ["Acme Corp"], "private: the file's list, blanks dropped", "\(PrivateTopics.topics)")
+        try? Data(#"{"topics":[{"topic":"BofA","allow":["TIS"]},"Bank of America",{"topic":"Acme"},"Zeta"]}"#.utf8).write(to: PrivateTopics.url)
+        try? fm.setAttributes([.modificationDate: Date().addingTimeInterval(15)], ofItemAtPath: PrivateTopics.url.path)
+        check(PrivateTopics.entries == [.init(topic: "BofA", allow: ["TIS"]), .init(topic: "Bank of America", allow: ["Career"]), .init(topic: "Acme", allow: []), .init(topic: "Zeta", allow: [])],
+              "private: {topic, allow} entries; a bare pre-filled topic keeps Career, others allow no one", "\(PrivateTopics.entries)")
         try? fm.removeItem(at: PrivateTopics.url)
+        check(PrivateTopics.entries == PrivateTopics.defaults.map { .init(topic: $0, allow: ["Career"]) }, "private: no file means the BofA topics with Career allowed", "\(PrivateTopics.entries)")
 
         PrivateTopics.override = PrivateTopics.defaults
         // Matching: whole words for words, substrings for addresses.
@@ -54,6 +59,22 @@ extension SelfTest {
         check(!ClaudeCLI.outgoing(prompt).contains("offer letter") && ClaudeCLI.outgoing(prompt).contains("Kenny"), "private: a background prompt leaves the topic out")
         check(PrivateTopics.$allowed.withValue(true) { ClaudeCLI.outgoing(prompt) } == prompt, "private: a direct question's prompt is whole")
 
+        // Per-topic agents: Career (by name, any case, or as a word in its name) sees BofA in its own
+        // work; TIS and Plain's own background work don't. Memory keeps none, even for Career.
+        check(PrivateTopics.$agent.withValue("Career") { PrivateTopics.redact(mail) == mail && PrivateTopics.keep("Dr Abiola", "BofA onboarding") }, "private: Career sees BofA")
+        check(PrivateTopics.$agent.withValue("career coach") { PrivateTopics.redact(mail) == mail }, "private: an agent named with Career in it sees it")
+        check(PrivateTopics.$agent.withValue("TIS") { PrivateTopics.redact(mail) != mail && !PrivateTopics.keep("BofA") && PrivateTopics.hides("BofA") }, "private: TIS doesn't see BofA")
+        check(PrivateTopics.$agent.withValue("Careers fair") { PrivateTopics.redact(mail) != mail }, "private: a name that only contains the word doesn't count")
+        check(PrivateTopics.$agent.withValue(nil) { PrivateTopics.redact(mail) != mail }, "private: background work doesn't see BofA")
+        check(PrivateTopics.$agent.withValue("Career") { ClaudeCLI.outgoing(prompt) } == prompt, "private: Career's prompt to Claude is whole")
+        check(PrivateTopics.$agent.withValue("TIS") { !ClaudeCLI.outgoing(prompt).contains("offer letter") }, "private: TIS's prompt to Claude leaves it out")
+        check(PrivateTopics.$agent.withValue("Career") { PrivateTopics.redactLines(mail) != mail && PrivateTopics.matches("BofA") && PrivateTopics.clean(["BofA x", "y"]) == ["y"] },
+              "private: stores redact every topic, even in Career's work")
+        let careerMemory = WrenMemory(url: fm.temporaryDirectory.appendingPathComponent("plain-private-career-\(UUID().uuidString).md"))
+        defer { try? fm.removeItem(at: careerMemory.url) }
+        PrivateTopics.$agent.withValue("Career") { careerMemory.learn(["Prefers mornings", "BofA onboarding starts 8 Dec"]) }
+        check(careerMemory.lines == ["Prefers mornings"], "private: memory keeps nothing private from Career's work", "\(careerMemory.lines)")
+
         // A harness call: only `_private: "allow"` opens it, and the key isn't passed on.
         func harnessStyle(_ args: [String: Any]) -> (Bool, [String: Any]) {
             var a = args
@@ -64,6 +85,13 @@ extension SelfTest {
         let (open2, _) = harnessStyle(["_private": "yes", "query": "BofA"])
         let (open3, _) = harnessStyle(["query": "BofA"])
         check(open1 && rest["_private"] == nil && !open2 && !open3, "private: only _private=allow opens a tool call")
+        func agentStyle(_ args: [String: Any]) -> (String?, [String: Any]) {
+            var a = args
+            let agent = a.removeValue(forKey: "_agent") as? String
+            return PrivateTopics.$agent.withValue(agent) { (PrivateTopics.agent, a) }
+        }
+        let (career, careerArgs) = agentStyle(["_agent": "Career", "query": "BofA"])
+        check(career == "Career" && careerArgs["_agent"] == nil && agentStyle(["query": "x"]).0 == nil, "private: _agent names the agent and isn't passed on")
 
         // Memory never keeps it, even when the owner asked.
         let dir = fm.temporaryDirectory.appendingPathComponent("plain-private-\(UUID().uuidString)", isDirectory: true)

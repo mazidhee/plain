@@ -405,11 +405,15 @@ final class Harness: ObservableObject {
         default:
             guard let p = planner, WrenTools.named(r.tool) != nil else { MCPBridge.answer(r.id, "No tool \(r.tool).", error: true); return }
             Task {
-                // Private topics are let through only when the app says the owner asked about one directly.
+                // Private topics are let through only when the app says the owner asked about one directly,
+                // or (those it allows) when the work is the named agent's.
                 var args = args
                 let open = args.removeValue(forKey: "_private") as? String == "allow"
+                let agent = args.removeValue(forKey: "_agent") as? String
                 let result = await ArdiaCLI.$sessionKey.withValue(args["_session"] as? String) {
-                    await PrivateTopics.$allowed.withValue(open) { await WrenTools.run(r.tool, args, planner: p) }
+                    await PrivateTopics.$agent.withValue(agent) {
+                        await PrivateTopics.$allowed.withValue(open) { await WrenTools.run(r.tool, args, planner: p) }
+                    }
                 }
                 MCPBridge.answer(r.id, result.text, error: !result.ok)
             }

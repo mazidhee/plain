@@ -110,7 +110,8 @@ enum ClaudeCLI {
          "--system-prompt", system]
     }
 
-    /// What may go to Claude: private topics are left out unless the owner asked about one directly.
+    /// What may go to Claude: private topics are left out unless the owner asked about one directly, or
+    /// the work is an agent's that the topic allows.
     static func outgoing(_ text: String) -> String { PrivateTopics.redact(text) }
 
     /// Runs one prompt and returns Claude's text.
@@ -143,7 +144,7 @@ enum ClaudeCLI {
         guard let bin = binary else { throw Failure.notInstalled }
         let prompt = outgoing(prompt), system = outgoing(system)
         // A file that names a private topic isn't handed over (Claude reads these files itself).
-        let paths = PrivateTopics.allowed ? paths : paths.filter { p in !PrivateTopics.matches(p) && !(Documents.rawText(p, limit: 20_000).map(PrivateTopics.matches) ?? false) }
+        let paths = PrivateTopics.allowed ? paths : paths.filter { p in !PrivateTopics.hides(p) && !(Documents.rawText(p, limit: 20_000).map(PrivateTopics.hides) ?? false) }
         guard !paths.isEmpty else { throw Failure.failed(PrivateTopics.marker) }
         let dirs = Array(Set(paths.map { ($0 as NSString).deletingLastPathComponent }))
         var args = ["-p", "--model", model, "--output-format", "json", "--tools", "Read", "--allowedTools", "Read", "--strict-mcp-config",

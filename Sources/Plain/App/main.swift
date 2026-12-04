@@ -203,9 +203,10 @@ if let bot = argument(after: "--mcp") {
         for r in MCPBridge.pending() {
             var raw = (try? JSONSerialization.jsonObject(with: Data(r.args.utf8)) as? [String: Any]) ?? [:]
             let open = raw.removeValue(forKey: "_private") as? String == "allow"
+            let agent = raw.removeValue(forKey: "_agent") as? String
             Task { [raw] in
                 let key = raw["_session"] as? String
-                let result = WrenTools.named(r.tool) == nil ? ToolResult.fail("No tool \(r.tool).") : await ArdiaCLI.$sessionKey.withValue(key) { await PrivateTopics.$allowed.withValue(open) { await WrenTools.run(r.tool, raw, planner: planner) } }
+                let result = WrenTools.named(r.tool) == nil ? ToolResult.fail("No tool \(r.tool).") : await ArdiaCLI.$sessionKey.withValue(key) { await PrivateTopics.$agent.withValue(agent) { await PrivateTopics.$allowed.withValue(open) { await WrenTools.run(r.tool, raw, planner: planner) } } }
                 MCPBridge.answer(r.id, result.text, error: !result.ok)
             }
         }
