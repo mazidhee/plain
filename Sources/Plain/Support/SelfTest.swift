@@ -29,6 +29,7 @@ enum SelfTest {
         tidyChecks()
         renameChecks()
         privateChecks()
+        aiBackendChecks()
         localOnlyChecks()
         claudeSessionChecks()
         planChecks()

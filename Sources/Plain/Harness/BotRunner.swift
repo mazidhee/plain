@@ -2,6 +2,24 @@ import Foundation
 
 /// One turn of a bot: a `claude -p` run with real tools, streaming what it does as it does it.
 /// Actions that need a yes come back to Plain through the `approve` MCP tool.
+///
+/// TODO(antigravity): bots still run on Claude Code (the owner's work login), not `agy`. The one-shot calls
+/// moved (ClaudeCLI), but a bot turn needs three things `agy -p` (1.5.25) can't give per run:
+/// - Asking first. Claude Code hands every action that needs a yes to `mcp__plain__approve`
+///   (--permission-prompt-tool), which is how Harness.approve reviews it and puts a card in front of the
+///   owner. agy has no such hook: in headless mode an action that would need approval is soft-denied, and
+///   its PreToolUse hooks load only from <workspace>/.agents/hooks.json or ~/.gemini/config/hooks.json,
+///   never from --settings.
+/// - The plain MCP server per run. --settings takes settings.json keys only (no mcpServers); servers come
+///   from ~/.gemini/config/mcp_config.json (global, every agy session) or <workspace>/.agents/mcp_config.json,
+///   and every bot shares ~/Plain Bots as its workspace while the server is started per bot (`--mcp <id>`),
+///   so two bots at once would overwrite each other's file.
+/// - The stream and tools differ (step_update/tool_info events, run_command/write_file/read_url names,
+///   --conversation instead of --resume, .agents/skills instead of .claude/skills), so describe/intent,
+///   rules and the risk checks would all need a second set.
+/// Moving needs a per-run workspace folder (with .agents/mcp_config.json and a PreToolUse hook that calls
+/// back into Plain for approval) and --add-dir for ~/Plain Bots; that hook path is unverified, so it isn't
+/// faked here.
 final class BotRunner {
     struct Outcome { var ok: Bool; var text: String; var cost: Double; var seconds: Int }
 
@@ -67,8 +85,8 @@ final class BotRunner {
     }
 
     func start(bot: Bot, prompt: String, system: String, model: String, resume: String?) {
-        guard let bin = ClaudeCLI.binary else {
-            end(Outcome(ok: false, text: ClaudeCLI.Failure.notInstalled.description, cost: 0, seconds: 0))
+        guard let bin = ClaudeCLI.claudeBinary else {
+            end(Outcome(ok: false, text: ClaudeCLI.Failure.notInstalled.description(for: .claude), cost: 0, seconds: 0))
             return
         }
         process.executableURL = URL(fileURLWithPath: bin)

@@ -54,7 +54,7 @@ enum CodeJobs {
 
     /// Starts the job and returns at once; the result arrives in the job file and a notification.
     static func start(title: String, folder: String, instruction: String, resume: ClaudeSessions.Session?, notify: @escaping (Job) -> Void) -> Result<Job, Failure> {
-        guard let bin = ClaudeCLI.binary else { return .failure(Failure(why: "Claude Code isn't installed.")) }
+        guard let bin = ClaudeCLI.claudeBinary else { return .failure(Failure(why: "Claude Code isn't installed.")) }
         let expanded = (folder as NSString).expandingTildeInPath
         var isDir: ObjCBool = false
         if !FileManager.default.fileExists(atPath: expanded, isDirectory: &isDir) {

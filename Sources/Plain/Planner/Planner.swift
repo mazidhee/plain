@@ -2181,14 +2181,16 @@ final class Planner: ObservableObject {
 
     /// An error as a person would say it; the details go to claude.log.
     static func plainError(_ error: Error) -> String {
+        let google = ClaudeCLI.backend == .antigravity
         switch error as? ClaudeCLI.Failure {
         case .badAnswer?: return "My answer came back in a shape I couldn't read. Say that again and I'll have another go."
-        case .limit?: return "Your Claude plan has hit its limit for now, so I can't answer until it resets."
-        case .notSignedIn?, .notInstalled?: return (error as? ClaudeCLI.Failure)?.description ?? "Claude Code isn't ready."
+        case .limit?: return "\(google ? "Your Google AI plan" : "Your Claude plan") has hit its limit for now, so I can't answer until it resets."
+        case .notSignedIn?, .notInstalled?: return (error as? ClaudeCLI.Failure)?.description ?? "\(ClaudeCLI.name) isn't ready."
         case .failed(let s)? where s.localizedCaseInsensitiveContains("authenticat") || s.localizedCaseInsensitiveContains("oauth") || s.localizedCaseInsensitiveContains("expired"):
-            return "My sign-in to your Claude plan expired. Open Terminal, type claude, sign in (or /login), then ask me again."
-        case .failed(let s)?: return "Claude stopped before answering\(s.isEmpty ? "" : " (\(s.prefix(120)))"). Try again in a moment."
-        case nil: return "Something went wrong reaching Claude. Try again in a moment."
+            return google ? "My sign-in to Antigravity expired. Open Terminal, type agy, sign in with your personal Google account, then ask me again."
+                : "My sign-in to your Claude plan expired. Open Terminal, type claude, sign in (or /login), then ask me again."
+        case .failed(let s)?: return "\(google ? "Gemini" : "Claude") stopped before answering\(s.isEmpty ? "" : " (\(s.prefix(120)))"). Try again in a moment."
+        case nil: return "Something went wrong reaching \(google ? "Gemini" : "Claude"). Try again in a moment."
         }
     }
 

@@ -34,7 +34,7 @@ extension SelfTest {
             p.thingsConfigured = { true }; p.thingsReachable = { nil }; p.tideProblem = { nil }
             p.browserStatus = { "Using Ardia." }
             p.accessibility = { true }; p.fullDiskAccess = { true }; p.automation = { _ in noErr }; p.speech = { .authorized }
-            p.claudeProblem = { .some(nil) }
+            p.claudeProblem = { .some(nil) }; p.aiBackend = { .antigravity }
             p.relayConfigured = { true }; p.relayStatus = { (now.addingTimeInterval(-120), nil) }
             p.freeBytes = { 120_000_000_000 }
             p.diagnose = { nil }
@@ -54,7 +54,7 @@ extension SelfTest {
 
         let good = run(healthy())
         let ids = Set(good.checks.map(\.id))
-        check(["mail", "whatsapp", "teams", "calendar", "things", "tide", "alarms", "browser", "claude", "imessage", "full-disk", "accessibility", "automation", "speech", "disk"].allSatisfy(ids.contains),
+        check(["mail", "whatsapp", "teams", "calendar", "things", "tide", "alarms", "browser", "antigravity", "imessage", "full-disk", "accessibility", "automation", "speech", "disk"].allSatisfy(ids.contains),
               "health: every source, capability and permission is checked", "\(ids.sorted())")
         check(good.checks.allSatisfy { $0.status == .ok && $0.fix == nil && $0.lastOK == now }, "health: all fine is all ok, with no fix and lastOK now",
               good.checks.filter { $0.status != .ok }.map { "\($0.id): \($0.detail)" }.joined(separator: "; "))
@@ -85,15 +85,22 @@ extension SelfTest {
         odd.thingsConfigured = { false }; odd.tideProblem = { "Tide refused the token." }
         odd.browserStatus = { "Ardia isn't open." }
         odd.automation = { $0 == "com.apple.mail" ? OSStatus(errAEEventNotPermitted) : OSStatus(procNotFound) }
-        odd.speech = { .notDetermined }; odd.claudeProblem = { .some("Claude Code isn't signed in.") }
+        odd.speech = { .notDetermined }; odd.claudeProblem = { .some(ClaudeCLI.Failure.notSignedIn.description(for: .antigravity)) }
         odd.relayConfigured = { false }; odd.freeBytes = { 6_000_000_000 }
         let o = run(odd)
         check(status(o, "mail")?.status == .degraded && status(o, "mail")?.detail.contains("Mail isn't open") == true, "health: Mail not syncing is degraded")
         check(status(o, "calendar")?.status == .down && status(o, "calendar")?.link?.contains("Privacy_Calendars") == true, "health: write-only Calendar is down")
         check(status(o, "alarms")?.status == .down && status(o, "things")?.status == .down && status(o, "tide")?.status == .down, "health: Reminders off, Things API off and Tide refused are down")
         check(status(o, "automation")?.status == .down && status(o, "automation")?.detail.contains("Mail") == true, "health: a refused Automation target is named")
-        check(status(o, "speech")?.status == .degraded && status(o, "claude")?.status == .down && status(o, "imessage")?.status == .off && status(o, "disk")?.status == .degraded,
-              "health: speech not asked, Claude signed out, no relay and low disk")
+        check(status(o, "speech")?.status == .degraded && status(o, "antigravity")?.status == .down && status(o, "imessage")?.status == .off && status(o, "disk")?.status == .degraded,
+              "health: speech not asked, Antigravity signed out, no relay and low disk")
+        var spent = healthy(); spent.claudeProblem = { .some(ClaudeCLI.Failure.limit("It resets 9:00 PM.").description(for: .antigravity)) }
+        let sp = run(spent)
+        check(status(sp, "antigravity")?.status == .degraded && status(sp, "antigravity")?.fix?.contains("reset") == true, "health: a spent Google quota is degraded, not down")
+        var onClaude = healthy(); onClaude.aiBackend = { .claude }; onClaude.claudeProblem = { .some("Claude Code isn't signed in.") }
+        let oc = run(onClaude)
+        check(status(oc, "claude")?.status == .down && status(oc, "claude")?.label == "Claude Code login" && status(oc, "antigravity") == nil,
+              "health: with Claude chosen in ai.json, Claude Code's login is checked instead")
 
         // One scheduler: rituals become cron lines, and the engine stays off while the server owns them.
         check(EngineJobs.cron(BotRoutine.Schedule.parse("sun 18:00")!) == "0 18 * * 0", "scheduler: Sundays 18:00 is 0 18 * * 0")

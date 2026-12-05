@@ -73,6 +73,8 @@ struct HealthProbes {
     }
     var speech: () -> SFSpeechRecognizerAuthorizationStatus = { SFSpeechRecognizer.authorizationStatus() }
     var claudeProblem: () async -> String?? = { await ClaudeCLI.status() }
+    /// Which plan the model calls go to (ai.json): the login check follows it.
+    var aiBackend: () -> AIBackend = { ClaudeCLI.backend }
     var relayConfigured: () -> Bool = { RelayLink.config != nil }
     var relayStatus: () -> (seen: Date, problem: String?)? = { RelayLink.status.map { ($0.seen, $0.problem) } }
     var freeBytes: () -> Int64? = {
@@ -230,11 +232,22 @@ enum Health {
             add("browser", "Browser control", "capability", .down, browser.prefix(200) + "", fix: "In Ardia, turn on Settings › Let the ardia command control Ardia (in Dia: chrome://inspect/#remote-debugging).")
         }
 
-        // Claude Code, signed in with the owner's plan.
-        switch await pr.claudeProblem() {
-        case .some(nil): add("claude", "Claude Code login", "system", .ok, "Signed in with your Claude plan.")
-        case .some(.some(let problem)): add("claude", "Claude Code login", "system", .down, problem, fix: "Run claude in Terminal and sign in with your Claude account.")
-        case .none: add("claude", "Claude Code login", "system", .degraded, "Claude Code's login status couldn't be read.", fix: "Run claude in Terminal to check it starts.")
+        // The plan Plain thinks with: Antigravity on the owner's Google AI plan, or Claude Code when chosen.
+        if pr.aiBackend() == .antigravity {
+            switch await pr.claudeProblem() {
+            case .some(nil): add("antigravity", "Antigravity login", "system", .ok, "Signed in with your Google AI plan, with quota left.")
+            case .some(.some(let problem)):
+                let spent = problem.localizedCaseInsensitiveContains("limit")
+                add("antigravity", "Antigravity login", "system", spent ? .degraded : .down, problem,
+                    fix: spent ? "Wait for the reset, or switch to a lighter model in Settings." : "Run agy in Terminal and sign in with your personal Google account.")
+            case .none: add("antigravity", "Antigravity login", "system", .degraded, "Antigravity's login status couldn't be read.", fix: "Run agy in Terminal to check it starts.")
+            }
+        } else {
+            switch await pr.claudeProblem() {
+            case .some(nil): add("claude", "Claude Code login", "system", .ok, "Signed in with your Claude plan.")
+            case .some(.some(let problem)): add("claude", "Claude Code login", "system", .down, problem, fix: "Run claude in Terminal and sign in with your Claude account.")
+            case .none: add("claude", "Claude Code login", "system", .degraded, "Claude Code's login status couldn't be read.", fix: "Run claude in Terminal to check it starts.")
+            }
         }
 
         // iMessage channel (the relay user).
@@ -317,7 +330,7 @@ enum Health {
 
     static var tools: [WrenTool] {
         [
-            WrenTool(name: "health", summary: "Health of every source and capability: Mail, WhatsApp, Teams, Calendar, Things, Tide, phone alarms, browser control, Claude Code login, the iMessage channel, Full Disk Access, Accessibility, Automation, Speech Recognition and disk space. Each has status ok, degraded, down or off, detail, lastOK, and a one-line fix with a System Settings link. Cheap and read-only. Returns JSON {checkedAt, checks}.",
+            WrenTool(name: "health", summary: "Health of every source and capability: Mail, WhatsApp, Teams, Calendar, Things, Tide, phone alarms, browser control, the AI login (Antigravity, or Claude Code when chosen), the iMessage channel, Full Disk Access, Accessibility, Automation, Speech Recognition and disk space. Each has status ok, degraded, down or off, detail, lastOK, and a one-line fix with a System Settings link. Cheap and read-only. Returns JSON {checkedAt, checks}.",
                      args: [("fresh?", "true to check now instead of the last report (at most 15 minutes old)")]) { p, a in
                 let report: HealthReport
                 if !a.bool("fresh", default: false), let r = load(), Date().timeIntervalSince(r.checkedAt) < every { report = r }
