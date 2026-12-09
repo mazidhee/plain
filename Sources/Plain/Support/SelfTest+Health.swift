@@ -31,7 +31,7 @@ extension SelfTest {
             p.whatsappNewest = { .some(now.addingTimeInterval(-60)) }
             p.notificationsReadable = { true }; p.teamsInstalled = { true }
             p.calendarAccess = { .fullAccess }; p.remindersAccess = { .fullAccess }
-            p.thingsConfigured = { true }; p.thingsReachable = { nil }; p.tideProblem = { nil }
+            p.thingsConfigured = { true }; p.thingsReachable = { nil }; p.tideProblem = { nil }; p.tideOpen = { true }
             p.browserStatus = { "Using Ardia." }
             p.accessibility = { true }; p.fullDiskAccess = { true }; p.automation = { _ in noErr }; p.speech = { .authorized }
             p.claudeProblem = { .some(nil) }; p.aiBackend = { .antigravity }
@@ -94,6 +94,10 @@ extension SelfTest {
         check(status(o, "automation")?.status == .down && status(o, "automation")?.detail.contains("Mail") == true, "health: a refused Automation target is named")
         check(status(o, "speech")?.status == .degraded && status(o, "antigravity")?.status == .down && status(o, "imessage")?.status == .off && status(o, "disk")?.status == .degraded,
               "health: speech not asked, Antigravity signed out, no relay and low disk")
+        var closed = healthy(); closed.tideProblem = { TideAPI.Failure.notRunning.description }; closed.tideOpen = { false }
+        check(status(run(closed), "tide")?.status == .off, "health: Tide simply closed is off, not an alert")
+        var stuck = healthy(); stuck.tideProblem = { TideAPI.Failure.notRunning.description }; stuck.tideOpen = { true }
+        check(status(run(stuck), "tide")?.status == .down, "health: Tide open but not answering is down")
         var spent = healthy(); spent.claudeProblem = { .some(ClaudeCLI.Failure.limit("It resets 9:00 PM.").description(for: .antigravity)) }
         let sp = run(spent)
         check(status(sp, "antigravity")?.status == .degraded && status(sp, "antigravity")?.fix?.contains("reset") == true, "health: a spent Google quota is degraded, not down")

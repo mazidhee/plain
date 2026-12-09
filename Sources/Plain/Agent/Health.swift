@@ -49,6 +49,8 @@ struct HealthProbes {
     var tideProblem: () async -> String? = {
         do { _ = try await TideAPI.summary(days: 1); return nil } catch { return "\(error)" }
     }
+    /// Whether the Tide app is open. Closed is the owner's choice, not a breakage: plans use its last data.
+    var tideOpen: () -> Bool = { !NSRunningApplication.runningApplications(withBundleIdentifier: "app.tide.study").isEmpty }
     var browserStatus: () -> String = { Browser.status() }
     var accessibility: () -> Bool = { AXIsProcessTrusted() }
     /// Full Disk Access as Plain uses it: Mail's or WhatsApp's database opens. (TCC.db itself stays
@@ -206,7 +208,10 @@ enum Health {
         }
 
         // Tide.
-        if let problem = await pr.tideProblem() {
+        let tide = await pr.tideProblem()
+        if let problem = tide, problem == TideAPI.Failure.notRunning.description, !pr.tideOpen() {
+            add("tide", "Tide", "source", .off, "Tide is closed, so study data is from when it was last open.", fix: "Open Tide when you study.")
+        } else if let problem = tide {
             add("tide", "Tide", "source", .down, "Tide's study API didn't answer: \(problem.prefix(120))", fix: "Open Tide; if the token changed, paste it again from Tide › Settings › Tools.")
         } else {
             add("tide", "Tide", "source", .ok, "Study data reads.")
