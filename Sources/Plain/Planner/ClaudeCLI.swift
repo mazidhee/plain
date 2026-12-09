@@ -391,7 +391,7 @@ enum ClaudeCLI {
     static func agyFailure(_ text: String) -> Failure? {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return nil }
-        if t.range(of: #"RESOURCE_EXHAUSTED|quota|\b429\b|exhausted your|rate.?limit|limit (is )?(reached|exceeded)|limit remaining[^\n]*\b0%"#,
+        if t.range(of: #"RESOURCE_EXHAUSTED|quota|credits? balance is too low|out of (AI )?credits|\b429\b|exhausted your|rate.?limit|limit (is )?(reached|exceeded)|limit remaining[^\n]*\b0%"#,
                    options: [.regularExpression, .caseInsensitive]) != nil { return .limit(String(t.prefix(300))) }
         if t.range(of: #"authentication (required|failed)|not (logged|signed) in|log ?in|sign ?in|unauthenticated|oauth"#,
                    options: [.regularExpression, .caseInsensitive]) != nil { return .notSignedIn }

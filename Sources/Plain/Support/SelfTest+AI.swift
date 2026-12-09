@@ -151,6 +151,8 @@ extension SelfTest {
         setenv("PLAIN_AGY", dir.appendingPathComponent("missing-agy").path, 1)
         check(failure(ask("ok")) == .notInstalled && ClaudeCLI.Failure.notInstalled.description.contains("Antigravity"), "ai: no agy is notInstalled")
         setenv("PLAIN_AGY", agy.path, 1)
+        check(ClaudeCLI.agyFailure("⚠ Your AI credits balance is too low to continue.").map { if case .limit = $0 { return true } else { return false } } == true,
+              "ai: spent Antigravity credits are a spent plan")
         check(ClaudeCLI.agyFailure("Print mode: not logged in and no controlling terminal; cannot complete interactive login") == .notSignedIn
               && ClaudeCLI.agyFailure("429 Too Many Requests: rate limit") != nil && ClaudeCLI.agyFailure("model is busy") == nil,
               "ai: agy's own words for signed out and quota")
