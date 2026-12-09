@@ -281,7 +281,7 @@ struct WorkspaceSidebar: View {
     }
 
     private var moreDestinations: [Destination] {
-        let needsCount = NeedsYouPage.badgeCount()
+        let needsCount = NeedsYouPage.cachedBadgeCount()
         var items = [
             Destination(page: .brief, icon: "newspaper", title: "Brief", badge: nil),
             Destination(page: .needsYou, icon: "checkmark.shield", title: "Needs You", badge: needsCount == 0 ? nil : "\(needsCount)"),
