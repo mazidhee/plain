@@ -131,7 +131,8 @@ final class PlainDB {
         if let db { sqlite3_close_v2(db) }
     }
 
-    /// Re-opens if `PLAIN_DATA_DIR` changed (e.g. during self-tests).
+    /// Opens the database if an earlier open failed. The path is fixed when the store is made
+    /// (`shared` reads `PLAIN_DATA_DIR` once), so a later change to it isn't picked up here.
     private func ensureOpen() -> OpaquePointer? {
         if let db { return db }
         open()
@@ -620,7 +621,14 @@ final class PlainDB {
             let body = People.line(person) + (person.notes.isEmpty ? "" : "\n" + person.notes.joined(separator: "; "))
             indexDocument(docID: "person:\(person.id)", kind: "person", title: person.name, body: body, ref: person.id, updatedAt: person.lastTalked ?? Date())
         }
-        // Memory lines
+        // Memory lines: indexed by position, so clear the old ones first or lines memory no longer
+        // has (it shrank, or a line now names a private topic) stay searchable.
+        do {
+            lock.lock(); defer { lock.unlock() }
+            if let db = ensureOpen() {
+                exec(db, "DELETE FROM search_docs WHERE doc_id LIKE 'wrenmem:%'; DELETE FROM search_fts WHERE doc_id LIKE 'wrenmem:%';")
+            }
+        }
         for (i, line) in memoryLines.enumerated() {
             indexDocument(docID: "wrenmem:\(i)", kind: "memory", title: "Memory", body: line, ref: "wren-memory.md", updatedAt: Date())
         }
