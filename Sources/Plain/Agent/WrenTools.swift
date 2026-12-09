@@ -347,21 +347,23 @@ enum WrenTools {
             catch { return .fail("Things didn't take it: \(error)") }
         },
         WrenTool(name: "task_progress", summary: "How an agent's to-do in Things 4 is going, so the owner can follow it there: start (it's being worked on), ask (a question the owner answers in the task's thread; it shows as waiting on them), note (an update), or finish (done, with a one-line result; review true leaves it open as \"ready for your review\").",
-                 args: [("id", "the to-do's id"), ("step", "start, ask, note or finish"), ("text?", "the question, update or result"), ("review?", "true to leave it open for the owner to check")], effect: .write) { _, a in
+                 args: [("id", "the to-do's id"), ("step", "start, ask, note or finish"), ("text?", "the question, update or result"), ("review?", "true to leave it open for the owner to check"),
+                        ("agent?", "who is speaking, so Things shows their face: Plain, Work, School, Career")], effect: .write) { _, a in
             let id = a.s("id"), text = a.s("text")
+            let who: [String: Any] = a.s("agent").isEmpty ? [:] : ["agent": a.s("agent")]
             guard !id.isEmpty else { return .fail("Say which to-do (its id).") }
             let c = ThingsClient()
             do {
                 switch a.s("step").lowercased() {
-                case "start": try await c.request("POST", "tasks/\(id)/start", body: [:] as [String: Any]); return .done("Started it in Things.")
+                case "start": try await c.request("POST", "tasks/\(id)/start", body: who); return .done("Started it in Things.")
                 case "ask":
                     guard !text.isEmpty else { return .fail("Say the question.") }
-                    try await c.request("POST", "tasks/\(id)/comments", body: ["text": text, "kind": "question"]); return .done("Asked in Things; it's waiting on the owner.")
+                    try await c.request("POST", "tasks/\(id)/comments", body: who.merging(["text": text, "kind": "question"]) { $1 }); return .done("Asked in Things; it's waiting on the owner.")
                 case "note":
                     guard !text.isEmpty else { return .fail("Say the update.") }
-                    try await c.request("POST", "tasks/\(id)/comments", body: ["text": text, "kind": "update"]); return .done("Noted on the to-do.")
+                    try await c.request("POST", "tasks/\(id)/comments", body: who.merging(["text": text, "kind": "update"]) { $1 }); return .done("Noted on the to-do.")
                 case "finish":
-                    var body: [String: Any] = ["summary": text.isEmpty ? "Done." : text]
+                    var body: [String: Any] = who.merging(["summary": text.isEmpty ? "Done." : text]) { $1 }
                     if a.s("review").lowercased() == "true" { body["review"] = true }
                     try await c.request("POST", "tasks/\(id)/finish", body: body); return .done(body["review"] != nil ? "Ready for the owner's review in Things." : "Finished in Things.")
                 default: return .fail("step is start, ask, note or finish.")
