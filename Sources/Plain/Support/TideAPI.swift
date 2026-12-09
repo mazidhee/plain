@@ -113,7 +113,11 @@ enum TideAPI {
         var req = URLRequest(url: comps.url!, timeoutInterval: 5)
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         let data: Data, response: URLResponse
-        do { (data, response) = try await URLSession.shared.data(for: req) } catch { throw Failure.notRunning }
+        do { (data, response) = try await URLSession.shared.data(for: req) } catch {
+            // Tide is closed: the school facts (exam dates, deadlines, topics) are the ones it last gave.
+            if let kept = remembered(path), let value = try? decoder.decode(T.self, from: kept) { return value }
+            throw Failure.notRunning
+        }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         if status == 401 { throw Failure.badToken }
         if status == 404 { throw Failure.missing }
@@ -121,7 +125,28 @@ enum TideAPI {
             let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String
             throw Failure.other(msg ?? "Tide answered \(status).")
         }
-        do { return try decoder.decode(T.self, from: data) } catch { throw Failure.other("Tide's answer didn't parse: \(error)") }
+        do {
+            let value = try decoder.decode(T.self, from: data)
+            remember(path, data)
+            return value
+        } catch { throw Failure.other("Tide's answer didn't parse: \(error)") }
+    }
+
+    /// School facts change rarely, so Plain keeps Tide's last answer for them and plans with it while Tide
+    /// is closed (for up to 60 days). Study minutes and blocks are always asked fresh.
+    static let kept: Set<String> = ["school/exams", "school/deadlines", "school/topics"]
+    static let keptDays = 60.0
+    static func keptFile(_ path: String) -> URL { PlainPaths.file("tide-" + path.replacingOccurrences(of: "/", with: "-") + ".json") }
+    static func remember(_ path: String, _ data: Data) {
+        guard kept.contains(path) else { return }
+        try? data.write(to: keptFile(path), options: .atomic)
+    }
+    static func remembered(_ path: String, now: Date = Date()) -> Data? {
+        guard kept.contains(path) else { return nil }
+        let url = keptFile(path)
+        guard let at = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date,
+              now.timeIntervalSince(at) < keptDays * 86400 else { return nil }
+        return try? Data(contentsOf: url)
     }
 
     static func summary(days: Int, token: String? = Keychain.tideToken) async throws -> Summary {

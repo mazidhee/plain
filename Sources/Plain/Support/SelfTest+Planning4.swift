@@ -94,5 +94,14 @@ extension SelfTest {
         check((studyWeeks.last?.study ?? 0) > (studyWeeks.first?.study ?? 0), "p4: the last fortnight carries more")
         check(o.weeks.contains { $0.tone == "exams" } && o.weeks.contains { $0.tone == "ramp" }, "p4: the run-up and the exams are named")
         check(o.now.first?.contains("ECN 451") == true && o.milestones.contains { $0.contains("registration") }, "p4: where we are and the milestones")
+
+        // 6. Tide closed: its last exam dates are kept; study minutes aren't.
+        let examJSON = Data(#"{"exams":[{"course":"ECN 451","date":"2031-04-15"}]}"#.utf8)
+        TideAPI.remember("school/exams", examJSON)
+        TideAPI.remember("summary", Data("{}".utf8))
+        check(TideAPI.remembered("school/exams") == examJSON, "p4: Tide's last exam dates are kept for when it's closed")
+        check(TideAPI.remembered("summary") == nil, "p4: study minutes are never served stale")
+        check(TideAPI.remembered("school/exams", now: Date().addingTimeInterval(61 * 86400)) == nil, "p4: kept school facts expire after 60 days")
+        try? FileManager.default.removeItem(at: TideAPI.keptFile("school/exams"))
     }
 }
