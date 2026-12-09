@@ -108,7 +108,7 @@ enum FoodPlan {
         let oldest = Day.date(day).flatMap { Calendar.current.date(byAdding: .day, value: -3, to: $0) }.map(Day.key) ?? day
         let fresh = state.ready.filter { $0.left > 0 && $0.cooked >= oldest }
         if let pot = fresh.first(where: { $0.cooked < day }) ?? fresh.first(where: { $0.cooked == day && slot == "dinner" }) {
-            return Choice(title: "\(label) · \(pot.name) (leftover)", minutes: eatMinutes + 10, note: "From the pot cooked \(Day.date(pot.cooked).map(Day.dayLabel) ?? pot.cooked) · 10 min to warm")
+            return Choice(title: "\(label) · \(pot.name) (leftover)", minutes: eatMinutes + 10, note: (pot.cooked == day ? "From today's pot" : "From the pot cooked \(Day.date(pot.cooked).map { DateFormatter().weekdaySymbols[Calendar.current.component(.weekday, from: $0) - 1] } ?? pot.cooked)") + " · 10 min to warm")
         }
         let fits = options.filter { $0.when == "any" || $0.when == slot }
         let pool = fits.isEmpty ? options : fits
@@ -117,7 +117,11 @@ enum FoodPlan {
         let pick: Dish
         if busy >= 0.8 {
             pick = pool.filter { !$0.bought }.min { $0.cook < $1.cook }.flatMap { $0.cook <= 20 ? $0 : nil } ?? pool.first { $0.bought } ?? pool.min { $0.cook < $1.cook }!
-        } else if busy < 0.5, slot == "lunch", let pot = pool.filter({ $0.serves > 1 && !$0.bought }).min(by: { $0.cook < $1.cook }) {
+        } else if busy < 0.5, slot == "lunch", let pot = pool.filter({ $0.serves > 1 && !$0.bought }).sorted(by: { a, b in
+            // A different pot from the last one, then the quickest.
+            let ra = state.ready.contains { same(a.name, $0.name) }, rb = state.ready.contains { same(b.name, $0.name) }
+            return ra != rb ? !ra : a.cook < b.cook
+        }).first {
             pick = pot
         } else {
             let everyday = pool.filter { !$0.bought && $0.cook <= 30 }
@@ -129,6 +133,12 @@ enum FoodPlan {
         return Choice(title: "\(label) · \(pick.name)", minutes: eatMinutes + pick.cook, note: "\(pick.cook) min to cook\(pot)")
     }
 
+    /// Two names for the same food: "Pot of jollof rice" and "Jollof rice and chicken".
+    static func same(_ a: String, _ b: String) -> Bool {
+        func key(_ s: String) -> String { s.lowercased().replacingOccurrences(of: "pot of ", with: "").split(separator: " ").first.map(String.init) ?? "" }
+        return !key(a).isEmpty && key(a) == key(b)
+    }
+
     /// After the plan: a pot chosen for a meal counts as cooked that day, so the following meals use it.
     static func cooked(_ choice: Choice, day: String, options: [Dish], into state: inout State) {
         guard let d = options.first(where: { choice.title.hasSuffix($0.name) }), d.serves > 1 else {
@@ -136,7 +146,8 @@ enum FoodPlan {
             return
         }
         state.ready.removeAll { $0.name == d.name }
-        state.ready.append(.init(name: d.name.replacingOccurrences(of: "Pot of ", with: ""), cooked: day, left: d.serves - 1))
+        let name = d.name.replacingOccurrences(of: "Pot of ", with: "")
+        state.ready.append(.init(name: name.prefix(1).uppercased() + name.dropFirst(), cooked: day, left: d.serves - 1))
     }
 
     /// Pots on plans of the last three days that went ahead (started, ticked or simply past) count as cooked.
