@@ -361,7 +361,8 @@ extension Planner {
                 }
                 r.tasks.append(.init(id: "things-\(t.id)", title: t.title, kind: kind, minutes: RangePlanner.pad(est, rules),
                                      notBefore: t.startDate, deadline: due, priority: overdue || t.isUrgent ? 1 : t.isImportant ? 2 : 3,
-                                     splittable: est > rules.maxChunk, thingsID: t.id, reason: why.isEmpty ? "Open in Things" : why.joined(separator: " · "),
+                                     splittable: est > rules.maxChunk, thingsID: t.id, byTime: RangePlanner.byTime(t.title),
+                                     reason: why.isEmpty ? "Open in Things" : why.joined(separator: " · "),
                                      source: "things", due: due.map { $0 <= cal.date(byAdding: .day, value: 1, to: to)! } ?? false))
             }
             if !skippedDone.isEmpty {

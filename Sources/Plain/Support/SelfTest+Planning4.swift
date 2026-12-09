@@ -95,7 +95,17 @@ extension SelfTest {
         check(o.weeks.contains { $0.tone == "exams" } && o.weeks.contains { $0.tone == "ramp" }, "p4: the run-up and the exams are named")
         check(o.now.first?.contains("ECN 451") == true && o.milestones.contains { $0.contains("registration") }, "p4: where we are and the milestones")
 
-        // 6. Tide closed: its last exam dates are kept; study minutes aren't.
+        // 6. A to-do named for the morning is placed in the morning; oats are never dinner.
+        check(RangePlanner.byTime("Morning workout · 15 min: speed maths") == "12:00" && RangePlanner.byTime("Final year projects") == nil, "p4: a morning to-do is due by noon")
+        var mt = RangePlanner.Task(id: "m", title: "Morning workout", kind: .study, minutes: 20, reason: "", source: "things")
+        mt.byTime = "12:00"
+        let busyMorning = (7..<12).map { RangePlanner.Fixed(title: "Busy \($0)", start: at($0), end: at($0 + 1), kind: .class) }
+        let mp = RangePlanner.place([mt], fixed: busyMorning.filter { $0.start != at(8) }, frames: [frame], rules: rules)
+        check(mp.blocks.first { $0.taskID == "m" }.map { $0.end <= at(12) } ?? false, "p4: the morning to-do lands before noon", mp.blocks.map { "\($0.title) \(Day.hhmm($0.start))" }.joined(separator: ", "))
+        let dinners = (0..<6).map { FoodPlan.choose(slot: "dinner", day: Day.key(day), busy: 0.5, state: FoodPlan.State(), options: FoodPlan.options(profile: { var p = WrenProfile(); p.pantry = ["Oats", "Bread", "Eggs"]; return p }(), timeZone: "Africa/Lagos"), eatMinutes: 20, rotation: $0).title }
+        check(!dinners.contains { $0.contains("Oats") }, "p4: oats aren't dinner", dinners.joined(separator: " | "))
+
+        // 7. Tide closed: its last exam dates are kept; study minutes aren't.
         let examJSON = Data(#"{"exams":[{"course":"ECN 451","date":"2031-04-15"}]}"#.utf8)
         TideAPI.remember("school/exams", examJSON)
         TideAPI.remember("summary", Data("{}".utf8))

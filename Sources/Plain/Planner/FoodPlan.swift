@@ -54,7 +54,7 @@ enum FoodPlan {
                 .init(name: "Fried plantain and eggs", cook: 20, needs: ["plantain"], when: "dinner"),
                 .init(name: "Yam and egg sauce", cook: 30, needs: ["yam"]),
                 .init(name: "Bread and egg, with tea", cook: 10, needs: ["bread"], when: "dinner"),
-                .init(name: "Oats with banana", cook: 5, needs: ["oat"], when: "dinner"),
+                .init(name: "Oats with banana", cook: 5, needs: ["oat"], when: "breakfast"),
                 .init(name: "Pot of jollof rice", cook: 50, needs: ["rice"], when: "lunch", serves: 3),
                 .init(name: "Pot of rice and stew", cook: 60, needs: ["rice"], when: "lunch", serves: 4),
                 .init(name: "Buy rice and beans or a plate from the buka", cook: 0, bought: true),
@@ -63,7 +63,7 @@ enum FoodPlan {
         return [
             .init(name: "Pasta with eggs", cook: 20, needs: ["pasta", "spaghetti"], when: "lunch"),
             .init(name: "Eggs on toast", cook: 10, needs: ["bread"], when: "dinner"),
-            .init(name: "Oats with banana", cook: 5, needs: ["oat"]),
+            .init(name: "Oats with banana", cook: 5, needs: ["oat"], when: "breakfast"),
             .init(name: "Rice bowl", cook: 30, needs: ["rice"], serves: 2),
             .init(name: "Buy something simple nearby", cook: 0, bought: true),
         ]

@@ -122,6 +122,8 @@ enum RangePlanner {
         var link: String?
         var thingsID: String?
         var course: String?
+        /// Done by this time of day ("12:00"): a to-do the owner named for a part of the day ("Morning workout").
+        var byTime: String?
         var reason: String
         /// things, study, tide, mail, school, routine.
         var source: String
@@ -217,6 +219,11 @@ enum RangePlanner {
     static func pad(_ minutes: Int, _ rules: Rules) -> Int { Int((Double(minutes) * (1 + rules.pad) / 5).rounded(.up)) * 5 }
 
     /// The hours a kind may use on a frame's day.
+    /// When a to-do the owner named for the morning ("Morning workout") has to be done by.
+    static func byTime(_ title: String) -> String? {
+        title.range(of: #"\b(morning|breakfast|sunrise)\b"#, options: [.regularExpression, .caseInsensitive]) != nil ? "12:00" : nil
+    }
+
     static func window(_ b: Bucket, _ f: Frame, _ r: Rules) -> (Date, Date)? {
         let (from, to): (String, String)
         switch b {
@@ -313,7 +320,7 @@ enum RangePlanner {
         func room(_ t: Task) -> Int {
             days(for: t).reduce(0) { sum, f in
                 guard let (wl, wh) = window(bucket(t.kind), f, r) else { return sum }
-                let a = max(wl, t.notBefore ?? wl), b = min(wh, t.deadline ?? wh)
+                let a = max(wl, t.notBefore ?? wl), b = min(wh, t.deadline ?? wh, t.byTime.flatMap { Day.at(f.day, $0) } ?? wh)
                 guard b > a else { return sum }
                 let capLeft = cap(bucket(t.kind), on: f.day, r, examFrom: examFrom, light: f.light) - (load[Day.key(f.day)]?[bucket(t.kind)] ?? 0)
                 return sum + min(max(0, capLeft), free(a, b).reduce(0) { $0 + mins($1.0, $1.1) })
@@ -371,7 +378,7 @@ enum RangePlanner {
                 guard (partsOn["\(pick.id)|\(key)"] ?? 0) < (pick.splittable ? r.maxPartsPerDay : 1),
                       let (wl, wh) = window(b, f, r) else { continue }
                 let capLeft = cap(b, on: f.day, r, examFrom: examFrom, light: f.light) - (load[key]?[b] ?? 0)
-                let lo = max(wl, pick.notBefore ?? wl), hi = min(wh, pick.deadline ?? wh)
+                let lo = max(wl, pick.notBefore ?? wl), hi = min(wh, pick.deadline ?? wh, pick.byTime.flatMap { Day.at(f.day, $0) } ?? wh)
                 guard hi > lo else { continue }
                 let maxC = pick.splittable ? r.maxChunk : want
                 let minC = pick.splittable ? min(r.minChunk, want) : want
