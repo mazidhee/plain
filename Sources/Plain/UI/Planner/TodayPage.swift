@@ -15,7 +15,7 @@ struct TodayPage: View {
         let blocks = planner.blocks.filter { $0.state != .removed }
         let slip = isToday ? IntraDayRipple.detect(
             plan: planner.pending ?? planner.plan,
-            fixed: [],
+            fixed: planner.events.filter(\.busy).map { ($0.start, $0.end) },
             now: model.now,
             windDown: Day.at(planner.day, 22, 30)
         ) : nil
