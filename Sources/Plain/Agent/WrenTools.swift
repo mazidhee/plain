@@ -1353,35 +1353,48 @@ enum WrenTools {
             return .done("Delegated task \(run.state.rawValue): \(run.title)",
                          "Task \(run.id) (\(run.title)) finished with state=\(run.state.rawValue).\n\(run.summary)")
         },
-        WrenTool(name: "reconcile_tasks", summary: "Check open Things 4 tasks against real completion evidence across the entire Mac and ALL coding agents (Sent Mail, GitHub PRs/comments, git & worktrees, Antigravity, Codex, Claude Code, Plain bots/subagents, browser, files). Automatically ticks off verified-done tasks (with 1-click Undo) when auto_tick=true so finished tasks are never scheduled again.",
-                 args: [("auto_tick?", "true (default) to auto-tick verified-done tasks in Things 4 with Undo; false to preview only"), ("days?", "lookback days, default 5"), ("format?", "json for structured app response; default words")], effect: .write) { p, a in
+        WrenTool(name: "reconcile_tasks", summary: "Check open Things 4 tasks against real completion evidence across the entire Mac and ALL coding agents (Sent Mail, GitHub PRs/comments, git & worktrees, Antigravity, Codex, Claude Code, Plain bots/subagents, browser, files). Only reports: it never ticks anything. Use reconcile_apply to tick the verified-done ones.",
+                 args: [("days?", "lookback days, default 5"), ("format?", "json for structured app response; default words")], effect: .read) { p, a in
             let todos = await MainActor.run { p.todos }
-            let autoTick = a.bool("auto_tick", default: true)
             let days = min(max(a.int("days") ?? 5, 1), 21)
-            let matches = await TaskReconciler.reconcile(todos: todos, planner: p, autoTick: autoTick, days: days)
-            if a.s("format") == "json" {
-                let enc = JSONEncoder()
-                enc.dateEncodingStrategy = .iso8601
-                let json = (try? enc.encode(matches)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
-                return .read(json)
-            }
-            guard !matches.isEmpty else {
-                return .read("Checked \(todos.count) open tasks across Sent Mail, GitHub PRs, git, Antigravity, Codex, Claude Code & browsers — none show completion evidence yet.")
-            }
-            let ticked = matches.filter(\.autoTicked)
-            let rest = matches.filter { !$0.autoTicked }
-            var lines: [String] = []
-            if !ticked.isEmpty {
-                lines.append("Auto-ticked in Things 4 (\(ticked.count), undoable in Needs You):")
-                lines += ticked.map { "✓ \($0.title) — \($0.reason)" }
-            }
-            if !rest.isEmpty {
-                lines.append("Detected work / likely done (\(rest.count)):")
-                lines += rest.map { "• [\($0.confidence.rawValue)] \($0.title) (id=\($0.todoID)) — \($0.reason)" }
-            }
-            return .done("Reconciled \(matches.count) task\(matches.count == 1 ? "" : "s") (\(ticked.count) auto-ticked)", lines.joined(separator: "\n"))
+            let matches = await TaskReconciler.reconcile(todos: todos, planner: p, autoTick: false, days: days)
+            return reconcileReport(matches, checked: todos.count, json: a.s("format") == "json")
+        },
+        WrenTool(name: "reconcile_apply", summary: "Tick off in Things 4 the open tasks reconcile_tasks finds verified done (with 1-click Undo in Needs You), so finished tasks are never scheduled again. Only verified_done tasks are ticked; likely_done and in_progress never are.",
+                 args: [("ids?", "Things task ids to tick, each only if it's verified_done; omit to tick every verified_done task"), ("days?", "lookback days, default 5"), ("format?", "json for structured app response; default words")],
+                 types: ["ids": .stringArray], effect: .write) { p, a in
+            let todos = await MainActor.run { p.todos }
+            let days = min(max(a.int("days") ?? 5, 1), 21)
+            let ids = a.list("ids")
+            let matches = await TaskReconciler.reconcile(todos: todos, planner: p, autoTick: true, ids: ids.isEmpty ? nil : Set(ids), days: days)
+            return reconcileReport(matches, checked: todos.count, json: a.s("format") == "json")
         },
     ]
+
+    /// reconcile_tasks' report (also reconcile_apply's): JSON matches, or the words callers parse.
+    static func reconcileReport(_ matches: [TaskReconciler.Match], checked: Int, json: Bool) -> ToolResult {
+        if json {
+            let enc = JSONEncoder()
+            enc.dateEncodingStrategy = .iso8601
+            let json = (try? enc.encode(matches)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
+            return .read(json)
+        }
+        guard !matches.isEmpty else {
+            return .read("Checked \(checked) open tasks across Sent Mail, GitHub PRs, git, Antigravity, Codex, Claude Code & browsers — none show completion evidence yet.")
+        }
+        let ticked = matches.filter(\.autoTicked)
+        let rest = matches.filter { !$0.autoTicked }
+        var lines: [String] = []
+        if !ticked.isEmpty {
+            lines.append("Auto-ticked in Things 4 (\(ticked.count), undoable in Needs You):")
+            lines += ticked.map { "✓ \($0.title) — \($0.reason)" }
+        }
+        if !rest.isEmpty {
+            lines.append("Detected work / likely done (\(rest.count)):")
+            lines += rest.map { "• [\($0.confidence.rawValue)] \($0.title) (id=\($0.todoID)) — \($0.reason)" }
+        }
+        return .done("Reconciled \(matches.count) task\(matches.count == 1 ? "" : "s") (\(ticked.count) auto-ticked)", lines.joined(separator: "\n"))
+    }
 
     // MARK: Planning 2.0
 
@@ -1576,6 +1589,7 @@ extension WrenTools {
         case "delegated_tasks": return "Checking delegated tasks"
         case "run_delegated_task": return "Running delegated Things 4 task"
         case "reconcile_tasks": return "Checking completed work across your agents, mail & PRs"
+        case "reconcile_apply": return "Ticking off finished tasks in Things"
         case "calibration": return "Checking your calibration"
         case "study_rebalance": return "Rebalancing your study week"
         case "morning_questions": return "Preparing morning check-in"

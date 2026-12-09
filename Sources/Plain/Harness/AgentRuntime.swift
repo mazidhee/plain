@@ -15,7 +15,7 @@ enum AgentRuntime {
     static func domain(of tool: String) -> ToolDomain {
         switch tool {
         case "get_day", "look_at_day", "list_todos", "tick_todo", "add_todo", "todo_update",
-             "delegated_tasks", "run_delegated_task", "reconcile_tasks",
+             "delegated_tasks", "run_delegated_task", "reconcile_tasks", "reconcile_apply",
              "search_everything", "open_loops", "track_loop", "resolve_loop", "recent_actions",
              "undo_action", "pending_approvals", "tool_search", "remember", "who_is", "remember_person":
             return .core

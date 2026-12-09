@@ -7,7 +7,7 @@ import Foundation
 /// Claude Code, Plain's own bots/delegated runs, Terminal, Browser, and Files — so Plain:
 /// 1. Knows when a task was ALREADY finished (by you OR by another agent/subagent),
 /// 2. Stops scheduling finished tasks onto your calendar,
-/// 3. Automatically ticks off `.verifiedDone` tasks in Things 4 (recording an Undo entry in `PlainDB`),
+/// 3. Ticks off `.verifiedDone` tasks in Things 4 when asked (`reconcile_apply`; an Undo entry in `PlainDB`),
 /// 4. Surfaces `.likelyDone` items in Tasks & Needs You for 1-click confirmation.
 enum TaskReconciler {
     enum Confidence: String, Codable, Comparable {
@@ -145,22 +145,34 @@ enum TaskReconciler {
             .sorted { a, b in a.confidence == b.confidence ? a.evidenceAt > b.evidenceAt : a.confidence > b.confidence }
     }
 
-    /// Auto-ticks `.verifiedDone` tasks in Things 4 (recording an undoable Tier-1 action in `PlainDB`),
-    /// and returns all matches found (split between auto-ticked and remaining suggestions).
+    /// With `autoTick`, ticks `.verifiedDone` tasks in Things 4 (only those in `ids` when given),
+    /// recording an undoable Tier-1 action in `PlainDB`; returns all matches found (split between
+    /// auto-ticked and remaining suggestions). Without it, only reports.
     @discardableResult
-    static func reconcile(todos: [PlannerTodo], planner: Planner, autoTick: Bool = true,
+    static func reconcile(todos: [PlannerTodo], planner: Planner, autoTick: Bool = false, ids: Set<String>? = nil,
                           days: Int = 5, corpus: [WorkEvidence.Hit]? = nil, now: Date = Date()) async -> [Match] {
-        var matches = scan(todos, days: days, corpus: corpus, now: now)
+        let matches = scan(todos, days: days, corpus: corpus, now: now)
         guard autoTick else { return matches }
-        var tickedAny = false
-        for i in matches.indices where matches[i].confidence == .verifiedDone {
+        let ticked = await tick(matches, only: ids, now: now) { try await planner.things.complete($0) }
+        if ticked.contains(where: \.autoTicked) {
+            WorkEvidence.invalidateCache()
+            _ = await planner.refreshTodos()
+        }
+        return ticked
+    }
+
+    /// Ticks the `.verifiedDone` matches (only those in `ids` when given) through `complete`,
+    /// recording each in the action journal with its Undo; nothing else is touched.
+    static func tick(_ matches: [Match], only ids: Set<String>? = nil, db: PlainDB = .shared, now: Date = Date(),
+                     complete: (String) async throws -> Void) async -> [Match] {
+        var matches = matches
+        for i in matches.indices where matches[i].confidence == .verifiedDone && (ids?.contains(matches[i].todoID) ?? true) {
             let m = matches[i]
             do {
-                try await planner.things.complete(m.todoID)
+                try await complete(m.todoID)
                 matches[i].autoTicked = true
-                tickedAny = true
-                PlainDB.shared.recordAction(
-                    tool: "reconcile_tasks",
+                db.recordAction(
+                    tool: "reconcile_apply",
                     tier: SafetyGate.Tier.reversibleWrite.rawValue,
                     summary: "Auto-ticked \"\(m.title)\" (\(m.sources.joined(separator: ", ")))",
                     argsJSON: SafetyGate.canonicalJSON(["todo_id": m.todoID, "reason": m.reason]),
@@ -172,10 +184,6 @@ enum TaskReconciler {
             } catch {
                 ClaudeCLI.log("reconcile auto-tick failed for \(m.title): \(error)")
             }
-        }
-        if tickedAny {
-            WorkEvidence.invalidateCache()
-            _ = await planner.refreshTodos()
         }
         return matches
     }
