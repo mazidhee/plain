@@ -4,3 +4,4 @@ build/
 *.xcodeproj
 .swiftpm/
 __pycache__/
+.claude/worktrees/

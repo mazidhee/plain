@@ -15,7 +15,7 @@ struct TodayPage: View {
         let blocks = planner.blocks.filter { $0.state != .removed }
         let slip = isToday ? IntraDayRipple.detect(
             plan: planner.pending ?? planner.plan,
-            fixed: [],
+            fixed: planner.events.filter(\.busy).map { ($0.start, $0.end) },
             now: model.now,
             windDown: Day.at(planner.day, 22, 30)
         ) : nil
@@ -262,7 +262,7 @@ struct WeekPlannerView: View {
         let start = cal.startOfDay(for: Date())
         let days = (0..<7).compactMap { cal.date(byAdding: .day, value: $0, to: start) }
         let prop = proposal.value
-        let loadsByDay = Dictionary(uniqueKeysWithValues: (prop?.days ?? []).map { ($0.day, $0) })
+        let loadsByDay = Dictionary((prop?.days ?? []).map { ($0.day, $0) }, uniquingKeysWith: { a, _ in a })
 
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {

@@ -151,6 +151,35 @@ extension SelfTest {
         let dismissed = [prTodo.id: now]
         check(TaskReconciler.assess(prTodo, against: syntheticCorpus, dismissed: dismissed) == nil,
               "p6: TaskReconciler respects user 'Not done' dismissal")
+
+        // 11. reconcile_tasks only reports; reconcile_apply ticks only verified-done tasks, each with an Undo.
+        check(WrenTools.named("reconcile_tasks")?.effect == .read && MCPBridge.readOnly("reconcile_tasks"),
+              "p6: reconcile_tasks only reads")
+        check(WrenTools.named("reconcile_apply")?.effect == .write && !MCPBridge.readOnly("reconcile_apply")
+              && AgentRuntime.domain(of: "reconcile_apply") == .core, "p6: reconcile_apply changes things and is in the core domain")
+        let slidesTodo = PlannerTodo(id: "r5", title: "Read Advanced Monetary Economics lecture slides")
+        let reconTodos = [assignmentTodo, prTodo, untouchedTodo, slidesTodo]
+        let reconPlanner = Planner(store: PlanStore(directory: tmp.appendingPathComponent("plans")), memory: WrenMemory(url: tmp.appendingPathComponent("mem.md")))
+        let reportOnly = wait { await TaskReconciler.reconcile(todos: reconTodos, planner: reconPlanner, corpus: syntheticCorpus, now: now) }
+        check(reportOnly.count == 3 && !reportOnly.contains(where: \.autoTicked)
+              && reportOnly.contains { $0.todoID == "r5" && $0.confidence != .verifiedDone },
+              "p6: reconciling without apply ticks nothing", "\(reportOnly)")
+        let report = WrenTools.reconcileReport(reportOnly, checked: reconTodos.count, json: false)
+        check(report.text.contains("Detected work / likely done (3):") && !report.text.contains("Auto-ticked")
+              && report.step == "Reconciled 3 tasks (0 auto-ticked)", "p6: the reconcile report keeps its words", report.text)
+
+        let completed = SyncBox<[String]>([])
+        let all = wait { await TaskReconciler.tick(reportOnly, db: tmpDB, now: now) { completed.value.append($0) } }
+        check(completed.value.sorted() == ["r1", "r2"] && all.filter(\.autoTicked).map(\.todoID).sorted() == ["r1", "r2"],
+              "p6: reconcile_apply ticks every verified-done task and nothing else", "\(completed.value)")
+        let journal = tmpDB.recentActions(limit: 10).filter { $0.tool == "reconcile_apply" }
+        check(journal.count == 2 && journal.allSatisfy { $0.inverseTool == "todo_update" && ($0.inverseArgsJSON ?? "").contains("\"state\":\"todo\"") },
+              "p6: each tick is in the action journal with its Undo", "\(journal)")
+
+        completed.value = []
+        let some = wait { await TaskReconciler.tick(reportOnly, only: ["r2", "r5", "r3"], db: tmpDB, now: now) { completed.value.append($0) } }
+        check(completed.value == ["r2"] && some.filter(\.autoTicked).map(\.todoID) == ["r2"],
+              "p6: reconcile_apply with ids ticks only the listed ones that are verified done", "\(completed.value)")
     }
 }
 

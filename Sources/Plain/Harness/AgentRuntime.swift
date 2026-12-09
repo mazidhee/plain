@@ -15,7 +15,7 @@ enum AgentRuntime {
     static func domain(of tool: String) -> ToolDomain {
         switch tool {
         case "get_day", "look_at_day", "list_todos", "tick_todo", "add_todo", "todo_update",
-             "delegated_tasks", "run_delegated_task", "reconcile_tasks",
+             "delegated_tasks", "run_delegated_task", "reconcile_tasks", "reconcile_apply",
              "search_everything", "open_loops", "track_loop", "resolve_loop", "recent_actions",
              "undo_action", "pending_approvals", "tool_search", "remember", "who_is", "remember_person":
             return .core
@@ -155,6 +155,9 @@ enum AgentRuntime {
         private let lock = NSLock()
         private var lineBuffer = Data()
         private var pendingResult: CheckedContinuation<[String: Any], Error>?
+        // Bumped for each request, so a timeout or Stop handler left over from an earlier round
+        // can only abort the request it was set up for.
+        private var generation = 0
         private var onDelta: ((String) -> Void)?
         private var conversationID: String?
         private var closed = false
@@ -199,13 +202,15 @@ enum AgentRuntime {
                 }
                 self.pendingResult = cont
                 self.onDelta = onDelta
+                self.generation += 1
+                let gen = self.generation
                 lock.unlock()
 
                 cancel?.onCancel { [weak self] in
-                    self?.abort(ClaudeCLI.Failure.failed("Stopped."))
+                    self?.abort(ClaudeCLI.Failure.failed("Stopped."), generation: gen)
                 }
                 DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { [weak self] in
-                    self?.abort(ClaudeCLI.Failure.failed("Antigravity took longer than \(Int(timeout)) seconds."))
+                    self?.abort(ClaudeCLI.Failure.failed("Antigravity took longer than \(Int(timeout)) seconds."), generation: gen)
                 }
 
                 let payload: [String: Any] = ["event": "user", "message": ["content": safe]]
@@ -262,8 +267,9 @@ enum AgentRuntime {
             }
         }
 
-        private func abort(_ error: Error) {
+        private func abort(_ error: Error, generation gen: Int) {
             lock.lock()
+            guard gen == generation else { lock.unlock(); return }
             let cont = pendingResult
             pendingResult = nil
             onDelta = nil

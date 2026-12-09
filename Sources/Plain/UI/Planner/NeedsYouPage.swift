@@ -40,6 +40,16 @@ struct NeedsYouPage: View {
         return pendingApprovals + pendingCaptures + awaitingDelegated
     }
 
+    /// `badgeCount()` worked out at most every 30 seconds (or again after the page reloads), so the
+    /// sidebar doesn't query SQLite and read two files every time it draws.
+    @MainActor static func cachedBadgeCount(now: Date = Date()) -> Int {
+        if let c = badgeCache, now.timeIntervalSince(c.at) < 30, now >= c.at { return c.count }
+        let n = badgeCount()
+        badgeCache = (n, now)
+        return n
+    }
+    @MainActor private static var badgeCache: (count: Int, at: Date)?
+
     var body: some View {
         let approvalTotal = approvals.value.count + captures.value.count + delegatedWaiting.value.count + doneMatches.value.count
         VStack(alignment: .leading, spacing: 0) {
@@ -507,6 +517,7 @@ struct NeedsYouPage: View {
     // MARK: - Actions
 
     private func reload() {
+        Self.badgeCache = nil
         let allApprovals = PlainDB.shared.listApprovals(status: nil, limit: 50)
         approvals.value = allApprovals.filter { $0.status == .pending }
         settled.value = allApprovals.filter { $0.status != .pending }

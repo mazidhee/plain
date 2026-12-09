@@ -10,14 +10,16 @@ func argument(after flag: String) -> String? {
 
 // Only these start something; anything else (like --help) prints the flags and exits, so a stray run
 // from a terminal never opens the old window or starts its own loops against the owner's real data.
-let knownFlags: Set<String> = ["--mcp", "--selftest", "--snapshot", "--engine", "--serve-tools"]
+let knownFlags: Set<String> = ["--mcp", "--selftest", "--snapshot", "--planner-snapshot", "--engine", "--serve-tools"]
 if args.count > 1, args.dropFirst().first.map({ $0.hasPrefix("-") && !knownFlags.contains($0) && !$0.hasPrefix("-NS") && !$0.hasPrefix("-Apple") }) == true {
     print("""
     Plain: native macOS personal agent and planner.
       (no flags)       launch Plain (window + menu bar)
+      --engine         run as the app's engine (started by Plain)
       --selftest       run the self-tests (use PLAIN_DATA_DIR)
       --mcp <bot>      serve Plain's tools over MCP stdio
       --snapshot <dir> render screenshots
+      --planner-snapshot <dir>  render the planner's screenshots
       --serve-tools    answer tool calls only, no loops (for tests; use PLAIN_DATA_DIR)
     """)
     exit(args.contains("--help") || args.contains("-h") ? 0 : 2)

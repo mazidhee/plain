@@ -92,7 +92,9 @@ extension SelfTest {
             later: [], study: [], sources: [], problems: [], fingerprint: "fp", summary: "test"
         )
         let tradeOffs = TradeOffEngine.options(for: fakeProp, rules: RangePlanner.Rules())
-        check(tradeOffs.count == 3 && tradeOffs[0].impact.contains("Wed"), "p3: trade-off engine produces 3 concrete options pointing to lighter day", "\(tradeOffs)")
+        // The label depends on the real date ("Wed 9 Dec", or "today"/"yesterday" around it), so compare with it.
+        let lighterLabel = Day.dayLabel(Day.date("2026-12-09")!)
+        check(tradeOffs.count == 3 && tradeOffs[0].impact.contains("to \(lighterLabel) "), "p3: trade-off engine produces 3 concrete options pointing to lighter day", "\(tradeOffs)")
 
         // 5. Interactive Morning Q&A & Personal Task Parsing ("I want to do the laundry today").
         let qs = MorningCheckIn.questions(day: day, fixedCount: 3, uncertainClasses: ["ECN 455"], studyShortfallMinutes: 120, overloaded: false, alreadyAnswered: "")

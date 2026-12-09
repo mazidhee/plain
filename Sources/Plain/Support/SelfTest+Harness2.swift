@@ -42,6 +42,10 @@ extension SelfTest {
         check(hits.count >= 2 && hits.contains { $0.kind == "daily_note" } && hits.contains { $0.kind == "open_loop" },
               "h2: unified FTS5 hybrid search finds both notes and open loops", "\(hits.map { "\($0.kind):\($0.title)" })")
         check(db.search("Bank of America").isEmpty, "h2: private topics never indexed into unified search")
+        db.syncLocalStores(memoryLines: ["Studies at the library on Fridays", "Prefers quokka-themed stickers"])
+        db.syncLocalStores(memoryLines: ["Studies at the library on Fridays"])
+        check(db.search("quokka").isEmpty && db.search("library fridays").contains { $0.kind == "memory" },
+              "h2: memory lines memory no longer has leave the search index", "\(db.search("quokka").map(\.title))")
         check(db.setLoopStatus(id: "loop-1", status: .done, now: now) && db.listLoops(status: .open).count == 1, "h2: resolving an open loop removes it from open list")
 
         // 3. PlainDB: Durable Job Queue with backoff & maxAttempts.
