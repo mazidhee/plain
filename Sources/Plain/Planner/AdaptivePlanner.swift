@@ -209,7 +209,19 @@ enum MorningCheckIn {
             ))
         }
 
-        return Array(qs.prefix(3))
+        // Food, when nothing's been said today: what's in and what they feel like, so meals are real.
+        if !answered.contains("food") && !answered.contains("lunch") && FoodPlan.load().wants[Day.key(day)] == nil {
+            let quick = FoodPlan.options(profile: JSONFiles.load(WrenProfile.self, from: PlainPaths.file("profile.json")) ?? WrenProfile()).filter { !$0.bought && $0.cook <= 30 }.prefix(2)
+            qs.append(WrenQuestion(
+                header: "Food today",
+                question: "What are you eating today? Tell me what's in if it's changed.",
+                options: quick.map { .init(label: "\($0.name) (\($0.cook)m)", description: "Cook it") }
+                    + [.init(label: "Leftovers", description: "Something's already cooked"), .init(label: "Buy food", description: "No cooking today")],
+                multi: false
+            ))
+        }
+
+        return Array(qs.prefix(4))
     }
 
     /// Parses natural-language personal additions ("I want to do the laundry today", "gym 1h evening,

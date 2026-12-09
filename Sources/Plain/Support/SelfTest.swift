@@ -32,6 +32,7 @@ enum SelfTest {
         aiBackendChecks()
         harness2Checks()
         planning3Checks()
+        planning4Checks()
         delegationChecks()
         localOnlyChecks()
         claudeSessionChecks()

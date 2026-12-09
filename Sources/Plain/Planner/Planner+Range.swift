@@ -109,6 +109,10 @@ extension Planner {
         /// What the messages changed, in a line each, and as changes to tell the owner about.
         var signals: [String] = []
         var signalChanges: [Replanner.Change] = []
+        /// Asks from the chats too old to plan without asking (CaptureTasks).
+        var staleAsks: [PlanCapture.Item] = []
+        /// Open Things to-dos with no date, no deadline and no priority: what a long empty stretch can take.
+        var backlog: [PlannerTodo] = []
         /// Things to-dos from Tide (tagged tide), by task id: title, and whether it's Learn's week plan or the drill.
         var tideTodos: [String: (title: String, learning: Bool, drill: Bool)] = [:]
         var examWindow: (Date, Date)? { windowStart.flatMap { s in windowEnd.map { (s, $0) } } }
@@ -127,6 +131,10 @@ extension Planner {
         let cal = Calendar.current
         let (profile, routines, settings) = await MainActor.run { (self.profile, self.routines, self.settings) }
         var eventCount = 0
+        // Food: what's in, what's cooked and what the owner wants, carried day to day so a pot lasts.
+        var food = FoodPlan.load()
+        let recent = (1...3).compactMap { cal.date(byAdding: .day, value: -$0, to: cal.startOfDay(for: now)) }.compactMap { store.load(Day.key($0)) }
+        FoodPlan.fromPlans(recent + [store.load(Day.key(now))].compactMap { $0 }, now: now, into: &food)
         var keptThings = Set<String>()
         var keptTitles: [String] = []
         for d in days {
@@ -199,12 +207,25 @@ extension Planner {
             if !profile.windDown.isEmpty, !has(["wind-down", "wind down"]) {
                 anchorAt("winddown", "Wind-down: " + profile.windDown.map { $0.title.lowercased() }.joined(separator: ", "), .routine, windStart, Int(bed.timeIntervalSince(windStart) / 60), "Before bed at \(profile.bed)")
             }
+            // How full the day already is (classes, meetings, what's kept), for what to cook.
+            let frameMin = frame.map { RangePlanner.mins($0.lo, $0.hi) } ?? 0
+            let fixedMin = r.fixed.filter { Day.key($0.start) == key }.reduce(0) { $0 + RangePlanner.mins($1.start, $1.end) }
+            let busy = frameMin > 0 ? Double(fixedMin) / Double(frameMin) : 1
+            let dishes = FoodPlan.options(profile: profile, have: food.have[key])
+            let dayIndex = cal.ordinality(of: .day, in: .era, for: d) ?? 0
             func meal(_ id: String, _ title: String, _ minutes: Int, _ target: String, _ lo: String, _ hi: String) {
                 guard !hasKind(.meal, [id]), let t = Day.at(d, target), let a = Day.at(d, lo), let b = Day.at(d, hi) else { return }
                 let from = max(a, cal.isDate(d, inSameDayAs: now) ? now : a)
                 guard b > from else { return }
-                r.tasks.append(.init(id: "\(id)-\(key)", title: title, kind: .meal, minutes: minutes, notBefore: from, deadline: b, splittable: false,
-                                     target: t, reason: profile.eatingGoal.isEmpty ? "Your usual \(id)" : "Your usual \(id) · \(profile.eatingGoal)", source: "routine"))
+                var name = title, length = minutes, why = profile.eatingGoal.isEmpty ? "Your usual \(id)" : "Your usual \(id) · \(profile.eatingGoal)"
+                if id != "breakfast" {
+                    let c = FoodPlan.choose(slot: id, day: key, busy: busy, state: food, options: dishes, eatMinutes: minutes - 10, rotation: dayIndex + (id == "dinner" ? 1 : 0))
+                    FoodPlan.cooked(c, day: key, options: dishes, into: &food)
+                    name = c.title; length = max(minutes, c.minutes)
+                    if !c.note.isEmpty { why = c.note + (profile.eatingGoal.isEmpty ? "" : " · \(profile.eatingGoal)") }
+                }
+                r.tasks.append(.init(id: "\(id)-\(key)", title: name, kind: .meal, minutes: length, notBefore: from, deadline: b, splittable: false,
+                                     target: t, reason: why, source: "routine"))
             }
             if profile.mealsPerDay >= 3 { meal("breakfast", "Breakfast", 20, Day.hhmm(lo), Day.hhmm(lo), "10:00") }
             meal("lunch", "Lunch", 30, "13:00", "11:30", "15:00")
@@ -236,6 +257,8 @@ extension Planner {
         r.tasks += sig.tasks
         r.signals += sig.notes
         r.signalChanges += sig.changes
+        r.staleAsks = sig.stale
+        if let w = CaptureTasks.staleWarning(sig.stale) { r.warnings.append(w) }
         return (eventCount, keptThings, keptTitles)
     }
 
@@ -258,6 +281,21 @@ extension Planner {
         }
         r.fingerprint = Self.fingerprint(r.fixed)
 
+        // What got done lately (sent mail, PRs, commits, agents' work), read once for to-dos and chat asks alike.
+        let corpus = WorkEvidence.corpus(days: 7, now: now)
+        // Asks from the chats already done since they came in (evidence newer than the ask) aren't planned.
+        let captured = PlanCapture.load()
+        var doneAsks: [String] = []
+        r.tasks.removeAll { t in
+            guard t.source == "capture", let todo = CaptureTasks.asTodo(t) else { return false }
+            let ids = t.id.dropFirst("capture-".count).split(separator: "+").map(String.init)
+            guard let since = captured.filter({ ids.contains($0.id) }).map(\.at).min(),
+                  let m = TaskReconciler.assess(todo, against: corpus, dismissed: [todo.id: since]), m.confidence == .verifiedDone else { return false }
+            doneAsks.append("\(t.title) [\(m.sources.joined(separator: "+"))]")
+            return true
+        }
+        if !doneAsks.isEmpty { r.sources.append("Left out \(doneAsks.count) ask\(doneAsks.count == 1 ? "" : "s") from the chats already done: " + doneAsks.prefix(3).joined(separator: "; ")) }
+
         // Things 4.
         let todayIDs = Set(((try? await things.today()) ?? []).map(\.id))
         if let todos = await loadTodos() {
@@ -269,7 +307,7 @@ extension Planner {
             var seenTitles = Set<String>()
             // Cross-agent & completion check: skip tasks already verified done via Sent Mail, GitHub PRs,
             // git/worktrees, Antigravity, Codex, Claude Code, or Plain's own agents.
-            let reconciled = Dictionary(uniqueKeysWithValues: TaskReconciler.scan(todos, days: 5, now: now).map { ($0.todoID, $0) })
+            let reconciled = Dictionary(TaskReconciler.scan(todos, days: 5, corpus: corpus, now: now).map { ($0.todoID, $0) }, uniquingKeysWith: { a, _ in a })
             var skippedDone: [TaskReconciler.Match] = []
             for t in todos where !keptThings.contains(t.id) {
                 if let match = reconciled[t.id], match.confidence == .verifiedDone {
@@ -289,7 +327,14 @@ extension Planner {
                     return !a.isDisjoint(with: Set(TaskSearch.words(t.title).filter { $0.count > 4 }.map { String($0.prefix(6)) }))
                 }), let sd = Day.date(s.date) { deadline = sd; dueWhy = "\(s.title) \(Day.dayLabel(sd))" }
                 let inToday = todayIDs.contains(t.id)
-                guard inToday || t.isUrgent || t.isImportant || (deadline.map { $0 <= horizon } ?? false) || (t.startDate.map { $0 <= to } ?? false) else { continue }
+                guard inToday || t.isUrgent || t.isImportant || (deadline.map { $0 <= horizon } ?? false) || (t.startDate.map { $0 <= to } ?? false) else {
+                    // No date, no deadline, no priority: what a long free stretch can take (GapFill), unless it's
+                    // waiting for a later start or someone else's.
+                    if deadline == nil, t.startDate == nil, t.assignee.map({ $0.lowercased() == "me" }) ?? true, !(reconciled[t.id].map { $0.confidence == .likelyDone } ?? false) {
+                        r.backlog.append(t)
+                    }
+                    continue
+                }
                 picked += 1
                 if deadline != nil { deadlines += 1 }
                 let kind: BlockKind = t.isStudy ? .study : rules.workAreas.contains(where: { ctx.contains($0.lowercased()) }) ? .work : .todo
@@ -357,7 +402,14 @@ extension Planner {
         let (exams, summary, blocks, topics) = await (exA, smA, blA, tpA)
         if exams == nil && summary == nil { r.problems.append("Tide isn't answering, so study is planned from your saved courses without what you've studied.") }
         r.windowStart = (exams?.window?.start).flatMap(Day.date) ?? term.flatMap { Day.date($0.examsFrom) }
-        for c in term?.courses ?? [] {
+        // No registration plan in Plain: the courses are Tide's exams, so study still leads to them.
+        var termCourses = term?.courses ?? []
+        if termCourses.isEmpty, let ex = exams?.exams {
+            termCourses = ex.map { e in SchoolTerm.Course(code: e.course, title: e.title ?? e.course, units: e.units ?? 3, compulsory: e.compulsory ?? true, style: "mixed", risk: 2,
+                                                       lecturers: nil, slots: [], notes: [], exam: e.date) }
+            if !termCourses.isEmpty { r.sources.append("Courses: \(termCourses.count) from Tide's exams (no registration plan in Plain)") }
+        }
+        for c in termCourses {
             let tideExam = exams?.exams.first { School.names($0.course, c.code) }
             let tideMin = summary.map { s in
                 max(s.notebooks.filter { School.names($0.notebook, c.code) }.reduce(0) { $0 + $1.minutes },
@@ -514,6 +566,26 @@ extension Planner {
                 if l.status != "off" && l.status != "over" { result.loads[i].status = ratio < 0.4 ? "light" : ratio < 0.8 ? "balanced" : ratio <= 1.0 ? "full" : "over" }
             }
             learnWarning = LearnPlanner.warning(learn.dropped)
+        }
+        // Long free stretches in the daytime take something solid: revision when exams are near, then to-dos
+        // with no date (GapFill). A day that already holds enough keeps its free time.
+        let revision = r.courses.compactMap { c -> GapFill.Revision? in
+            guard let exam = c.exam ?? r.windowStart else { return nil }
+            let days = Calendar.current.dateComponents([.day], from: now, to: exam).day ?? 0
+            let s = StudyPlanner.session(c, progress: 0.5, daysToExam: days)
+            return .init(code: c.code, title: s.topic ?? "", exam: exam, link: s.link)
+        }
+        let placedThings = Set(result.blocks.compactMap(\.thingsID))
+        let filled = GapFill.fill(blocks: result.blocks, fixed: r.fixed, frames: r.frames, backlog: r.backlog.filter { !placedThings.contains($0.id) },
+                                  revision: revision, rules: rules, now: now)
+        let added = filled.blocks.filter { b in !result.blocks.contains { $0.id == b.id } }
+        result.blocks = filled.blocks
+        for b in added {
+            guard let i = result.loads.firstIndex(where: { $0.day == b.day }) else { continue }
+            if b.kind == .study { result.loads[i].study += b.minutes } else { result.loads[i].personal += b.minutes }
+            result.loads[i].planned += b.minutes
+            let l = result.loads[i], ratio = l.free > 0 ? Double(l.planned) / Double(l.free) : 2
+            if l.status != "off" && l.status != "over" { result.loads[i].status = ratio < 0.4 ? "light" : ratio < 0.8 ? "balanced" : ratio <= 1.0 ? "full" : "over" }
         }
         let warnings = r.warnings + study.warnings + result.warnings + [learnWarning].compactMap { $0 }
         let f = DateFormatter(); f.dateFormat = "yyyyMMdd-HHmmss"; f.locale = Locale(identifier: "en_US_POSIX")

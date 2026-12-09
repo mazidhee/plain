@@ -13,6 +13,8 @@ enum PlanSignals {
         var notes: [String] = []
         /// Changes to fixed things the owner should hear about (a class cancelled, a meeting moved).
         var changes: [Replanner.Change] = []
+        /// Asks too old to plan without checking they're still open.
+        var stale: [PlanCapture.Item] = []
     }
 
     static func source(_ c: PlanCapture.Item) -> String {
@@ -80,28 +82,13 @@ enum PlanSignals {
                 e.notes.append("\(source(c)) · \(who): \(old.title) moved to \(Day.hhmm(s))")
                 e.changes.append(.init(kind: .moved, title: old.title, blockKind: .work, from: old.start, fromEnd: old.end, to: s, toEnd: s.addingTimeInterval(length), why: why))
             case .test, .deadline, .request:
-                guard c.isPending else { continue }
-                let due = day.flatMap { d -> Date? in
-                    // Ready the day before a test; anything else by the end of its day.
-                    c.kind == .test ? cal.startOfDay(for: d) : cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: d))
-                }
-                if let due, due <= now { continue }
-                let (kind, minutes, title): (BlockKind, Int, String) = {
-                    switch c.kind {
-                    case .test: return (.study, 120, "Prepare for \(c.title)")
-                    case .deadline: return (c.agent == "work" ? .work : .study, 90, c.title)
-                    default: return (.work, 30, c.title)
-                    }
-                }()
-                let soon = due.map { $0.timeIntervalSince(now) < 3 * 86400 } ?? false
-                let last = days.last.flatMap { cal.date(byAdding: .day, value: 1, to: $0) }
-                e.tasks.append(.init(id: "capture-\(c.id)", title: title, kind: kind, minutes: minutes,
-                                     deadline: due ?? (c.kind == .request ? cal.date(byAdding: .day, value: 3, to: cal.startOfDay(for: now)) : nil),
-                                     priority: soon ? 1 : 2, splittable: minutes > 60,
-                                     reason: "\(who) on \(source(c)): \"\(c.quote.prefix(90))\"", source: "capture",
-                                     due: due.map { d in last.map { d <= $0 } ?? true } ?? (c.kind == .request)))
+                continue
             }
         }
+        // Tests, deadlines and asks: sized, one sitting per person, stale ones apart (CaptureTasks).
+        let asks = CaptureTasks.tasks(captures, days: days, now: now)
+        e.tasks += asks.tasks
+        e.stale = asks.stale
         return e
     }
 }

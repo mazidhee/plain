@@ -96,7 +96,7 @@ extension SelfTest {
 
         // 5. Interactive Morning Q&A & Personal Task Parsing ("I want to do the laundry today").
         let qs = MorningCheckIn.questions(day: day, fixedCount: 3, uncertainClasses: ["ECN 455"], studyShortfallMinutes: 120, overloaded: false, alreadyAnswered: "")
-        check(qs.count == 3 && qs[0].header == "Personal today" && qs[1].header == "Classes" && qs[2].header == "Study pace",
+        check(qs.count >= 3 && qs[0].header == "Personal today" && qs[1].header == "Classes" && qs[2].header == "Study pace" && qs.dropFirst(3).allSatisfy { $0.header == "Food today" },
               "p3: morning Q&A generates contextual personal, class and study-pace questions", "\(qs.map(\.header))")
         let personal = MorningCheckIn.parsePersonalItems(from: "I want to do the laundry today and gym 1h evening, haircut at 4pm", on: day)
         check(personal.count == 3 && personal.contains { $0.title == "Do laundry" && $0.minutes == 45 }
