@@ -143,6 +143,7 @@ extension Planner {
         reviewing = true
         Task {
             var r = await report(for: day, now: now)
+            PlanningCalibration.ingest(report: r)
             r.note = await writeNote(r)
             JSONFiles.save(r, to: Self.reviewsDir.appendingPathComponent("\(key).json"))
             let text = Self.summary(r)

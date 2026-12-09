@@ -30,7 +30,34 @@ enum ClaudeCLI {
     // MARK: Which plan
 
     static let defaultAgyModel = "gemini-4-neon-medium"
-    struct AIConfig: Equatable { var backend: AIBackend; var model: String }
+    struct AIConfig: Equatable { var backend: AIBackend; var model: String; var fallback: AIBackend? = nil }
+
+    /// Thread-safe cancellation handle for in-flight model runs (Esc / Stop kills the subprocess immediately).
+    final class RunCancel: @unchecked Sendable {
+        private let lock = NSLock()
+        private var cancelled = false
+        private var handlers: [() -> Void] = []
+
+        var isCancelled: Bool { lock.lock(); defer { lock.unlock() }; return cancelled }
+
+        func onCancel(_ f: @escaping () -> Void) {
+            lock.lock()
+            let now = cancelled
+            if !now { handlers.append(f) }
+            lock.unlock()
+            if now { f() }
+        }
+
+        func cancel() {
+            lock.lock()
+            guard !cancelled else { lock.unlock(); return }
+            cancelled = true
+            let hs = handlers
+            handlers = []
+            lock.unlock()
+            hs.forEach { $0() }
+        }
+    }
 
     /// ai.json, read on every call so a change from the app takes effect at once. A missing or broken file,
     /// or an unknown backend, means Antigravity; a missing or odd model means Gemini 4 Neon Medium.
@@ -40,9 +67,10 @@ enum ClaudeCLI {
             return AIConfig(backend: .antigravity, model: defaultAgyModel)
         }
         let backend = (obj["backend"] as? String).flatMap(AIBackend.init(rawValue:)) ?? .antigravity
+        let fallback = (obj["fallback"] as? String).flatMap(AIBackend.init(rawValue:)).flatMap { $0 == backend ? nil : $0 }
         let m = ((obj["model"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let ok = m.range(of: #"^[a-z0-9][a-z0-9.\-]{1,80}$"#, options: .regularExpression) != nil
-        return AIConfig(backend: backend, model: ok ? m : defaultAgyModel)
+        return AIConfig(backend: backend, model: ok ? m : defaultAgyModel, fallback: fallback)
     }
     static var backend: AIBackend { config.backend }
 
@@ -66,6 +94,23 @@ enum ClaudeCLI {
         let c = choice.lowercased()
         let want = c.contains("haiku") ? 0 : c.contains("sonnet") ? min(1, top) : top
         return "\(family)-\(levels[want])"
+    }
+
+    /// Background non-interactive purposes that automatically step down one tier when the 5-hour quota bucket
+    /// dips below 20%, preserving headroom for interactive chat and planning.
+    static let backgroundPurposes: Set<String> = ["triage", "documents", "dream", "capture", "review"]
+
+    /// Quota-aware model selection: respects `agyModel`, stepping background jobs down one level when the
+    /// active family's 5-hour bucket is below `lowQuotaThreshold` (20%).
+    static func effectiveAgyModel(for choice: String, configured: String = config.model, purpose: String = "other",
+                                  quotas: [Quota] = lastQuota, lowQuotaThreshold: Double = 0.20) -> String {
+        let base = agyModel(for: choice, configured: configured)
+        guard backgroundPurposes.contains(purpose), !quotas.isEmpty else { return base }
+        let group = base.hasPrefix("claude-") ? "claude" : "gemini"
+        let low = quotas.contains { $0.group.lowercased().contains(group) && $0.window == "5h" && $0.remaining > 0 && $0.remaining < lowQuotaThreshold }
+        guard low, let dash = base.lastIndex(of: "-"),
+              let idx = levels.firstIndex(of: String(base[base.index(after: dash)...])), idx > 0 else { return base }
+        return "\(base[..<dash])-\(levels[idx - 1])"
     }
 
     // MARK: Binaries and environment
@@ -201,17 +246,34 @@ enum ClaudeCLI {
     /// the work is an agent's that the topic allows.
     static func outgoing(_ text: String) -> String { PrivateTopics.redact(text) }
 
-    /// Runs one prompt and returns the model's text.
-    static func ask(_ prompt: String, system: String, model: String = "opus", timeout: TimeInterval = 180, purpose: String = "other") async throws -> String {
+    /// Runs one prompt and returns the model's text. Optional `jsonSchema` enforces structured JSON output
+    /// on Antigravity (`--json-schema`), `onDelta` streams partial text chunks live, and `cancel` terminates
+    /// the subprocess immediately if the user hits Stop/Esc.
+    static func ask(_ prompt: String, system: String, model: String = "opus", timeout: TimeInterval = 180,
+                    purpose: String = "other", jsonSchema: String? = nil,
+                    onDelta: ((String) -> Void)? = nil, cancel: RunCancel? = nil) async throws -> String {
         let cfg = config
         let prompt = outgoing(prompt), system = outgoing(system)
         if cfg.backend == .antigravity {
-            return try await askAgy(agyMessage(prompt, system: system), model: agyModel(for: model, configured: cfg.model),
-                                    readable: [], cwd: agyWorkspace, timeout: timeout, purpose: purpose)
+            let chosen = effectiveAgyModel(for: model, configured: cfg.model, purpose: purpose)
+            do {
+                return try await askAgy(agyMessage(prompt, system: system), model: chosen,
+                                        readable: [], cwd: agyWorkspace, timeout: timeout, purpose: purpose,
+                                        jsonSchema: jsonSchema, onDelta: onDelta, cancel: cancel)
+            } catch Failure.limit(let why) {
+                guard cfg.fallback == .claude, claudeBinary != nil else { throw Failure.limit(why) }
+                log("agy quota reached (\(why.prefix(80))); falling back to Claude Code per ai.json")
+                return try await askClaude(prompt, system: system, model: model, timeout: timeout, purpose: purpose, cancel: cancel)
+            }
         }
+        return try await askClaude(prompt, system: system, model: model, timeout: timeout, purpose: purpose, cancel: cancel)
+    }
+
+    private static func askClaude(_ prompt: String, system: String, model: String, timeout: TimeInterval,
+                                  purpose: String, cancel: RunCancel? = nil) async throws -> String {
         guard let bin = claudeBinary else { log("no claude binary found"); throw Failure.notInstalled }
         let t0 = Date()
-        let (out, err) = try await run(bin, arguments(model: model, system: system), stdin: prompt, timeout: timeout)
+        let (out, err) = try await run(bin, arguments(model: model, system: system), stdin: prompt, timeout: timeout, cancel: cancel)
         guard let json = try? JSONSerialization.jsonObject(with: Data(out.utf8)) as? [String: Any] else {
             log("unreadable answer after \(Int(Date().timeIntervalSince(t0)))s. stdout: \(out.prefix(400)) stderr: \(err.prefix(400))")
             let both = out + err
@@ -269,9 +331,11 @@ enum ClaudeCLI {
         return text
     }
 
-    /// Asks and decodes the first JSON object in the answer.
-    static func askJSON<T: Decodable>(_ prompt: String, system: String, as type: T.Type, model: String = "opus", purpose: String = "other") async throws -> T {
-        let text = try await ask(prompt, system: system, model: model, purpose: purpose)
+    /// Asks and decodes the first JSON object in the answer. Pass `schema` to enforce structured output
+    /// natively on Antigravity (`--json-schema`).
+    static func askJSON<T: Decodable>(_ prompt: String, system: String, as type: T.Type, model: String = "opus",
+                                      purpose: String = "other", schema: String? = nil) async throws -> T {
+        let text = try await ask(prompt, system: system, model: model, purpose: purpose, jsonSchema: schema)
         guard let data = extractJSON(text) else { throw Failure.badAnswer(String(text.prefix(200))) }
         do { return try JSONDecoder().decode(T.self, from: data) } catch { throw Failure.badAnswer("\(error)") }
     }
@@ -305,9 +369,11 @@ enum ClaudeCLI {
     /// One turn, the prompt on stdin (so it never shows in the process list), the answer as stream-json.
     /// (agy takes --disable-telemetry only for `agy acp`; print mode refuses it, and telemetry is an account
     /// setting in /config with no settings.json key, so it can't be turned off per run.)
-    static func agyArguments(model: String, readable: [String] = []) -> [String] {
-        ["--input-format", "stream-json", "--output-format", "stream-json", "--model", model, "--mode", "accept-edits",
-         "--disable-slash-commands", "--settings", agySettings(readable: readable)]
+    static func agyArguments(model: String, readable: [String] = [], jsonSchema: String? = nil) -> [String] {
+        var args = ["--input-format", "stream-json", "--output-format", "stream-json", "--model", model, "--mode", "accept-edits",
+                    "--disable-slash-commands", "--settings", agySettings(readable: readable)]
+        if let jsonSchema, !jsonSchema.isEmpty { args += ["--json-schema", jsonSchema] }
+        return args
     }
 
     /// The run's result: the last `result` event of a stream, or a bare json-format envelope.
@@ -332,12 +398,23 @@ enum ClaudeCLI {
         return nil
     }
 
-    private static func askAgy(_ message: String, model: String, readable: [String], cwd: URL, timeout: TimeInterval, purpose: String) async throws -> String {
+    private static func askAgy(_ message: String, model: String, readable: [String], cwd: URL, timeout: TimeInterval,
+                               purpose: String, jsonSchema: String? = nil,
+                               onDelta: ((String) -> Void)? = nil, cancel: RunCancel? = nil) async throws -> String {
         guard let bin = agyBinary else { log("no agy binary found"); throw Failure.notInstalled }
         let t0 = Date()
         let line = (try? JSONSerialization.data(withJSONObject: ["event": "user", "message": ["content": message]]))
             .map { String(decoding: $0, as: UTF8.self) + "\n" } ?? ""
-        let (out, err) = try await run(bin, agyArguments(model: model, readable: readable), stdin: line, timeout: timeout, cwd: cwd)
+        let (out, err) = try await run(bin, agyArguments(model: model, readable: readable, jsonSchema: jsonSchema),
+                                       stdin: line, timeout: timeout, cwd: cwd, onStdoutLine: onDelta.map { cb in
+            { rawLine in
+                guard let obj = try? JSONSerialization.jsonObject(with: Data(rawLine.utf8)) as? [String: Any],
+                      obj["event"] as? String == "step_update",
+                      let step = obj["step_update"] as? [String: Any],
+                      let delta = step["text_delta"] as? String, !delta.isEmpty else { return }
+                cb(delta)
+            }
+        }, cancel: cancel)
         let secs = Int(Date().timeIntervalSince(t0))
         guard let r = agyResult(out) else {
             log("agy: unreadable answer after \(secs)s, model \(model). stdout: \(out.suffix(400)) stderr: \(err.suffix(400))")
@@ -451,7 +528,9 @@ enum ClaudeCLI {
         return nil
     }
 
-    private static func run(_ bin: String, _ args: [String], stdin: String?, timeout: TimeInterval, cwd: URL? = nil) async throws -> (String, String) {
+    private static func run(_ bin: String, _ args: [String], stdin: String?, timeout: TimeInterval, cwd: URL? = nil,
+                            onStdoutLine: ((String) -> Void)? = nil, cancel: RunCancel? = nil) async throws -> (String, String) {
+        if cancel?.isCancelled == true { throw Failure.failed("Stopped.") }
         let who = (bin as NSString).lastPathComponent.contains("agy") || bin == agyBinary ? "Antigravity" : "Claude"
         return try await withCheckedThrowingContinuation { cont in
             let p = Process()
@@ -464,8 +543,24 @@ enum ClaudeCLI {
             p.standardError = errPipe
             p.standardInput = inPipe
             let lock = NSLock()
-            var output = Data(), errors = Data(), finished = false
-            outPipe.fileHandleForReading.readabilityHandler = { h in let d = h.availableData; lock.lock(); output.append(d); lock.unlock() }
+            var output = Data(), errors = Data(), lineBuf = Data(), finished = false
+            outPipe.fileHandleForReading.readabilityHandler = { h in
+                let d = h.availableData
+                guard !d.isEmpty else { return }
+                var readyLines: [String] = []
+                lock.lock()
+                output.append(d)
+                if onStdoutLine != nil {
+                    lineBuf.append(d)
+                    while let nl = lineBuf.firstIndex(of: 0x0A) {
+                        let slice = lineBuf[lineBuf.startIndex..<nl]
+                        lineBuf.removeSubrange(lineBuf.startIndex...nl)
+                        readyLines.append(String(decoding: slice, as: UTF8.self))
+                    }
+                }
+                lock.unlock()
+                if let cb = onStdoutLine { readyLines.forEach(cb) }
+            }
             errPipe.fileHandleForReading.readabilityHandler = { h in let d = h.availableData; lock.lock(); errors.append(d); lock.unlock() }
             p.terminationHandler = { _ in
                 outPipe.fileHandleForReading.readabilityHandler = nil
@@ -478,6 +573,12 @@ enum ClaudeCLI {
                 let done = finished; finished = true
                 lock.unlock()
                 if !done { cont.resume(returning: result) }
+            }
+            cancel?.onCancel {
+                lock.lock(); let done = finished; finished = true; lock.unlock()
+                guard !done else { return }
+                if p.isRunning { p.terminate() }
+                cont.resume(throwing: Failure.failed("Stopped."))
             }
             do { try p.run() } catch { log("couldn't start \(bin): \(error)"); cont.resume(throwing: Failure.notInstalled); return }
             if let stdin { inPipe.fileHandleForWriting.write(Data(stdin.utf8)) }

@@ -66,7 +66,7 @@ final class HostDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate,
 
         if Bundle.main.bundleIdentifier != nil {
             UNUserNotificationCenter.current().delegate = self
-            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+            Planner.requestAlertAuthorization()
         }
         if Host.isEngine {
             // Gone with the app that started it.

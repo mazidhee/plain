@@ -107,6 +107,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             .sink { [weak self] in self?.updateIcon() }.store(in: &cancellables)
         planner.start()
         MCPBridge.writeManifest()
+        MailKeeper.start()
+        if ProcessInfo.processInfo.environment["PLAIN_DATA_DIR"] == nil {
+            EngineEvents.start()
+            let memLines = planner.memory.lines
+            Task.detached(priority: .utility) { PlainDB.shared.syncLocalStores(memoryLines: memLines) }
+        }
         // The menu bar's "in 12m" counts down even when nothing else changes.
         Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in self?.updateIcon() }
         let launchEvent = NSAppleEventManager.shared().currentAppleEvent
@@ -117,7 +123,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         }
         if Bundle.main.bundleIdentifier != nil {
             UNUserNotificationCenter.current().delegate = self
-            UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+            Planner.requestAlertAuthorization()
             let start = UNNotificationAction(identifier: "start", title: "Start timer", options: [])
             let later = UNNotificationAction(identifier: "later", title: "Not now", options: [])
             UNUserNotificationCenter.current().setNotificationCategories([
@@ -390,6 +396,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         } else if url.host == "mail" {
             openDashboard()
             planner.pageRequest?(.mail)
+        } else if url.host == "needs-you" {
+            openDashboard()
+            planner.pageRequest?(.needsYou)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.planner.pageRequest?(.needsYou) }
+        } else if url.host == "people" {
+            openDashboard()
+            planner.pageRequest?(.people)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.planner.pageRequest?(.people) }
         } else if url.host == "plan" {
             let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
             let checkIn = items.contains { $0.name == "checkin" }

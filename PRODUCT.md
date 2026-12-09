@@ -69,5 +69,5 @@ It acts through real tools and only claims what a tool confirmed.
 1. Never claim what didn't happen: every action shows its tool result.
 2. The plan is always true: ticks, blocks and times agree everywhere within a minute.
 3. Move, don't drop: anything that can't go where asked is placed nearby or named.
-4. Proactive, not noisy: speak when something changed or is due; stay silent otherwise.
+4. Quiet by default: planner banners, phone messages and pop-out reminders are opt-in; required approvals remain available in Plain.
 5. Professional software first, cosy second.

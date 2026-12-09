@@ -50,8 +50,8 @@ struct WrenThread: View {
                         }
                         Color.clear.frame(height: 1).id("end")
                     }
-                    .frame(maxWidth: wide ? 680 : .infinity, alignment: .leading)
-                    .padding(.horizontal, wide ? 32 : 18).padding(.vertical, wide ? 28 : 18)
+                    .frame(maxWidth: wide ? 700 : .infinity, alignment: .leading)
+                    .padding(.horizontal, wide ? 24 : 18).padding(.vertical, wide ? 28 : 18)
                     .frame(maxWidth: .infinity)
                 }
                 .scrollIndicators(wide ? .automatic : .never)
@@ -71,10 +71,9 @@ struct WrenThread: View {
         }
     }
 
-    /// Hermes' composer: a live status strip when Wren is working, then one slim line with +, the field,
-    /// the mic and a round send.
+    /// The full chat gets a roomier writing surface than the compact side panel.
     private var slimComposer: some View {
-        VStack(spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
             if let w = planner.working {
                 HStack(spacing: 8) {
                     BrailleSpinner()
@@ -82,46 +81,55 @@ struct WrenThread: View {
                     Text("\(planner.identity.displayName) is \(w.prefix(1).lowercased() + w.dropFirst())").font(.system(size: 11)).foregroundStyle(P.dust).lineLimit(1)
                     Spacer()
                 }
-                .padding(.horizontal, 12).frame(height: 28)
-                .background(UnevenRoundedRectangle(topLeadingRadius: P.r(8), topTrailingRadius: P.r(8), style: .continuous).fill(P.ink2.opacity(0.9)))
-                .overlay(UnevenRoundedRectangle(topLeadingRadius: P.r(8), topTrailingRadius: P.r(8), style: .continuous).strokeBorder(P.rule))
-                .padding(.horizontal, 10)
+                .padding(.horizontal, 6).padding(.bottom, 8)
             }
-            HStack(spacing: 4) {
+            HStack(alignment: .bottom, spacing: 8) {
                 Menu {
                     Button("Something came up") { draft.value = "Something came up: " }
+                    Button("Plan the rest of today") { planner.send("Plan the rest of today for me.") }
                     Button("Plan tomorrow") { planner.send("Plan tomorrow for me.") }
                     Button("Reply to an email") { draft.value = "Reply to " }
                     Divider()
                     Button("My routines and goals") { planner.startProfileSetup() }
                 } label: {
-                    Image(systemName: "plus").font(.system(size: 12, weight: .medium)).foregroundStyle(P.dust).frame(width: 26, height: 26).contentShape(Rectangle())
+                    Image(systemName: "plus").font(.system(size: 13, weight: .medium)).foregroundStyle(P.dust)
+                        .frame(width: 30, height: 30).contentShape(Rectangle())
                 }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .help("Add a prompt")
                 ZStack(alignment: .leading) {
                     if draft.value.isEmpty {
-                        Text(listener.listening ? "Listening…" : "Tell \(planner.identity.displayName) anything").font(.system(size: 13.5)).foregroundStyle(P.dim).allowsHitTesting(false)
+                        Text(listener.listening ? "Listening…" : "Message \(planner.identity.displayName)")
+                            .font(.system(size: 14)).foregroundStyle(P.dim).allowsHitTesting(false)
                     }
-                    ComposerField(text: draft, placeholder: "") { send() }.frame(height: 22)
+                    ComposerField(text: draft, placeholder: "") { send() }.frame(height: 42)
                 }
-                .padding(.horizontal, 6)
+                .padding(.horizontal, 4)
                 Button(action: toggleMic) {
-                    Image(systemName: listener.listening ? "waveform" : "mic").font(.system(size: 12)).foregroundStyle(listener.listening ? P.lamp : P.dust)
-                        .frame(width: 26, height: 26).contentShape(Rectangle())
+                    Image(systemName: listener.listening ? "waveform" : "mic").font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(listener.listening ? P.lamp : P.dust)
+                        .frame(width: 30, height: 30).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .help(listener.listening ? "Stop listening" : "Talk instead of typing")
                 let empty = draft.value.trimmingCharacters(in: .whitespaces).isEmpty
                 Button(action: send) {
-                    Image(systemName: "arrow.up").font(.system(size: 11, weight: .bold)).foregroundStyle(P.ink0)
-                        .frame(width: 26, height: 26).background(Circle().fill(empty ? P.dim : P.cream))
+                    Image(systemName: "arrow.up").font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(empty ? P.dim : P.lampInk)
+                        .frame(width: 30, height: 30).background(Circle().fill(empty ? P.ink3 : P.lamp))
                 }
                 .buttonStyle(.plain).disabled(empty)
+                .help("Send (Return). Shift-Return for a new line")
             }
-            .padding(.horizontal, 8).padding(.vertical, 6)
-            .background(RoundedRectangle(cornerRadius: P.r(6), style: .continuous).fill(P.ink2))
-            .overlay(RoundedRectangle(cornerRadius: P.r(6), style: .continuous).strokeBorder(P.lamp.opacity(0.22)))
+            .padding(.horizontal, 10).padding(.vertical, 8)
+            .background(RoundedRectangle(cornerRadius: P.r(13), style: .continuous).fill(P.ink2))
+            .overlay(RoundedRectangle(cornerRadius: P.r(13), style: .continuous).strokeBorder(P.rule2))
+            .shadow(color: .black.opacity(P.current.dark ? 0.22 : 0.05), radius: 12, y: 3)
+            Text("Return to send · Shift-Return for a new line")
+                .font(.system(size: 10.5)).foregroundStyle(P.dim)
+                .padding(.horizontal, 8).padding(.top, 7)
         }
-        .padding(.horizontal, 24).padding(.bottom, 14).padding(.top, 6)
+        .padding(.horizontal, 24).padding(.bottom, 16).padding(.top, 8)
     }
 
     private var intro: some View {
@@ -326,7 +334,6 @@ struct MessageView: View {
                 VStack(alignment: .trailing, spacing: 4) {
                     Text(message.text)
                         .font(.system(size: 13.5)).foregroundStyle(P.cream)
-                        .lineLimit(message.text.count > 400 ? 8 : nil)
                         .textSelection(.enabled)
                         .padding(.horizontal, 13).padding(.vertical, 9)
                         .background(RoundedRectangle(cornerRadius: P.r(16), style: .continuous).fill(P.ink3))

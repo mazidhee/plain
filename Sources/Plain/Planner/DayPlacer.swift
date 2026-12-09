@@ -27,6 +27,8 @@ enum DayPlacer {
         var thingsID: String?
         /// The time it's best near (dinner around 19:00); without one, the earliest free time in its window.
         var target: Date?
+        /// Opaque caller identity used to map placements back to their source.
+        var placementID: String? = nil
     }
 
     struct Placed: Equatable { var item: Item; var start: Date; var end: Date }
@@ -143,7 +145,7 @@ enum DayPlacer {
             if left > 0 {
                 let why = item.deadline.map { "no free time left before \(Day.hhmm($0))" } ?? "no free time left"
                 unplaced.append((Item(title: item.title, kind: item.kind, minutes: left, window: item.window, priority: item.priority,
-                                      mustToday: item.mustToday, note: item.note, thingsID: item.thingsID),
+                                      mustToday: item.mustToday, note: item.note, thingsID: item.thingsID, placementID: item.placementID),
                                  left == item.minutes ? why : "\(left) min of it didn't fit (\(why))"))
             } else if outside && item.window != .any {
                 placed = placed.map { p in

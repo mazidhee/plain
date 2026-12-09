@@ -29,11 +29,14 @@ enum WorkEvidence {
         .filter { seen.insert($0.source + "|" + ClaudeSessions.clean($0.text, 80)).inserted }
     }
 
-    /// The words that tell a task apart ("engagement", "dashboard", "metabase"), not "the", "work", "do".
+    /// Short-word/action-aware keywords: includes important 2-3 letter tokens like "pr", "cv", "ui", "api"
+    /// alongside 4+ letter distinctive words.
     static func keywords(_ task: String) -> [String] {
         let stop: Set<String> = ["the", "and", "for", "with", "from", "into", "this", "that", "work", "task", "todo", "make", "create", "build",
                                  "finish", "start", "check", "send", "write", "update", "review", "prep", "about", "some", "team", "need"]
-        let w = task.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { $0.count >= 4 && !stop.contains($0) }
+        let keepShort: Set<String> = ["pr", "prs", "cv", "ui", "ux", "api", "sql", "tax", "css", "app", "doc"]
+        let w = task.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { ($0.count >= 4 || keepShort.contains($0)) && !stop.contains($0) }
         var seen = Set<String>()
         return w.filter { seen.insert($0).inserted }
     }
@@ -59,12 +62,167 @@ enum WorkEvidence {
         let since = now.addingTimeInterval(-Double(days) * 86400)
         var items: [Hit] = []
         items += claude(since)
+        items += antigravity(since)
+        items += codex(since)
+        items += plainAgents(since)
+        items += sentMail(since)
+        items += github(since)
         items += git(since)
         items += shell(since)
         items += browsers(since)
         items += files(since)
+        items = items.filter { PrivateTopics.keep($0.text) }
         cache = (now, days, items)
         return items
+    }
+
+    /// Invalidates the short-lived evidence cache (e.g. after ticking tasks or finishing an agent run).
+    static func invalidateCache() {
+        lock.lock(); cache = nil; lock.unlock()
+    }
+
+    /// Antigravity (`agy`) conversations & subagent transcripts in `~/.gemini/antigravity-cli/brain`.
+    static func antigravity(_ since: Date, root: URL? = nil) -> [Hit] {
+        let fm = FileManager.default
+        let base = root ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".gemini/antigravity-cli/brain")
+        guard let dirs = try? fm.contentsOfDirectory(at: base, includingPropertiesForKeys: [.contentModificationDateKey], options: [.skipsHiddenFiles]) else { return [] }
+        var out: [Hit] = []
+        for dir in dirs.prefix(40) {
+            let log = dir.appendingPathComponent(".system_generated/logs/transcript.jsonl")
+            guard fm.fileExists(atPath: log.path),
+                  let mod = (try? log.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate),
+                  mod >= since,
+                  let fh = try? FileHandle(forReadingFrom: log) else { continue }
+            defer { try? fh.close() }
+            let size = (try? fh.seekToEnd()) ?? 0
+            try? fh.seek(toOffset: 0)
+            let head = (try? fh.read(upToCount: 48 * 1024)) ?? Data()
+            let tailStart = size > 64 * 1024 ? size - 64 * 1024 : 0
+            try? fh.seek(toOffset: tailStart)
+            let tail = (try? fh.readToEnd()) ?? Data()
+            let snippets = extractTranscriptSnippets(head + Data("\n".utf8) + tail)
+            guard !snippets.isEmpty else { continue }
+            let combined = snippets.joined(separator: " · ")
+            if ClaudeSessions.isNoise(combined) { continue }
+            out.append(Hit(when: mod, source: "Antigravity", text: String(combined.prefix(500))))
+        }
+        return out
+    }
+
+    /// Codex CLI sessions & history (`~/.codex/history.jsonl` and `~/.codex/sessions/**/*.jsonl`).
+    static func codex(_ since: Date, root: URL? = nil) -> [Hit] {
+        let fm = FileManager.default
+        let base = root ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".codex")
+        guard fm.fileExists(atPath: base.path) else { return [] }
+        var out: [Hit] = []
+
+        // 1. history.jsonl
+        let hist = base.appendingPathComponent("history.jsonl")
+        if let data = try? Data(contentsOf: hist) {
+            let text = String(decoding: data.suffix(200_000), as: UTF8.self)
+            for line in text.split(separator: "\n") {
+                guard let d = line.data(using: .utf8),
+                      let obj = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { continue }
+                let ts = (obj["ts"] as? Double) ?? (obj["timestamp"] as? Double) ?? 0
+                let when = ts > 1_000_000_000_000 ? Date(timeIntervalSince1970: ts / 1000) : Date(timeIntervalSince1970: ts)
+                guard when >= since else { continue }
+                let body = (obj["text"] as? String) ?? (obj["prompt"] as? String) ?? ""
+                if !body.isEmpty && !ClaudeSessions.isNoise(body) {
+                    out.append(Hit(when: when, source: "Codex", text: String(body.prefix(350))))
+                }
+            }
+        }
+
+        // 2. sessions/**/*.jsonl
+        let sessDir = base.appendingPathComponent("sessions")
+        if let e = fm.enumerator(at: sessDir, includingPropertiesForKeys: [.contentModificationDateKey], options: [.skipsHiddenFiles]) {
+            var files: [(URL, Date)] = []
+            while let u = e.nextObject() as? URL {
+                guard u.pathExtension == "jsonl",
+                      let mod = (try? u.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate),
+                      mod >= since else { continue }
+                files.append((u, mod))
+            }
+            for (u, mod) in files.sorted(by: { $0.1 > $1.1 }).prefix(25) {
+                guard let data = try? Data(contentsOf: u) else { continue }
+                let snippets = extractTranscriptSnippets(data.suffix(64 * 1024))
+                if !snippets.isEmpty {
+                    out.append(Hit(when: mod, source: "Codex", text: String(snippets.joined(separator: " · ").prefix(450))))
+                }
+            }
+        }
+        return out
+    }
+
+    /// Plain's own delegated Things 4 runs and background bot/subagent runs.
+    static func plainAgents(_ since: Date) -> [Hit] {
+        var out: [Hit] = []
+        for run in ThingsDelegation.load() where run.updatedAt >= since {
+            let status = run.state == .done ? "completed" : run.state.rawValue
+            out.append(Hit(when: run.updatedAt, source: "Plain Agent",
+                           text: "[\(status)] \(run.title) — \(run.summary.prefix(240))"))
+        }
+        return out
+    }
+
+    /// Sent emails across all configured Apple Mail accounts (strong proof for "submit/email/reply" tasks).
+    static func sentMail(_ since: Date) -> [Hit] {
+        guard !Planner.testRun else { return [] }
+        var out: [Hit] = []
+        for acc in AppleMail.accounts().prefix(6) {
+            for m in AppleMail.sent(account: acc.id, since: since, limit: 40) ?? [] {
+                out.append(Hit(when: m.date, source: "Sent Mail", text: "Sent to \(m.to): \(m.subject)"))
+            }
+        }
+        return out
+    }
+
+    /// Recent GitHub PRs authored, reviewed, or commented on (via local `gh` CLI when authenticated).
+    static func github(_ since: Date) -> [Hit] {
+        guard !Planner.testRun else { return [] }
+        let ghPaths = ["/opt/homebrew/bin/gh", "/usr/local/bin/gh"]
+        guard let gh = ghPaths.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else { return [] }
+        let isoDay = Day.key(since)
+        var out: [Hit] = []
+        let queries: [(String, [String])] = [
+            ("PR authored", ["search", "prs", "--author=@me", "--updated=>=\(isoDay)", "--limit", "20", "--json", "title,state,updatedAt,repository,url"]),
+            ("PR commented", ["search", "prs", "--commenter=@me", "--updated=>=\(isoDay)", "--limit", "20", "--json", "title,state,updatedAt,repository,url"]),
+            ("PR reviewed", ["search", "prs", "--reviewed-by=@me", "--updated=>=\(isoDay)", "--limit", "15", "--json", "title,state,updatedAt,repository,url"]),
+        ]
+        let iso = ISO8601DateFormatter()
+        for (kind, args) in queries {
+            let raw = run(gh, args, timeout: 4)
+            guard let data = raw.data(using: .utf8),
+                  let arr = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] else { continue }
+            for item in arr {
+                let title = item["title"] as? String ?? ""
+                let state = (item["state"] as? String ?? "").lowercased()
+                let repo = (item["repository"] as? [String: Any])?["nameWithOwner"] as? String ?? ""
+                let updated = (item["updatedAt"] as? String).flatMap { iso.date(from: $0) } ?? Date()
+                guard updated >= since, !title.isEmpty else { continue }
+                out.append(Hit(when: updated, source: "GitHub PR", text: "\(kind) (\(state)) \(repo): \(title)"))
+            }
+        }
+        return out
+    }
+
+    /// Extracts concise user/assistant text snippets from JSONL transcripts (Antigravity / Codex).
+    private static func extractTranscriptSnippets(_ data: Data) -> [String] {
+        let text = String(decoding: data, as: UTF8.self)
+        var out: [String] = []
+        for line in text.split(separator: "\n").suffix(60) {
+            guard let d = line.data(using: .utf8),
+                  let obj = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { continue }
+            let raw = (obj["text"] as? String)
+                ?? (obj["content"] as? String)
+                ?? ((obj["message"] as? [String: Any])?["content"] as? String)
+                ?? (obj["summary"] as? String)
+            if let s = raw?.trimmingCharacters(in: .whitespacesAndNewlines), s.count >= 12, !ClaudeSessions.isNoise(s) {
+                out.append(String(s.prefix(160)))
+            }
+        }
+        if out.count <= 4 { return out }
+        return Array(out.prefix(2)) + Array(out.suffix(2))
     }
 
     static func claude(_ since: Date) -> [Hit] {
@@ -73,19 +231,26 @@ enum WorkEvidence {
         }
     }
 
-    /// Commits in the code folders (repos two levels down).
+    /// Commits in the code folders (repos & git worktrees up to 3 levels down, including Orca/Codex worktrees).
     static func git(_ since: Date) -> [Hit] {
         let fm = FileManager.default
-        let roots = ["Documents/code", "code", "Developer", "Projects"].map { (NSHomeDirectory() as NSString).appendingPathComponent($0) }
+        let roots = ["Documents/code", "code", "Developer", "Projects", ".orca/worktrees"].map { (NSHomeDirectory() as NSString).appendingPathComponent($0) }
         var repos: [String] = []
         for r in roots where fm.fileExists(atPath: r) {
             for a in (try? fm.contentsOfDirectory(atPath: r)) ?? [] {
                 let p = (r as NSString).appendingPathComponent(a)
-                if fm.fileExists(atPath: p + "/.git") { repos.append(p) }
+                if fm.fileExists(atPath: p + "/.git") {
+                    repos.append(p)
+                } else {
+                    for b in (try? fm.contentsOfDirectory(atPath: p)) ?? [] {
+                        let sub = (p as NSString).appendingPathComponent(b)
+                        if fm.fileExists(atPath: sub + "/.git") { repos.append(sub) }
+                    }
+                }
             }
         }
         var out: [Hit] = []
-        for repo in repos.prefix(40) {
+        for repo in repos.prefix(50) {
             let text = run("/usr/bin/git", ["-C", repo, "log", "--all", "--since=\(Int(since.timeIntervalSince1970))", "--pretty=%ct\t%s", "-n", "60"])
             for line in text.split(separator: "\n") {
                 let p = line.split(separator: "\t", maxSplits: 1)
@@ -195,7 +360,7 @@ enum WorkEvidence {
         return AppleMail.query(tmp.path, sql, args)
     }
 
-    private static func run(_ bin: String, _ args: [String]) -> String {
+    private static func run(_ bin: String, _ args: [String], timeout: TimeInterval = 5) -> String {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: bin)
         p.arguments = args
@@ -203,8 +368,12 @@ enum WorkEvidence {
         p.standardOutput = out
         p.standardError = Pipe()
         do { try p.run() } catch { return "" }
+        let deadline = Date().addingTimeInterval(timeout)
+        while p.isRunning && Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        if p.isRunning { p.terminate() }
         let data = out.fileHandleForReading.readDataToEndOfFile()
-        p.waitUntilExit()
         return String(decoding: data, as: UTF8.self)
     }
 }

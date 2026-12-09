@@ -7,9 +7,14 @@ struct TasksBoard: View {
     @ObservedObject var planner: Planner
     var go: (PlannerPage) -> Void
     @StateObject private var filter = Box("all")
+    @StateObject private var ownerFilter = Box("all") // "all", "me", "plain"
+    @StateObject private var newForPlain = Box(false)
+    @StateObject private var runningTaskID = Box<String?>(nil)
     @StateObject private var query = Box("")
     @StateObject private var newTask = Box("")
     @StateObject private var evidence = Box<[String: String]>([:])
+    @StateObject private var reconciled = Box<[TaskReconciler.Match]>([])
+    @StateObject private var reconciling = Box(false)
     @StateObject private var ticked = Box(Set<String>())
 
     var body: some View {
@@ -17,16 +22,22 @@ struct TasksBoard: View {
         let blocks = planner.store.load(Day.key(today))?.blocks ?? []
         let onPlan = Dictionary(blocks.flatMap { b in (b.thingsIDs).map { ($0, b.start) } }, uniquingKeysWith: { a, _ in a })
         let all = planner.rankTodos(planner.todos, on: today).filter { !ticked.value.contains($0.id) }
+        let partitioned = ThingsDelegation.partition(all)
+        let runsByID = Dictionary(uniqueKeysWithValues: ThingsDelegation.load().map { ($0.id, $0) })
         let shown = all.filter { t in
+            let isAgent = ThingsDelegation.isDelegated(t)
+            let okOwner = ownerFilter.value == "all" || (ownerFilter.value == "plain" && isAgent) || (ownerFilter.value == "me" && !isAgent)
             let f = filter.value
             let okF = f == "all" || (f == "study" && t.isStudy) || (f == "work" && !t.isStudy && t.area != nil) || (f == "personal" && t.area == nil && !t.isStudy)
             let q = query.value.lowercased()
-            return okF && (q.count < 2 || t.title.lowercased().contains(q) || (t.context ?? "").lowercased().contains(q))
+            return okOwner && okF && (q.count < 2 || t.title.lowercased().contains(q) || (t.context ?? "").lowercased().contains(q))
         }
-        let urgent = shown.filter { $0.overdue(on: today) || $0.isUrgent }
-        let planned = shown.filter { !urgent.contains($0) && onPlan[$0.id] != nil }
-        let soon = shown.filter { t in !urgent.contains(t) && onPlan[t.id] == nil && ((t.deadline.map { $0 <= Calendar.current.date(byAdding: .day, value: 3, to: today)! } ?? false) || t.isImportant) }
-        let rest = shown.filter { t in !urgent.contains(t) && onPlan[t.id] == nil && !soon.contains(t) }
+        let delegatedShown = shown.filter { ThingsDelegation.isDelegated($0) }
+        let personalShown = shown.filter { !ThingsDelegation.isDelegated($0) }
+        let urgent = personalShown.filter { $0.overdue(on: today) || $0.isUrgent }
+        let planned = personalShown.filter { !urgent.contains($0) && onPlan[$0.id] != nil }
+        let soon = personalShown.filter { t in !urgent.contains(t) && onPlan[t.id] == nil && ((t.deadline.map { $0 <= Calendar.current.date(byAdding: .day, value: 3, to: today)! } ?? false) || t.isImportant) }
+        let rest = personalShown.filter { t in !urgent.contains(t) && onPlan[t.id] == nil && !soon.contains(t) }
 
         VStack(alignment: .leading, spacing: 0) {
             Color.clear.frame(height: 14)
@@ -41,23 +52,35 @@ struct TasksBoard: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     addRow
-                    HStack(spacing: 6) {
-                        ForEach([("all", "All"), ("work", "Work"), ("study", "Study"), ("personal", "Personal")], id: \.0) { k, label in
-                            Button { filter.value = k } label: {
-                                Text(label).font(.system(size: 12, weight: filter.value == k ? .semibold : .regular))
-                                    .foregroundStyle(filter.value == k ? P.cream : P.dust)
-                                    .padding(.horizontal, 11).frame(height: 26)
-                                    .background(RoundedRectangle(cornerRadius: Radius.pill, style: .continuous).fill(filter.value == k ? P.ink3 : .clear))
-                                    .overlay(RoundedRectangle(cornerRadius: Radius.pill, style: .continuous).strokeBorder(filter.value == k ? P.rule2 : P.rule))
-                            }
-                            .buttonStyle(.plain)
+                    HStack(spacing: 8) {
+                        HStack(spacing: 0) {
+                            ownerTab("All", "all", count: all.count)
+                            ownerTab("For me", "me", count: partitioned.forMe.count)
+                            ownerTab("For Plain", "plain", count: partitioned.forPlain.count)
                         }
-                        Spacer()
+                        .padding(2)
+                        .background(RoundedRectangle(cornerRadius: P.r(8), style: .continuous).fill(P.ink2))
+
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 5) {
+                                ForEach([("all", "All"), ("work", "Work"), ("study", "Study"), ("personal", "Personal")], id: \.0) { k, label in
+                                    Button { filter.value = k } label: {
+                                        Text(label).font(.system(size: 11.5, weight: filter.value == k ? .semibold : .regular))
+                                            .foregroundStyle(filter.value == k ? P.cream : P.dust)
+                                            .padding(.horizontal, 10).frame(height: 24)
+                                            .background(RoundedRectangle(cornerRadius: Radius.pill, style: .continuous).fill(filter.value == k ? P.ink3 : .clear))
+                                            .overlay(RoundedRectangle(cornerRadius: Radius.pill, style: .continuous).strokeBorder(filter.value == k ? P.rule2 : P.rule))
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+
                         HStack(spacing: 6) {
                             Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(P.dim)
                             TextField("", text: $query.value, prompt: Text("Find a task").foregroundColor(P.dim)).textFieldStyle(.plain).font(.system(size: 12.5)).foregroundStyle(P.cream)
                         }
-                        .padding(.horizontal, 10).frame(width: 220, height: 28)
+                        .padding(.horizontal, 10).frame(width: 190, height: 28)
                         .background(RoundedRectangle(cornerRadius: P.r(8)).fill(P.ink2))
                         .overlay(RoundedRectangle(cornerRadius: P.r(8)).strokeBorder(P.rule))
                     }
@@ -65,6 +88,12 @@ struct TasksBoard: View {
                         Text("Things 4 isn't open. Open it and your to-dos appear here.").font(.system(size: 13)).foregroundStyle(P.dust)
                     } else if shown.isEmpty {
                         Text(all.isEmpty ? "Nothing open. A clear desk." : "Nothing matches.").font(.system(size: 13)).foregroundStyle(P.dust)
+                    }
+                    if !reconciled.value.isEmpty {
+                        reconciledBanner
+                    }
+                    if !delegatedShown.isEmpty {
+                        delegatedSection(delegatedShown, runsByID: runsByID)
                     }
                     section("Needs attention", urgent, onPlan, tint: P.busy)
                     section("On today's plan", planned, onPlan, tint: P.lamp)
@@ -83,25 +112,114 @@ struct TasksBoard: View {
 
     private var addRow: some View {
         HStack(spacing: 10) {
-            Image(systemName: "plus").font(.system(size: 13, weight: .semibold)).foregroundStyle(P.lamp)
-            TextField("", text: $newTask.value, prompt: Text("New task, e.g. \"Send Leke the report tomorrow\"").foregroundColor(P.dim))
+            Image(systemName: newForPlain.value ? "sparkles" : "plus").font(.system(size: 13, weight: .semibold)).foregroundStyle(P.lamp)
+            TextField("", text: $newTask.value, prompt: Text(newForPlain.value ? "Delegate to Plain in Things 4 (e.g. \"Draft recap email to Leke\")" : "New task in Things 4, e.g. \"Send Leke the report tomorrow\"").foregroundColor(P.dim))
                 .textFieldStyle(.plain).font(.system(size: 14)).foregroundStyle(P.cream)
                 .onSubmit { add() }
+            Button { newForPlain.value.toggle() } label: {
+                Text(newForPlain.value ? "For Plain" : "For me")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(newForPlain.value ? P.lampInk : P.dust)
+                    .padding(.horizontal, 10).frame(height: 24)
+                    .background(Capsule().fill(newForPlain.value ? P.lamp : P.ink3))
+            }
+            .buttonStyle(.plain)
+            .help("Toggle whether this Things 4 task is for you or delegated to Plain")
             if !newTask.value.isEmpty { Text("Return to add").font(.system(size: 11)).foregroundStyle(P.dim) }
         }
         .padding(.horizontal, 14).frame(height: 44)
         .background(RoundedRectangle(cornerRadius: P.r(12), style: .continuous).fill(P.ink2))
-        .overlay(RoundedRectangle(cornerRadius: P.r(12), style: .continuous).strokeBorder(P.rule2))
+        .overlay(RoundedRectangle(cornerRadius: P.r(12), style: .continuous).strokeBorder(newForPlain.value ? P.lamp.opacity(0.45) : P.rule2))
     }
 
     private func add() {
         let t = newTask.value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
+        let delegate = newForPlain.value
         newTask.value = ""
         var body: [String: Any] = ["title": t]
         let low = t.lowercased()
         if low.contains("tomorrow") { body["when"] = "tomorrow" } else if low.contains("today") || low.contains("tonight") { body["when"] = "today" }
+        if delegate {
+            body["tags"] = ["For Plain"]
+            body["assignee"] = "plain"
+        }
         Task { _ = try? await planner.things.create(body); _ = await planner.refreshTodos() }
+    }
+
+    private func ownerTab(_ title: String, _ value: String, count: Int) -> some View {
+        let on = ownerFilter.value == value
+        return Button { ownerFilter.value = value } label: {
+            HStack(spacing: 4) {
+                Text(title).font(.system(size: 11.5, weight: on ? .semibold : .regular)).foregroundStyle(on ? P.cream : P.dim)
+                if count > 0 {
+                    Text("\(count)").font(.system(size: 10, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(on && value == "plain" ? P.lampInk : P.dim)
+                        .padding(.horizontal, 5).frame(height: 15)
+                        .background(Capsule().fill(on && value == "plain" ? P.lamp : P.ink3))
+                }
+            }
+            .padding(.horizontal, 9).frame(height: 24)
+            .background(RoundedRectangle(cornerRadius: P.r(6), style: .continuous).fill(on ? P.ink3 : .clear))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func delegatedSection(_ list: [PlannerTodo], runsByID: [String: ThingsDelegation.Run]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                SectionLabel("Delegated to Plain", count: "\(list.count)")
+                Spacer()
+                Text("Synced with Things 4 · SafetyGate on").font(.system(size: 11)).foregroundStyle(P.dim)
+            }
+            VStack(spacing: 0) {
+                ForEach(Array(list.enumerated()), id: \.element.id) { i, t in
+                    let run = runsByID[t.id]
+                    let isRunning = runningTaskID.value == t.id || run?.state == .running
+                    HStack(alignment: .top, spacing: 12) {
+                        Image(systemName: "sparkles").font(.system(size: 13)).foregroundStyle(P.lamp).padding(.top, 2)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(ThingsDelegation.cleanTitle(t.title))
+                                .font(.system(size: 13.5, weight: .medium)).foregroundStyle(P.cream)
+                                .fixedSize(horizontal: false, vertical: true)
+                            HStack(spacing: 6) {
+                                Text("For Plain")
+                                    .font(.system(size: 10.5, weight: .semibold)).foregroundStyle(P.lamp)
+                                    .padding(.horizontal, 6).frame(height: 18)
+                                    .background(Capsule().fill(P.lamp.opacity(0.14)))
+                                if let run {
+                                    Text(run.state.rawValue.replacingOccurrences(of: "_", with: " "))
+                                        .font(.system(size: 10.5, weight: .medium)).foregroundStyle(run.state == .awaitingApproval ? P.busy : P.dust)
+                                }
+                                if let c = t.context { Text(c).font(.system(size: 11)).foregroundStyle(P.dim) }
+                            }
+                            if let summary = run?.summary, !summary.isEmpty {
+                                Text(summary).font(.system(size: 12)).foregroundStyle(P.dust).lineLimit(2)
+                            }
+                        }
+                        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                        if run?.state == .awaitingApproval {
+                            PButton("Review in Needs You", .primary) { go(.needsYou) }
+                        } else {
+                            PButton(isRunning ? "Running…" : "Run with Plain", .normal) {
+                                runningTaskID.value = t.id
+                                let task = ThingsTask(id: t.id, title: t.title, trackedMinutes: t.trackedMinutes, context: t.context, list: nil, notes: t.notes, area: t.area, tags: t.tags, assignee: t.assignee)
+                                Task {
+                                    _ = await ThingsDelegation.execute(task, planner: planner)
+                                    _ = await planner.refreshTodos()
+                                    await MainActor.run { runningTaskID.value = nil }
+                                }
+                            }
+                            .disabled(isRunning)
+                        }
+                    }
+                    .padding(.horizontal, 14).padding(.vertical, 11)
+                    if i < list.count - 1 { Rectangle().fill(P.rule).frame(height: 1).padding(.leading, 38) }
+                }
+            }
+            .background(RoundedRectangle(cornerRadius: P.r(12), style: .continuous).fill(P.ink2))
+            .overlay(RoundedRectangle(cornerRadius: P.r(12), style: .continuous).strokeBorder(P.lamp.opacity(0.32)))
+        }
     }
 
     // MARK: Sections
@@ -128,16 +246,85 @@ struct TasksBoard: View {
         }
     }
 
-    /// Signs of work already done, looked up once in the background for the top tasks.
-    private func lookForDoneWork(_ list: [PlannerTodo]) async {
-        let found = await Task.detached { () -> [String: String] in
-            var out: [String: String] = [:]
-            for t in list {
-                if let h = WorkEvidence.find(t.title, days: 5).first { out[t.id] = "\(h.source), \(Day.dayLabel(h.when))" }
+    /// Cross-agent & completion reconciliation banner: shows tasks already completed across Sent Mail,
+    /// GitHub PRs, git/worktrees, Antigravity, Codex, Claude Code, and Plain agents, with 1-click tick-off.
+    private var reconciledBanner: some View {
+        let items = reconciled.value.filter { !ticked.value.contains($0.todoID) }
+        let verified = items.filter { $0.confidence == .verifiedDone }
+        return Group {
+            if !items.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "checkmark.seal.fill").font(.system(size: 13)).foregroundStyle(P.free)
+                        Text("Looks already done across your Mac & agents (\(items.count))")
+                            .font(.system(size: 13.5, weight: .semibold)).foregroundStyle(P.cream)
+                        Spacer()
+                        if !verified.isEmpty {
+                            PButton(reconciling.value ? "Ticking off…" : "Tick off \(verified.count) verified", .primary) {
+                                reconciling.value = true
+                                let list = verified
+                                Task {
+                                    for m in list {
+                                        _ = try? await planner.things.complete(m.todoID)
+                                        await MainActor.run { ticked.value.insert(m.todoID) }
+                                    }
+                                    WorkEvidence.invalidateCache()
+                                    _ = await planner.refreshTodos()
+                                    await MainActor.run {
+                                        reconciled.value = reconciled.value.filter { !ticked.value.contains($0.todoID) }
+                                        reconciling.value = false
+                                    }
+                                }
+                            }.disabled(reconciling.value)
+                        }
+                    }
+                    VStack(spacing: 0) {
+                        ForEach(Array(items.prefix(6).enumerated()), id: \.element.id) { i, m in
+                            HStack(alignment: .top, spacing: 10) {
+                                Circle().fill(m.confidence == .verifiedDone ? P.free : P.lamp).frame(width: 7, height: 7).padding(.top, 5)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(m.title).font(.system(size: 13, weight: .medium)).foregroundStyle(P.cream).lineLimit(1)
+                                    Text(m.reason).font(.system(size: 11.5)).foregroundStyle(P.dust).lineLimit(2)
+                                }
+                                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                                PButton("Not done", .quiet) {
+                                    TaskReconciler.dismiss(todoID: m.todoID)
+                                    reconciled.value.removeAll { $0.todoID == m.todoID }
+                                }
+                                PButton("Tick off", .normal) {
+                                    ticked.value.insert(m.todoID)
+                                    reconciled.value.removeAll { $0.todoID == m.todoID }
+                                    Task {
+                                        _ = try? await planner.things.complete(m.todoID)
+                                        _ = await planner.refreshTodos()
+                                    }
+                                }
+                            }
+                            .padding(.vertical, 8)
+                            if i < min(items.count, 6) - 1 { Rectangle().fill(P.rule).frame(height: 1) }
+                        }
+                    }
+                }
+                .padding(14)
+                .background(RoundedRectangle(cornerRadius: P.r(12), style: .continuous).fill(P.ink2))
+                .overlay(RoundedRectangle(cornerRadius: P.r(12), style: .continuous).strokeBorder(P.free.opacity(0.35)))
             }
-            return out
+        }
+    }
+
+    /// Scans open tasks across Sent Mail, GitHub PRs, git/worktrees, Antigravity, Codex, Claude Code & browsers.
+    private func lookForDoneWork(_ list: [PlannerTodo]) async {
+        let matches = await Task.detached { () -> [TaskReconciler.Match] in
+            TaskReconciler.scan(list, days: 5)
         }.value
-        await MainActor.run { evidence.value = found }
+        await MainActor.run {
+            reconciled.value = matches.filter { $0.confidence >= .likelyDone }
+            var out: [String: String] = [:]
+            for m in matches {
+                out[m.todoID] = "\(m.sources.joined(separator: "+")), \(Day.dayLabel(m.evidenceAt))"
+            }
+            evidence.value = out
+        }
     }
 }
 

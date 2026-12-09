@@ -10,6 +10,7 @@ struct WorkspaceSidebar: View {
     var toggle: () -> Void
     @AppStorage("backlogFilter") private var filter = "all"
     @StateObject private var query = Box("")
+    @StateObject private var moreOpen = Box(false)
 
     var body: some View {
         Group {
@@ -24,24 +25,53 @@ struct WorkspaceSidebar: View {
     private var full: some View {
         VStack(alignment: .leading, spacing: 0) {
             Color.clear.frame(height: 50)
+            SectionLabel("Your day").padding(.horizontal, 18).padding(.bottom, 4)
             VStack(spacing: 1) {
-                SideNavRow(icon: "square.and.pencil", title: "New chat", badge: nil, on: false, keys: "⌘N") { planner.newChat(); page.value = .chat }
-                ForEach(destinations, id: \.page.rawValue) { d in
+                ForEach(planDestinations, id: \.page.rawValue) { d in
                     SideNavRow(icon: d.icon, title: d.title, badge: d.badge, on: page.value == d.page) { page.value = d.page }
                 }
             }
             .padding(.horizontal, 10)
-            SidebarViews(planner: planner, page: page).padding(.horizontal, 10).padding(.top, 8)
+            Button {
+                withAnimation(.snappy(duration: 0.2)) { moreOpen.value.toggle() }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "ellipsis").font(.system(size: 13, weight: .medium)).frame(width: 16)
+                    Text("More").font(.system(size: 13, weight: .medium))
+                    Spacer()
+                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
+                        .rotationEffect(.degrees(moreOpen.value ? 180 : 0))
+                }
+                .foregroundStyle(moreOpen.value || isMorePage ? P.cream : P.dust)
+                .padding(.horizontal, 8).frame(height: 32)
+                .background(RoundedRectangle(cornerRadius: P.r(6), style: .continuous).fill(isMorePage ? P.ink3 : .clear))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 10).padding(.top, 4)
+            if moreOpen.value {
+                VStack(spacing: 1) {
+                    ForEach(moreDestinations, id: \.page.rawValue) { d in
+                        SideNavRow(icon: d.icon, title: d.title, badge: d.badge, on: page.value == d.page) { page.value = d.page }
+                    }
+                }
+                .padding(.horizontal, 10)
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
             Button("", action: { planner.newChat(); page.value = .chat }).keyboardShortcut("n", modifiers: .command).opacity(0).frame(width: 0, height: 0)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    SidebarChats(planner: planner, page: page).padding(.horizontal, 10)
+                    SidebarChats(planner: planner, page: page).padding(.horizontal, 10).padding(.top, 10)
                     if harness.showBots { agents.padding(.top, 14) }
                 }
             }
-            .scrollIndicators(.never).padding(.top, 6)
+            .scrollIndicators(.never).padding(.top, 4)
             .frame(maxHeight: .infinity)
             footer
+        }
+        .onAppear { if isMorePage { moreOpen.value = true } }
+        .onChange(of: page.value) { _, p in
+            if moreDestinations.contains(where: { $0.page == p }) { moreOpen.value = true }
         }
     }
 
@@ -222,6 +252,7 @@ struct WorkspaceSidebar: View {
                 RailIcon(symbol: d.icon, help: d.title, on: page.value == d.page, badge: d.badge) { page.value = d.page }
             }
             Rectangle().fill(P.rule).frame(width: 28, height: 1).padding(.vertical, 6)
+            RailIcon(symbol: "ellipsis", help: "Show more pages", action: toggle)
             RailIcon(symbol: tomorrowDone ? "checkmark.circle" : "moon.stars", help: tomorrowDone ? "Tomorrow is planned" : "Plan tomorrow") {
                 page.value = .day
                 if tomorrowDone { planner.show(Day.tomorrow()) } else { planner.beginCheckIn() }
@@ -238,16 +269,40 @@ struct WorkspaceSidebar: View {
 
     private struct Destination { var page: PlannerPage; var icon: String; var title: String; var badge: String? }
 
-    private var destinations: [Destination] {
-        var d = [Destination(page: .home, icon: "house", title: "Home", badge: nil),
-                 Destination(page: .day, icon: "sun.max", title: "Today", badge: nil),
-                 Destination(page: .todos, icon: "checklist", title: "Tasks", badge: planner.todos.filter { $0.overdue(on: Date()) }.isEmpty ? nil : "\(planner.todos.filter { $0.overdue(on: Date()) }.count)"),
-                 Destination(page: .schedule, icon: "clock", title: "Schedule", badge: nil),
-                 Destination(page: .school, icon: "graduationcap", title: "School", badge: nil),
-                 Destination(page: .memory, icon: "star", title: "Memory", badge: nil)]
-        if harness.showBots || taskBadge != nil { d.append(Destination(page: .tasks, icon: "square.stack", title: "Agent runs", badge: taskBadge)) }
-        return d
+    private var planDestinations: [Destination] {
+        let overdueCount = planner.todos.filter { $0.overdue(on: Date()) }.count
+        let delegatedCount = ThingsDelegation.partition(planner.todos).forPlain.count
+        let tasksBadge: String? = overdueCount > 0 ? "\(overdueCount)" : (delegatedCount > 0 ? "\(delegatedCount)" : nil)
+        return [
+            Destination(page: .day, icon: "calendar", title: "Today", badge: nil),
+            Destination(page: .schedule, icon: "calendar.day.timeline.left", title: "Schedule", badge: nil),
+            Destination(page: .todos, icon: "checklist", title: "Tasks", badge: tasksBadge),
+        ]
     }
+
+    private var moreDestinations: [Destination] {
+        let needsCount = NeedsYouPage.badgeCount()
+        var items = [
+            Destination(page: .brief, icon: "newspaper", title: "Brief", badge: nil),
+            Destination(page: .needsYou, icon: "checkmark.shield", title: "Needs You", badge: needsCount == 0 ? nil : "\(needsCount)"),
+            Destination(page: .people, icon: "person.2", title: "People", badge: nil),
+            Destination(page: .school, icon: "graduationcap", title: "School", badge: nil),
+            Destination(page: .mail, icon: "tray", title: "Mail", badge: planner.mailToAnswer.isEmpty ? nil : "\(planner.mailToAnswer.count)"),
+            Destination(page: .memory, icon: "brain", title: "Memory", badge: nil),
+            Destination(page: .stats, icon: "chart.bar", title: "Stats", badge: nil),
+            Destination(page: .review, icon: "checkmark.rectangle", title: "Review", badge: nil),
+            Destination(page: .home, icon: "house", title: "Home", badge: nil),
+            Destination(page: .connections, icon: "gearshape", title: "Settings", badge: nil),
+        ]
+        if harness.showBots || taskBadge != nil {
+            items.append(Destination(page: .bots, icon: "square.stack", title: "Bots", badge: taskBadge))
+            items.append(Destination(page: .tasks, icon: "list.bullet.rectangle", title: "Agent runs", badge: taskBadge))
+        }
+        return items
+    }
+
+    private var destinations: [Destination] { planDestinations + [Destination(page: .chat, icon: "bubble.left.and.bubble.right", title: "Chats", badge: nil)] }
+    private var isMorePage: Bool { moreDestinations.contains { $0.page == page.value } }
 
     private var unscheduled: [PlannerTodo] {
         let bs = planner.blocks

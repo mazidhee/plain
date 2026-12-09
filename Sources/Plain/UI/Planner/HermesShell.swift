@@ -1,72 +1,117 @@
 import SwiftUI
 
-// The window in Hermes Agent's layout (MIT, Nous Research; adapted): chats in the sidebar grouped by where
-// they came from, the big wordmark on an empty chat, a butterbar for the one thing that can't wait, and
+// The window in Hermes Agent's layout (MIT, Nous Research; adapted): pinned and recent chats in the
+// sidebar, the big wordmark on an empty chat, a butterbar for the one thing that can't wait, and
 // School and Memory as their own pages.
 
-/// Pinned chats, then every chat grouped by source (Wren, iMessage, Phone), searchable; right-click to
-/// pin, rename or delete.
+/// Recent conversations, with pinned threads kept at the top.
 struct SidebarChats: View {
     @ObservedObject var planner: Planner
     @ObservedObject var page: Box<PlannerPage>
     @StateObject private var query = Box("")
-    @StateObject private var expanded = Box(Set<String>())
+    @StateObject private var expanded = Box(false)
 
-    private enum Source: String, CaseIterable { case wren = "Wren", phone = "iMessage", capture = "Phone" }
-
-    private func source(_ c: WrenChat) -> Source {
-        let via = c.messages.first { $0.role == .me }?.via ?? ""
-        if via == "Phone" { return .capture }
-        if !via.isEmpty { return .phone }
-        return .wren
+    private var chatCount: Int {
+        planner.chats.count + (planner.chats.contains(where: { $0.id == planner.chatID }) ? 0 : 1)
     }
 
     var body: some View {
-        let q = query.value.lowercased()
-        let all = planner.chats.filter { q.count < 2 || $0.displayTitle.lowercased().contains(q) || $0.messages.contains { $0.text.lowercased().contains(q) } }
-        let pinned = all.filter(\.pinned)
-        let rest = all.filter { !$0.pinned }
-        VStack(alignment: .leading, spacing: 1) {
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").font(.system(size: 12, weight: .medium)).foregroundStyle(P.dim)
-                TextField("", text: $query.value, prompt: Text("Search chats…").foregroundColor(P.dim))
-                    .textFieldStyle(.plain).font(.system(size: 13)).foregroundStyle(P.cream)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                SectionLabel("Chats", count: "\(chatCount)")
+                Spacer()
+                HeaderIcon(symbol: "square.and.pencil", help: "New chat") {
+                    planner.newChat()
+                    page.value = .chat
+                }
+                .disabled(planner.messages.isEmpty)
             }
-            .padding(.horizontal, 8).padding(.vertical, 6)
-            SectionLabel("Pinned").padding(.horizontal, 8).padding(.top, 8).padding(.bottom, 2)
-            if pinned.isEmpty {
-                Text("Right-click a chat to pin it").font(.system(size: 11.5)).foregroundStyle(P.dim).padding(.leading, 23).padding(.bottom, 2)
+            .padding(.horizontal, 8).padding(.bottom, 4)
+
+            HStack(spacing: 7) {
+                Image(systemName: "magnifyingglass").font(.system(size: 11, weight: .medium)).foregroundStyle(P.dust)
+                TextField("", text: $query.value, prompt: Text("Search chats").foregroundColor(P.dust))
+                    .textFieldStyle(.plain).font(.system(size: 12.5)).foregroundStyle(P.cream)
+                if !query.value.isEmpty {
+                    Button { query.value = "" } label: {
+                        Image(systemName: "xmark.circle.fill").font(.system(size: 11)).foregroundStyle(P.dust)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Clear search")
+                }
             }
-            ForEach(pinned) { c in row(c) }
-            SectionLabel("Chats", count: "\(all.count)").padding(.horizontal, 8).padding(.top, 10).padding(.bottom, 2)
-            ForEach(Source.allCases, id: \.self) { s in
-                let list = rest.filter { source($0) == s }
-                if !list.isEmpty {
-                    let open = expanded.value.contains(s.rawValue)
-                    group(s, count: list.count)
-                    ForEach(list.prefix(open ? 30 : 4)) { c in row(c) }
-                    if list.count > 4 && !open {
-                        Button { expanded.value.insert(s.rawValue) } label: {
-                            Text("…").font(.system(size: 13, weight: .semibold)).foregroundStyle(P.dim).padding(.leading, 26)
+            .padding(.horizontal, 9).frame(height: 30)
+            .background(RoundedRectangle(cornerRadius: P.r(7), style: .continuous).fill(P.ink2))
+            .overlay(RoundedRectangle(cornerRadius: P.r(7), style: .continuous).strokeBorder(P.rule))
+            .padding(.bottom, 6)
+
+            let groups = grouped
+            if groups.isEmpty {
+                Text(query.value.isEmpty ? "Your conversations will appear here." : "No chats match.")
+                    .font(.system(size: 11.5)).foregroundStyle(P.dim)
+                    .padding(.horizontal, 8).padding(.vertical, 8)
+            } else {
+                ForEach(groups, id: \.0) { title, chats in
+                    SectionLabel(title, count: "\(chats.count)")
+                        .padding(.horizontal, 8).padding(.top, 8).padding(.bottom, 2)
+                    ForEach(chats) { chat in
+                        ChatRow(chat: chat, on: page.value == .chat && planner.chatID == chat.id) {
+                            planner.openChat(chat.id)
+                            page.value = .chat
                         }
-                        .buttonStyle(.plain)
+                        .contextMenu {
+                            Button(chat.pinned ? "Unpin chat" : "Pin chat") { planner.pinChat(chat.id) }
+                            Divider()
+                            Button("Delete chat", role: .destructive) { planner.deleteChat(chat.id) }
+                        }
                     }
                 }
             }
+
+            if query.value.isEmpty && conversations.count > 6 {
+                Button(expanded.value ? "Show fewer" : "Show all chats") {
+                    withAnimation(.snappy(duration: 0.2)) { expanded.value.toggle() }
+                }
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(P.dust)
+                .buttonStyle(.plain)
+                .padding(.horizontal, 8).padding(.top, 6)
+            }
         }
+        .onChange(of: query.value) { _, _ in expanded.value = false }
     }
 
-    private func group(_ s: Source, count: Int) -> some View {
-        let tint: Color = s == .wren ? P.lamp : s == .phone ? P.free : Color(hex: 0xC08532)
-        return HStack(spacing: 8) {
-            Text(String(s.rawValue.prefix(1)))
-                .font(.system(size: 9, weight: .semibold)).foregroundStyle(.white)
-                .frame(width: 16, height: 16).background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(tint))
-            Text(s.rawValue).font(.system(size: 12.5)).foregroundStyle(P.dust)
-            Text("\(count)").font(.system(size: 11)).foregroundStyle(P.dim)
-            Spacer()
+    private var conversations: [WrenChat] {
+        var chats = planner.chats
+        if !chats.contains(where: { $0.id == planner.chatID }) {
+            chats.insert(WrenChat(id: planner.chatID), at: 0)
         }
-        .padding(.horizontal, 8).padding(.vertical, 4)
+        let term = query.value.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !term.isEmpty {
+            chats = chats.filter {
+                $0.displayTitle.localizedCaseInsensitiveContains(term)
+                    || $0.messages.contains { $0.text.localizedCaseInsensitiveContains(term) }
+            }
+        }
+        return chats.sorted { $0.updatedAt > $1.updatedAt }
+    }
+
+    private var grouped: [(String, [WrenChat])] {
+        let chats = conversations
+        let pinned = chats.filter(\.pinned)
+        let rest = chats.filter { !$0.pinned }
+        let visible = query.value.isEmpty && !expanded.value ? Array(rest.prefix(6)) : rest
+        var groups: [(String, [WrenChat])] = []
+        if !pinned.isEmpty { groups.append(("Pinned", pinned)) }
+        for chat in visible {
+            let title = WrenChat.group(chat)
+            if let index = groups.firstIndex(where: { $0.0 == title }) {
+                groups[index].1.append(chat)
+            } else {
+                groups.append((title, [chat]))
+            }
+        }
+        return groups
     }
 
     private func row(_ c: WrenChat) -> some View {
@@ -350,13 +395,13 @@ struct TopTabs: View {
     var body: some View { Color.clear.frame(maxWidth: .infinity).frame(height: 30) }
 }
 
-/// The other views as one compact row in the sidebar: Brief, Mail, Review, Stats, each an icon over its name.
+/// Secondary tools tucked cleanly below the 6 primary workspaces: School, Mail, Memory, Review.
 struct SidebarViews: View {
     @ObservedObject var planner: Planner
     @ObservedObject var page: Box<PlannerPage>
     var body: some View {
-        let items: [(PlannerPage, String, String, Int)] = [(.brief, "newspaper", "Brief", 0), (.mail, "tray", "Mail", planner.mailToAnswer.count),
-                                                           (.review, "chart.pie", "Review", 0), (.stats, "chart.bar", "Stats", 0)]
+        let items: [(PlannerPage, String, String, Int)] = [(.school, "graduationcap", "School", 0), (.mail, "tray", "Mail", planner.mailToAnswer.count),
+                                                           (.memory, "brain", "Memory", 0), (.stats, "chart.bar", "Stats", 0)]
         HStack(spacing: 4) {
             ForEach(items, id: \.0) { p, icon, title, badge in
                 let on = page.value == p
@@ -366,7 +411,7 @@ struct SidebarViews: View {
                             .overlay(alignment: .topTrailing) {
                                 if badge > 0 { Circle().fill(P.lamp).frame(width: 6, height: 6).offset(x: 5, y: -2) }
                             }
-                        Text(title).font(.system(size: 10.5, weight: .medium)).foregroundStyle(on ? P.cream : P.dim)
+                        Text(title).font(.system(size: 10.5, weight: .medium)).foregroundStyle(on ? P.cream : P.dim).lineLimit(1)
                     }
                     .frame(maxWidth: .infinity).frame(height: 42)
                     .background(RoundedRectangle(cornerRadius: P.r(6), style: .continuous).fill(on ? P.ink3 : P.ink2.opacity(0.6)))

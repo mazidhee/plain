@@ -5,27 +5,80 @@ import Foundation
 /// the work, returning what really happened. Wren only reports what a tool returned.
 struct WrenTool {
     enum Effect: String { case read, write }
+
+    /// Real JSON Schema parameter type (so frontier models get strict typed schemas instead of string-only hacks).
+    enum ParamType {
+        case string
+        case integer
+        case boolean
+        case stringArray
+        case objectArray
+        case object
+        case enumeration([String])
+
+        var schemaFragment: [String: Any] {
+            switch self {
+            case .string: return ["type": "string"]
+            case .integer: return ["type": "integer"]
+            case .boolean: return ["type": "boolean"]
+            case .stringArray: return ["type": "array", "items": ["type": "string"]]
+            case .objectArray: return ["type": "array", "items": ["type": "object"]]
+            case .object: return ["type": "object"]
+            case .enumeration(let vals): return ["type": "string", "enum": vals]
+            }
+        }
+    }
+
     var name: String
     var summary: String
     /// Argument name → description; a trailing "?" on the name marks it optional.
     var args: [(String, String)] = []
+    /// Optional explicit JSON Schema types per argument key (without trailing "?").
+    var types: [String: ParamType] = [:]
     var effect: Effect = .read
     /// Nil when it can run; otherwise why not, in plain words.
     var unavailable: (Planner) -> String? = { _ in nil }
     var run: (Planner, Args) async -> ToolResult
 
+    /// Infers a clean JSON Schema type when not explicitly overridden in `types`.
+    static func inferredType(key: String, description: String) -> ParamType {
+        let k = key.lowercased()
+        let d = description.lowercased()
+        if d.contains("json array") || k == "items" || k == "blocks" { return .objectArray }
+        if k == "minutes" || k == "days" || k == "hours" || k == "limit" || k == "depth" || k == "max"
+            || k == "index" || k == "risk" || k == "units" || k == "amount_cents" { return .integer }
+        if k == "done" || k == "busy" || k == "fresh" || k == "cached" || k == "off" || k == "unread"
+            || k == "going" || k == "confirmed" || k == "complete" || k == "on_device" || k == "open_in_mail" { return .boolean }
+        if k == "format" && d.contains("json") { return .enumeration(["json", "words"]) }
+        if k == "level" && d.contains("urgent") { return .enumeration(["normal", "important", "urgent"]) }
+        if k == "sort" && d.contains("date") { return .enumeration(["date", "name", "size", "kind"]) }
+        if k == "kind" && d.contains("morning") && d.contains("evening") { return .enumeration(["morning", "evening"]) }
+        return .string
+    }
+
     /// One line for the model: name(args): what it does.
     var signature: String {
         let a = args.map { "\($0.0): \($0.1)" }.joined(separator: "; ")
-        return "- \(name)(\(a))\(effect == .write ? " [changes things]" : ""): \(summary)"
+        let tier = SafetyGate.tier(for: name, effect: effect)
+        let tag: String
+        switch tier {
+        case .read: tag = ""
+        case .reversibleWrite: tag = " [changes things, undoable]"
+        case .externalCommit: tag = " [requires explicit human approval]"
+        case .financial: tag = " [requires Touch ID & spend-cap check]"
+        }
+        return "- \(name)(\(a))\(tag): \(summary)"
     }
 
-    /// The JSON schema MCP clients want.
+    /// The JSON schema MCP clients and structured-output runners want.
     var schema: [String: Any] {
         var props: [String: Any] = [:], required: [String] = []
         for (k, d) in args {
             let key = k.hasSuffix("?") ? String(k.dropLast()) : k
-            props[key] = ["type": "string", "description": d]
+            let ptype = types[key] ?? Self.inferredType(key: key, description: d)
+            var prop = ptype.schemaFragment
+            prop["description"] = d
+            props[key] = prop
             if !k.hasSuffix("?") { required.append(key) }
         }
         return ["type": "object", "properties": props, "required": required]
@@ -38,8 +91,13 @@ struct ToolResult {
     var text: String
     /// What the user sees as a step ("Moved Team sync to Monday 10:30"); nil for reads that aren't worth a line.
     var step: String?
+    /// Optional inverse operation recorded in `PlainDB.action_journal` for 1-click Undo.
+    var inverseTool: String? = nil
+    var inverseArgs: [String: Any]? = nil
 
-    static func done(_ step: String, _ text: String? = nil) -> ToolResult { ToolResult(ok: true, text: text ?? step, step: step) }
+    static func done(_ step: String, _ text: String? = nil, undo tool: String? = nil, undoArgs: [String: Any]? = nil) -> ToolResult {
+        ToolResult(ok: true, text: text ?? step, step: step, inverseTool: tool, inverseArgs: undoArgs)
+    }
     static func read(_ text: String, step: String? = nil) -> ToolResult { ToolResult(ok: true, text: text, step: step) }
     static func fail(_ text: String) -> ToolResult { ToolResult(ok: false, text: text, step: nil) }
 }
@@ -73,14 +131,57 @@ enum WrenTools {
         all.map { t in t.signature + (t.unavailable(planner).map { " (not available now: \($0))" } ?? "") }.joined(separator: "\n")
     }
 
-    static func run(_ name: String, _ raw: [String: Any], planner: Planner) async -> ToolResult {
-        guard let t = named(name) else { return .fail("There's no tool called \(name).") }
+    /// Enforces Tier-2 external-commit gating inside model turns (`SafetyGate.humanApprovedID == nil`).
+    /// Enabled during interactive agent turns (`AgentRuntime.inModelTurn`), while preserving direct tool tests.
+    @TaskLocal static var enforceSafetyWall = false
+
+    static func run(_ name: String, _ raw: [String: Any], planner: Planner, recordUndo: Bool = true) async -> ToolResult {
+        guard let t = named(name) else { return .fail("There's no tool called \(name). Use tool_search to find available tools.") }
         if let why = t.unavailable(planner) { return .fail(why) }
+        // Preflight: verify every required argument is present before executing.
+        let required = t.args.compactMap { $0.0.hasSuffix("?") ? nil : $0.0 }
+        let missing = required.filter { k in
+            guard let v = raw[k] else { return true }
+            if let s = v as? String { return s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            return false
+        }
+        if !missing.isEmpty {
+            return .fail("Missing required argument\(missing.count == 1 ? "" : "s") for \(name): \(missing.joined(separator: ", ")). Expected: \(t.signature)")
+        }
+        // Zero-secret-in-prompt guard on every tool call.
+        let rawJSON = SafetyGate.canonicalJSON(raw)
+        if SafetyGate.containsRawCardSecret(rawJSON) {
+            return .fail("Refused: raw payment card numbers are never allowed in tool calls. Use an opaque vault:// instrument reference.")
+        }
+        // Tier 2 Structural Draft-vs-Commit Wall: inside an LLM turn, external sends NEVER execute directly.
+        let tier = SafetyGate.tier(for: name, effect: t.effect)
+        if enforceSafetyWall, tier == .externalCommit, SafetyGate.humanApprovedID == nil {
+            let approval = SafetyGate.stageExternal(
+                kind: name,
+                title: "\(verb(name)) (\(Args(raw: raw).s("to").isEmpty ? name : Args(raw: raw).s("to")))",
+                summary: Planner.argText(raw),
+                payload: raw
+            )
+            return .done("Held for your approval (\(approval.id))",
+                         "HELD FOR APPROVAL (id=\(approval.id), sha256=\(approval.payloadHash.prefix(12))). Nothing was sent or executed. Tell the owner it is ready in Needs You for their explicit approval.")
+        }
         if Planner.testRun, t.effect == .write, ["add_event", "move_event", "delete_event", "add_todo", "tick_todo", "set_alarm", "cancel_alarm", "carry_over", "keep_awake", "teams_draft", "teams_send", "mail_send"].contains(name) {
             return .done("(test run) would \(name): \(Planner.argText(raw))")
         }
         var r = await t.run(planner, Args(raw: raw))
         r.text = PrivateTopics.redact(r.text)
+        if recordUndo, r.ok, t.effect == .write {
+            let invArgs = r.inverseArgs.map { SafetyGate.canonicalJSON($0) }
+            let rec = PlainDB.shared.recordAction(
+                tool: name, tier: tier.rawValue, summary: r.step ?? name,
+                argsJSON: PrivateTopics.redact(rawJSON),
+                afterJSON: SafetyGate.canonicalJSON(["text": String(r.text.prefix(500))]),
+                inverseTool: r.inverseTool, inverseArgsJSON: invArgs
+            )
+            if r.inverseTool != nil && !r.text.contains("undo") && !r.text.contains("Undo") {
+                r.text += " (action id \(rec.id); undo with undo_action)"
+            }
+        }
         ClaudeCLI.log("tool \(name) \(r.ok ? "ok" : "failed"): \(r.text.prefix(160).replacingOccurrences(of: "\n", with: " "))")
         return r
     }
@@ -148,11 +249,12 @@ enum WrenTools {
             var days: [[String: Any]] = []
             var d = from
             while d <= to {
-                let key = Day.key(d)
-                let next = Calendar.current.date(byAdding: .day, value: 1, to: d)!
-                let evs = all.filter { $0.start < next && $0.end > d }
+                let dayDate = d
+                let key = Day.key(dayDate)
+                let next = Calendar.current.date(byAdding: .day, value: 1, to: dayDate)!
+                let evs = all.filter { $0.start < next && $0.end > dayDate }
                 let timed = evs.filter { !$0.isAllDay }
-                let plan = await MainActor.run { Calendar.current.isDate(d, inSameDayAs: p.day) ? (p.pending ?? p.plan) : (p.store.load(key) ?? DayPlan(day: key)) }
+                let plan = await MainActor.run { Calendar.current.isDate(dayDate, inSameDayAs: p.day) ? (p.pending ?? p.plan) : (p.store.load(key) ?? DayPlan(day: key)) }
                 let blocks = await MainActor.run { p.merged(plan, timed) }.filter { $0.state != .removed }
                 var items: [[String: Any]] = blocks.map { b in
                     var o: [String: Any] = ["id": b.id, "title": b.title, "kind": b.kind.rawValue, "start": iso.string(from: b.start), "end": iso.string(from: b.end),
@@ -228,7 +330,8 @@ enum WrenTools {
             do {
                 if doneNow { try await p.things.complete(t.id) } else { try await p.things.request("POST", "tasks/\(t.id)/reopen") }
                 await MainActor.run { p.applyDone(t.id, done: doneNow); if doneNow { p.removeTodo(t.id) } }
-                return .done(doneNow ? "Ticked off \(t.title)" : "Reopened \(t.title)")
+                return .done(doneNow ? "Ticked off \(t.title)" : "Reopened \(t.title)",
+                             undo: "tick_todo", undoArgs: ["todo": t.id, "done": !doneNow])
             } catch { return .fail("Things wouldn't \(doneNow ? "complete" : "reopen") \(t.title): \(error)") }
         },
         WrenTool(name: "add_todo", summary: "Add a to-do to Things 4.",
@@ -248,7 +351,8 @@ enum WrenTools {
             guard let acct = p.writeAccount else { return .fail("No calendar to write to.") }
             let b = PlanBlock(kind: .personal, title: a.s("title"), start: s, end: e, note: a.s("notes").isEmpty ? nil : a.s("notes"), source: .wren, busy: a.bool("busy", default: true), state: .kept)
             do { let id = try await acct.create(b); await p.refresh()
-                return .done("Added \(a.s("title")) on \(Day.dayLabel(s)), \(Day.range(s, e))", "Added. Event id \(id).") }
+                return .done("Added \(a.s("title")) on \(Day.dayLabel(s)), \(Day.range(s, e))", "Added. Event id \(id).",
+                             undo: "delete_event", undoArgs: ["event": id, "day": Day.key(s)]) }
             catch { return .fail("The calendar wouldn't take it: \(error.localizedDescription)") }
         },
         WrenTool(name: "move_event", summary: "Move a calendar event to another day or time. Keeps its notes, links and invitees.",
@@ -262,7 +366,8 @@ enum WrenTools {
                 guard let d = day(a.s("day")), let s = time(a.s("start"), on: d) else { return .fail("I couldn't read the new time.") }
                 let e = time(a.s("end"), on: d).flatMap { $0 > s ? $0 : nil } ?? s.addingTimeInterval(ev.end.timeIntervalSince(ev.start))
                 do { _ = try p.mac.move(ev.id, start: s, end: e); await p.refresh()
-                    return .done("Moved \(ev.title) to \(Day.dayLabel(s)), \(Day.range(s, e))") }
+                    return .done("Moved \(ev.title) to \(Day.dayLabel(s)), \(Day.range(s, e))",
+                                 undo: "move_event", undoArgs: ["event": ev.id, "from_day": Day.key(s), "day": Day.key(ev.start), "start": Day.hhmm(ev.start), "end": Day.hhmm(ev.end)]) }
                 catch { return .fail("Couldn't move \(ev.title): \(error)") }
             }
         },
@@ -639,7 +744,7 @@ enum WrenTools {
             var out: [String] = []
             if let e = exams {
                 var lines = ["## Exams" + (e.window.map { " (window \($0.start) to \($0.end))" } ?? "")]
-                lines += e.exams.map { "- \($0.course) \($0.title ?? "")\($0.units.map { ", \($0) units" } ?? ""): " + ($0.date.map { "exam \($0)" + ($0 == nil ? "" : "") } ?? "date not set yet") }
+                lines += e.exams.map { "- \($0.course) \($0.title ?? "")\($0.units.map { ", \($0) units" } ?? ""): " + ($0.date.map { "exam \($0)" } ?? "date not set yet") }
                 out.append(lines.joined(separator: "\n"))
             }
             if let d = deadlines, !d.deadlines.isEmpty {
@@ -776,7 +881,26 @@ enum WrenTools {
                  args: [("draft", "the draft id from teams_draft"), ("to", "the same to as the draft"), ("text", "exactly the draft's text")], effect: .write) { _, a in
             await TeamsSend.send(draft: a.s("draft"), to: a.s("to"), text: a.s("text"))
         },
-        WrenTool(name: "mail_send", summary: "Send a new email through Apple Mail from one of its accounts on this Mac (never another connected account), after the owner approved this exact email. Mail checks its copy before sending; then Plain looks for it in Sent.",
+        WrenTool(name: "mail_draft", summary: "Draft an email without sending it: stages an immutable approval card (with SHA-256 verification) and optionally opens a pre-filled compose window in Apple Mail for the owner to review and send. Never sends automatically.",
+                 args: [("to", "email addresses or names, comma-separated"), ("subject", "the subject"), ("body", "the exact email text"),
+                        ("from?", "Work, Personal or email address; default work"), ("open_in_mail?", "true to also open a compose window in Apple Mail (still unsent)")], effect: .write) { p, a in
+            let draft = await MainActor.run { p.draftEmail(to: a.list("to"), subject: a.s("subject"), body: a.s("body"), from: a.s("from").isEmpty ? nil : a.s("from")) }
+            let to = draft.to.filter { $0.contains("@") }
+            guard !to.isEmpty else { return .fail(draft.problem ?? "No valid recipient email address found. Look it up with search_mail or who_is.") }
+            let approval = SafetyGate.stageExternal(
+                kind: "mail_send",
+                title: "Email \(draft.toNames.joined(separator: ", ")): \(draft.subject)",
+                summary: "To: \(to.joined(separator: ", ")) · Subject: \(draft.subject)",
+                payload: ["to": to.joined(separator: ", "), "subject": draft.subject, "body": draft.body, "from": a.s("from")]
+            )
+            if a.bool("open_in_mail", default: false) {
+                await MainActor.run { p.openEmail(draft) }
+                return .done("Opened draft in Mail (held as \(approval.id))", "Draft opened in Apple Mail (not sent) and staged for approval as \(approval.id).")
+            }
+            return .done("Drafted email to \(draft.toNames.joined(separator: ", ")) (\(approval.id))",
+                         "Draft staged for approval (id=\(approval.id), nothing sent). To: \(to.joined(separator: ", ")) | Subject: \(draft.subject)")
+        },
+        WrenTool(name: "mail_send", summary: "Send a new email through Apple Mail from one of its accounts on this Mac (never another connected account), ONLY after the owner approved this exact email. During model turns, calling this stages an approval card instead of sending.",
                  args: [("to", "email addresses, comma-separated (find them with search_mail)"), ("cc?", "email addresses, comma-separated"), ("subject", "the subject"), ("body", "the exact email"), ("from?", "the account: Work, Personal or its address; default work")], effect: .write) { p, a in
             let accounts = await MainActor.run { p.mailAccounts }
             switch MailSend.plan(to: a.list("to"), cc: a.list("cc"), subject: a.s("subject"), body: a.s("body"), from: a.s("from"), accounts: accounts) {
@@ -962,11 +1086,302 @@ enum WrenTools {
                 return .done("Made a \(plan.days.count)-day meal plan", plan.text) }
             catch { return .fail("Couldn't make the meal plan: \(error)") }
         },
-        WrenTool(name: "remember", summary: "Save one lasting fact about the user or how they work.", args: [("line", "one short line")], effect: .write) { p, a in
-            await MainActor.run { p.memory.learn([a.s("line")]) }
-            return .done("Remembered: \(a.s("line"))")
+        WrenTool(name: "remember", summary: "Save one lasting fact about the user or how they work.", args: [("line", "one short line"), ("kind?", "preference, rule, fact, lesson or goal"), ("scope?", "shared, school, work or career")], effect: .write) { p, a in
+            let line = a.s("line")
+            await MainActor.run { p.memory.learn([line]) }
+            let kind = PlainDB.MemoryFact.Kind(rawValue: a.s("kind").lowercased()) ?? .fact
+            let scope = a.s("scope").isEmpty ? "shared" : a.s("scope").lowercased()
+            _ = PlainDB.shared.upsertFact(text: line, kind: kind, scope: scope, source: "chat")
+            return .done("Remembered: \(line)")
         },
-    ] + planning + replanning + classNews + Health.tools + EngineJobs.tools
+    ] + planning + replanning + classNews + Health.tools + EngineJobs.tools + harnessCoreTools + planning3Tools
+
+    // MARK: Planning 3.0 & Proactivity 4.0 Tools
+
+    static let planning3Tools: [WrenTool] = [
+        WrenTool(name: "calibration", summary: "Plain's empirical self-calibration from your last 30 days (actual vs planned multipliers, learned peak focus hours per weekday from Tide + focus sessions, realistic daily capacity).",
+                 args: [("days?", "lookback days, default 30")]) { _, a in
+            let days = max(7, min(90, a.int("days") ?? 30))
+            let samples = PlainDB.shared.calibrationSamples(days: days)
+            let tideHours = (try? await TideAPI.summary(days: days))?.hours ?? []
+            let prof = PlanningCalibration.compute(samples: samples, tideHours: tideHours)
+            var lines = ["Empirical calibration (\(prof.sampleCount) samples, last \(days) days):"]
+            if !prof.multipliers.isEmpty {
+                lines.append("Duration multipliers: " + prof.multipliers.sorted(by: { $0.key < $1.key }).map { "\($0.key) \(String(format: "%.2fx", $0.value))" }.joined(separator: ", "))
+            }
+            if !prof.capacityMinutes.isEmpty {
+                lines.append("Realistic weekday capacity: " + prof.capacityMinutes.sorted(by: { $0.key < $1.key }).map { "\(TimetableClass.dayNames[$0.key]) \(Day.duration($0.value))" }.joined(separator: ", "))
+            }
+            if !prof.insights.isEmpty { lines += prof.insights.map { "• \($0)" } }
+            if lines.count == 1 { lines.append("Still gathering baseline samples—defaults apply until a few days of reports/Tide logs accumulate.") }
+            return .read(lines.joined(separator: "\n"), step: "Checked your empirical calibration")
+        },
+        WrenTool(name: "study_rebalance", summary: "Dynamically redistributes today's Tide study shortfall (or surplus) across the rest of the week weighted by each remaining day's real free study room, respecting daily caps.",
+                 args: [("target_minutes?", "today's study goal in minutes (e.g. 360 for 6h); defaults to your study cap"), ("days?", "remaining days to spread across, default 5")]) { p, a in
+            let rules = RangePlanner.Rules.load()
+            let target = max(30, a.int("target_minutes") ?? rules.studyMaxPerDay)
+            let span = max(1, min(14, a.int("days") ?? 5))
+            let todayActual = (try? await TideAPI.summary(days: 1))?.totals.today ?? 0
+            let cal = Calendar.current
+            let start = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: Date()))!
+            let end = cal.date(byAdding: .day, value: span - 1, to: start)!
+            let inputs = await p.gatherRange(from: start, to: end, fresh: false)
+            let slots: [StudyPacer.DaySlot] = inputs.frames.map { f in
+                let key = Day.key(f.day)
+                let busy = inputs.fixed.filter { Day.key($0.start) == key && $0.kind != .planned }.map { ($0.start, $0.end) }
+                let freeMin = DayPlacer.free(busy, lo: f.lo, hi: f.hi).reduce(0) { $0 + RangePlanner.mins($1.0, $1.1) }
+                return StudyPacer.DaySlot(day: key, baseMinutes: inputs.keptStudy[key] ?? 0, freeRoomMinutes: freeMin, capMinutes: rules.studyTotalMaxPerDay)
+            }
+            let plan = StudyPacer.rebalance(todayTarget: target, todayActual: todayActual, remainingDays: slots)
+            let detail = plan.allocations.map { "- \($0.day): base \(Day.duration($0.baseMinutes)) \($0.addedMinutes >= 0 ? "+" : "")\(Day.duration($0.addedMinutes)) → \(Day.duration($0.totalMinutes))" }.joined(separator: "\n")
+            return .read(plan.summary + (detail.isEmpty ? "" : "\n" + detail), step: "Rebalanced your study hours across the week")
+        },
+        WrenTool(name: "morning_questions", summary: "Generates 1–3 sharp contextual morning planning questions (personal errands/laundry, uncertain classes, study shortfall) before locking today's plan.",
+                 args: [("day?", "default today")]) { p, a in
+            guard let d = day(a.s("day")) else { return .fail("I couldn't read the day.") }
+            let evs = await p.events(on: d)
+            let school = School.load()
+            let uncertain = (school.map { School.slots($0, on: d) } ?? []).filter { $0.course.attend == "sometimes" }.map(\.course.code)
+            let rules = RangePlanner.Rules.load()
+            let tideToday = (try? await TideAPI.summary(days: 1))?.totals.today ?? 0
+            let qs = MorningCheckIn.questions(day: d, fixedCount: evs.count, uncertainClasses: uncertain,
+                                              studyShortfallMinutes: max(0, rules.studyMaxPerDay - tideToday),
+                                              overloaded: evs.count >= 5, alreadyAnswered: AnswerLog.context())
+            guard !qs.isEmpty else { return .read("Nothing left to ask—today's inputs are already settled.") }
+            return .read(qs.map(\.asText).joined(separator: "\n\n"))
+        },
+        WrenTool(name: "slot_personal", summary: "Parses natural-language personal additions (like 'I want to do the laundry today and gym 1h evening') and slots them into the day around classes, events and meals.",
+                 args: [("text", "what the owner wants to fit in"), ("day?", "default today")], effect: .write) { p, a in
+            guard let d = day(a.s("day")) else { return .fail("I couldn't read the day.") }
+            let items = MorningCheckIn.parsePersonalItems(from: a.s("text"), on: d)
+            guard !items.isEmpty else { return .fail("Couldn't find any personal tasks to slot from \"\(a.s("text"))\".") }
+            return await p.placeDay(d, items: items)
+        },
+        WrenTool(name: "check_slip", summary: "Live intra-day slip check: spots unstarted work/study blocks past their start time and computes a minimal reflow for the rest of today.",
+                 args: [("grace_minutes?", "minutes past start before counting as slipped, default 20")]) { p, a in
+            let now = Date()
+            let key = Day.key(now)
+            let plan = await MainActor.run { p.store.load(key) ?? p.plan }
+            let evs = await p.events(on: now)
+            let (profile, activeID) = await MainActor.run { (p.profile, p.current(now)?.id) }
+            let bed = Day.at(now, profile.bed) ?? Day.at(now, 22)
+            let wind = profile.windDown.isEmpty ? bed : bed.addingTimeInterval(-Double(profile.windDownMinutes) * 60)
+            let tideSessions = (try? await TideAPI.sessions(from: Calendar.current.startOfDay(for: now))) ?? []
+            let tideDone = Set(plan.blocks.filter { TideSync.isStudy($0) && TideSync.studied(start: $0.start, end: $0.end, sessions: tideSessions) >= 10 }.map(\.id))
+            guard let slip = IntraDayRipple.detect(plan: plan, fixed: evs.filter(\.busy).map { ($0.start, $0.end) }, now: now, windDown: wind,
+                                                   activeBlockID: p.app?.isRunning == true ? activeID : nil, tideStudiedBlockIDs: tideDone,
+                                                   graceMinutes: a.int("grace_minutes") ?? 20) else {
+                return .read("Everything planned for today is on track—no slipped blocks right now.")
+            }
+            var lines = [slip.headline]
+            for m in slip.moves { lines.append("- Move \(m.title): \(Day.range(m.oldStart, m.oldEnd)) → \(Day.range(m.newStart, m.newEnd))") }
+            if !slip.pushedToTomorrow.isEmpty { lines.append("Overflow to tomorrow: " + slip.pushedToTomorrow.joined(separator: ", ")) }
+            return .read(lines.joined(separator: "\n"), step: "Checked today's plan for mid-day slips")
+        },
+        WrenTool(name: "context_check", summary: "Compares what you're supposed to be working on right now against actual Mac activity (apps, Tide, active Claude sessions) to spot productive pivots or drift.") { p, _ in
+            let now = Date()
+            guard let active = await MainActor.run(body: { p.current(now) }) else {
+                return .read("No active focus or study block right now.")
+            }
+            let since = now.addingTimeInterval(-25 * 60)
+            let segs = await MainActor.run { p.app?.appUsage.allSegments(now: now) ?? [] }
+            let totals = AppUsage.totals(segs, since: since, until: now).map { ($0.name, $0.minutes) }
+            let tideNow = (try? await TideAPI.summary(days: 1))?.now?.label
+            let codeProj = ClaudeSessions.recent(since: since, limit: 3).first(where: { $0.isWorking(now: now) })?.project
+            switch MacContextWatch.assess(activeBlock: active, appMinutes: totals, tideStudyingNow: tideNow, activeCodeProject: codeProj) {
+            case .onTrack:
+                return .read("On track for \"\(active.title)\" (\(Day.range(active.start, active.end))).")
+            case .productivePivot(let actual, _, let prompt, _):
+                return .read("PRODUCTIVE PIVOT (in \(actual)): \(prompt)")
+            case .distraction(let what, _, let prompt):
+                return .read("DRIFT (\(what)): \(prompt)")
+            }
+        },
+        WrenTool(name: "prep_next", summary: "Builds a 15-minute walk-in prep card for the next upcoming meeting, class, or study block: weakest Tide topic, relevant open loops, and matching notes/docs.") { p, _ in
+            let now = Date()
+            let nextBlock = await MainActor.run { p.blocks.filter { $0.start >= now.addingTimeInterval(-5 * 60) && $0.state != .removed && !$0.isDone }.sorted { $0.start < $1.start }.first }
+            guard let block = nextBlock else { return .read("Nothing upcoming on today's schedule to prep for.") }
+            let mem = await MainActor.run { p.memory.lines }
+            PlainDB.shared.syncLocalStores(memoryLines: mem)
+            let card = PreSessionPrep.build(for: block)
+            var out = ["Walk-in prep for \(card.title) at \(Day.hhmm(card.startsAt)):"] + card.bullets.map { "• \($0)" }
+            if let link = card.deepLink { out.append("Open: \(link)") }
+            return .read(out.joined(separator: "\n"), step: "Prepared walk-in card for \(card.title)")
+        },
+        WrenTool(name: "weekly_brief", summary: "Builds and saves your Weekly Briefing: last week's real throughput & empirical calibration, Tide study pacing, next 14 days' deadlines, stale open loops, and neglected contacts.") { p, _ in
+            let now = Date()
+            let cal = Calendar.current
+            var reports: [DailyReport] = []
+            for offset in 1...7 {
+                if let d = cal.date(byAdding: .day, value: -offset, to: now) {
+                    if let saved = await MainActor.run(body: { p.savedReport(Day.key(d)) }) { reports.append(saved) }
+                }
+            }
+            let tideHours = (try? await TideAPI.summary(days: 30))?.hours ?? []
+            let calibration = PlanningCalibration.compute(samples: PlainDB.shared.calibrationSamples(days: 30), tideHours: tideHours)
+            let proposal = ProposalStore.latest()
+            let study = proposal?.study ?? []
+            let deadlines: [MonthPlanner.Deadline] = (MonthPlanner.load()?.days ?? []).flatMap { d in
+                guard let dt = Day.date(d.day) else { return [MonthPlanner.Deadline]() }
+                return d.deadlines.map { MonthPlanner.Deadline(day: dt, title: $0.title, kind: $0.kind, source: $0.source ?? "plan") }
+            }
+            let report = WeeklyBrief.build(reports: reports, calibration: calibration, study: study,
+                                           deadlines: deadlines, loops: PlainDB.shared.listLoops(status: .open),
+                                           people: People.load(), now: now)
+            return .read(report.text, step: "Built your weekly briefing")
+        },
+    ]
+
+    // MARK: Frontier Harness Core Tools (Search, Open Loops, Undo, Approvals, Payment Staging, Discovery)
+
+    static let harnessCoreTools: [WrenTool] = [
+        WrenTool(name: "tool_search", summary: "Find additional Plain tools by keyword when the tool you need isn't in the current turn's shortlist.",
+                 args: [("query", "words describing what you want to do (e.g. 'whatsapp photos', 'tidy', 'browser', 'alarm')")]) { p, a in
+            let words = PlainDB.tokens(a.s("query"))
+            let hits = all.map { t -> (WrenTool, Int) in
+                let hay = (t.name + " " + t.summary + " " + t.args.map { $0.0 + " " + $0.1 }.joined(separator: " ")).lowercased()
+                return (t, words.filter { hay.contains($0) }.count)
+            }.filter { $0.1 > 0 }.sorted { $0.1 > $1.1 }.prefix(10)
+            guard !hits.isEmpty else { return .read("No tools match \"\(a.s("query"))\".") }
+            return .read(hits.map { t, _ in t.signature + (t.unavailable(p).map { " (unavailable: \($0))" } ?? "") }.joined(separator: "\n"))
+        },
+        WrenTool(name: "search_everything", summary: "Unified fast local search (FTS5 + fuzzy rerank) across daily notes, indexed documents, people, memory facts and open loops in one call.",
+                 args: [("query", "what you're looking for"), ("kinds?", "comma-separated filter: daily_note, document, person, memory, open_loop"), ("limit?", "max hits, default 10")]) { p, a in
+            let mem = await MainActor.run { p.memory.lines }
+            PlainDB.shared.syncLocalStores(memoryLines: mem)
+            let kinds = a.list("kinds")
+            let hits = PlainDB.shared.search(a.s("query"), kinds: kinds.isEmpty ? nil : kinds, limit: min(max(a.int("limit") ?? 10, 1), 30))
+            guard !hits.isEmpty else { return .read("Nothing in Plain's unified index matches \"\(a.s("query"))\".") }
+            return .read(hits.map { "[\($0.kind)] \($0.title) (\(Day.dayLabel($0.updatedAt))): \($0.snippet)" + ($0.ref.isEmpty ? "" : " · ref: \($0.ref)") }.joined(separator: "\n"), step: "Searched your notes, docs, people and memory")
+        },
+        WrenTool(name: "open_loops", summary: "List open loops: what you owe others (owed_by_me), what others owe you (waiting_on_them), active projects and follow-ups.",
+                 args: [("kind?", "owed_by_me, waiting_on_them, project or follow_up; empty for all"), ("limit?", "default 20")]) { _, a in
+            let k = PlainDB.OpenLoop.Kind(rawValue: a.s("kind").lowercased())
+            let loops = PlainDB.shared.listLoops(status: .open, kind: k, limit: a.int("limit") ?? 20)
+            guard !loops.isEmpty else { return .read("No open loops recorded right now.") }
+            return .read(loops.map { l in
+                let due = l.dueAt.map { " · due \(Day.dayLabel($0))" } ?? ""
+                let who = l.person.map { " · with \($0)" } ?? ""
+                return "- id=\(l.id) [\(l.kind.rawValue)] \(l.title)\(who)\(due)" + (l.notes.isEmpty ? "" : " — \(l.notes)")
+            }.joined(separator: "\n"))
+        },
+        WrenTool(name: "track_loop", summary: "Record an open loop so nothing slips: something you promised someone (owed_by_me) or something you're waiting on someone else for (waiting_on_them).",
+                 args: [("kind", "owed_by_me, waiting_on_them, project or follow_up"), ("title", "short description"), ("person?", "who is involved"), ("due?", "YYYY-MM-DD or today/tomorrow/weekday"), ("notes?", "context or link")], effect: .write) { _, a in
+            let kind = PlainDB.OpenLoop.Kind(rawValue: a.s("kind").lowercased()) ?? .owedByMe
+            let now = Date()
+            let id = "loop-" + UUID().uuidString.prefix(8).lowercased()
+            let loop = PlainDB.OpenLoop(
+                id: id, kind: kind, title: a.s("title"),
+                person: a.s("person").isEmpty ? nil : a.s("person"),
+                source: "chat", sourceRef: nil,
+                dueAt: a.s("due").isEmpty ? nil : day(a.s("due")),
+                lastTouched: now, status: .open, notes: a.s("notes"), createdAt: now
+            )
+            guard PlainDB.shared.upsertLoop(loop) != nil else { return .fail("Couldn't save that open loop (check private topic rules).") }
+            return .done("Tracked open loop: \(loop.title)", "Tracked \(loop.kind.rawValue) id=\(loop.id): \(loop.title)",
+                         undo: "resolve_loop", undoArgs: ["id": loop.id, "status": "dismissed"])
+        },
+        WrenTool(name: "resolve_loop", summary: "Mark an open loop done, snoozed or dismissed.",
+                 args: [("id", "the loop id from open_loops"), ("status?", "done (default), snoozed or dismissed")], effect: .write) { _, a in
+            let st = PlainDB.OpenLoop.Status(rawValue: a.s("status").lowercased()) ?? .done
+            guard PlainDB.shared.setLoopStatus(id: a.s("id"), status: st) else { return .fail("No open loop matching \"\(a.s("id"))\".") }
+            return .done("Marked loop \(a.s("id")) \(st.rawValue)")
+        },
+        WrenTool(name: "recent_actions", summary: "List recent actions Plain took, with action ids and which ones can be undone in one step.",
+                 args: [("limit?", "default 15")]) { _, a in
+            let list = PlainDB.shared.recentActions(limit: a.int("limit") ?? 15)
+            guard !list.isEmpty else { return .read("No actions logged yet.") }
+            return .read(list.map { r in
+                let undoable = r.status == .committed && r.inverseTool != nil ? " [undoable]" : ""
+                return "- id=\(r.id) \(Day.hhmm(r.createdAt)) [T\(r.tier)/\(r.status.rawValue)] \(r.summary)\(undoable)"
+            }.joined(separator: "\n"))
+        },
+        WrenTool(name: "undo_action", summary: "Undo a previous reversible write action by its action id (from recent_actions or the action receipt).",
+                 args: [("id", "the action id (e.g. act-...)")], effect: .write) { p, a in
+            await SafetyGate.undo(actionID: a.s("id"), planner: p)
+        },
+        WrenTool(name: "pending_approvals", summary: "List external actions (emails, messages, payments) currently staged and waiting for the owner's explicit approval.",
+                 args: [("limit?", "default 15")]) { _, a in
+            let list = PlainDB.shared.listApprovals(status: .pending, limit: a.int("limit") ?? 15)
+            guard !list.isEmpty else { return .read("No pending approvals waiting.") }
+            return .read(list.map { "- id=\($0.id) [Tier \($0.tier) · \($0.kind)] \($0.title) — \($0.summary) (expires \(Day.hhmm($0.expiresAt)))" }.joined(separator: "\n"))
+        },
+        WrenTool(name: "payment_request", summary: "Stage a payment for explicit Touch ID approval and hard spend-cap verification. Never executes on its own and never accepts raw card numbers (use vault:// instrument IDs only).",
+                 args: [("merchant", "who is being paid"), ("amount_cents", "amount in minor units (e.g. 1250 for 12.50)"), ("currency", "3-letter code matching policy, e.g. USD"),
+                        ("instrument", "opaque vault:// reference (never a card number)"), ("memo?", "what this payment is for")], effect: .write) { _, a in
+            guard let cents = a.int("amount_cents") else { return .fail("amount_cents must be an integer in minor currency units.") }
+            switch SafetyGate.stagePayment(merchant: a.s("merchant"), amountCents: cents, currency: a.s("currency"), memo: a.s("memo"), vaultInstrumentID: a.s("instrument")) {
+            case .failure(let why): return .fail(why)
+            case .success(let apr):
+                return .done("Staged payment \(apr.id) for Touch ID",
+                             "STAGED FOR TOUCH ID APPROVAL (id=\(apr.id), sha256=\(apr.payloadHash.prefix(12))). \(apr.title). Nothing has been charged; the owner must approve with Touch ID in Needs You.")
+            }
+        },
+        WrenTool(name: "delegated_tasks", summary: "List Things 4 tasks delegated to Plain ('For Plain' / tagged plain, wren, agent, or [Plain] prefix) alongside their current run status.") { p, _ in
+            let todos = await MainActor.run { p.todos }
+            let (_, forPlain) = ThingsDelegation.partition(todos)
+            let runs = Dictionary(uniqueKeysWithValues: ThingsDelegation.load().map { ($0.id, $0) })
+            if forPlain.isEmpty && runs.isEmpty {
+                return .read("No Things 4 tasks are currently delegated to Plain.")
+            }
+            var lines: [String] = []
+            for t in forPlain {
+                let st = runs[t.id]?.state.rawValue ?? "queued"
+                let due = t.deadline.map { " · due \(Day.dayLabel($0))" } ?? ""
+                lines.append("- id=\(t.id) [\(st)] \(ThingsDelegation.cleanTitle(t.title))\(due)")
+            }
+            for r in ThingsDelegation.load().prefix(8) where !forPlain.contains(where: { $0.id == r.id }) {
+                lines.append("- id=\(r.id) [\(r.state.rawValue)] \(r.title)" + (r.summary.isEmpty ? "" : " — \(r.summary.prefix(100))"))
+            }
+            return .read(lines.joined(separator: "\n"), step: "Checked tasks delegated to Plain")
+        },
+        WrenTool(name: "run_delegated_task", summary: "Run a Things 4 task delegated to Plain through the safety-walled runner, syncing progress and time back to Things 4.",
+                 args: [("id", "the Things 4 task id from delegated_tasks")], effect: .write) { p, a in
+            let id = a.s("id")
+            var resolved = try? await p.things.task(id)
+            if resolved == nil {
+                resolved = await MainActor.run {
+                    p.todos.first(where: { $0.id == id }).map {
+                        ThingsTask(id: $0.id, title: $0.title, trackedMinutes: $0.trackedMinutes, context: $0.context, list: nil, notes: $0.notes, area: $0.area, tags: $0.tags, assignee: $0.assignee)
+                    }
+                }
+            }
+            guard let task = resolved else {
+                return .fail("No Things 4 task found with id \"\(id)\".")
+            }
+            let run = await ThingsDelegation.execute(task, planner: p)
+            return .done("Delegated task \(run.state.rawValue): \(run.title)",
+                         "Task \(run.id) (\(run.title)) finished with state=\(run.state.rawValue).\n\(run.summary)")
+        },
+        WrenTool(name: "reconcile_tasks", summary: "Check open Things 4 tasks against real completion evidence across the entire Mac and ALL coding agents (Sent Mail, GitHub PRs/comments, git & worktrees, Antigravity, Codex, Claude Code, Plain bots/subagents, browser, files). Automatically ticks off verified-done tasks (with 1-click Undo) when auto_tick=true so finished tasks are never scheduled again.",
+                 args: [("auto_tick?", "true (default) to auto-tick verified-done tasks in Things 4 with Undo; false to preview only"), ("days?", "lookback days, default 5"), ("format?", "json for structured app response; default words")], effect: .write) { p, a in
+            let todos = await MainActor.run { p.todos }
+            let autoTick = a.bool("auto_tick", default: true)
+            let days = min(max(a.int("days") ?? 5, 1), 21)
+            let matches = await TaskReconciler.reconcile(todos: todos, planner: p, autoTick: autoTick, days: days)
+            if a.s("format") == "json" {
+                let enc = JSONEncoder()
+                enc.dateEncodingStrategy = .iso8601
+                let json = (try? enc.encode(matches)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
+                return .read(json)
+            }
+            guard !matches.isEmpty else {
+                return .read("Checked \(todos.count) open tasks across Sent Mail, GitHub PRs, git, Antigravity, Codex, Claude Code & browsers — none show completion evidence yet.")
+            }
+            let ticked = matches.filter(\.autoTicked)
+            let rest = matches.filter { !$0.autoTicked }
+            var lines: [String] = []
+            if !ticked.isEmpty {
+                lines.append("Auto-ticked in Things 4 (\(ticked.count), undoable in Needs You):")
+                lines += ticked.map { "✓ \($0.title) — \($0.reason)" }
+            }
+            if !rest.isEmpty {
+                lines.append("Detected work / likely done (\(rest.count)):")
+                lines += rest.map { "• [\($0.confidence.rawValue)] \($0.title) (id=\($0.todoID)) — \($0.reason)" }
+            }
+            return .done("Reconciled \(matches.count) task\(matches.count == 1 ? "" : "s") (\(ticked.count) auto-ticked)", lines.joined(separator: "\n"))
+        },
+    ]
 
     // MARK: Planning 2.0
 
@@ -1039,7 +1454,8 @@ enum WrenTools {
                 var text = "Moved \(moved.count) file\(moved.count == 1 ? "" : "s") in \(r.plan.name)" + (into.isEmpty ? "." : ": " + into.joined(separator: ", ") + ".") + " Nothing deleted or renamed."
                 if !skipped.isEmpty { text += "\nSkipped \(skipped.count): " + skipped.prefix(15).joined(separator: "; ") }
                 if !moved.isEmpty { text += "\nUndo with tidy_undo {id: \"\(r.id)\"}." }
-                return ToolResult(ok: true, text: text, step: "Tidied \(r.plan.name): moved \(moved.count) file\(moved.count == 1 ? "" : "s")")
+                return ToolResult(ok: true, text: text, step: "Tidied \(r.plan.name): moved \(moved.count) file\(moved.count == 1 ? "" : "s")",
+                                  inverseTool: moved.isEmpty ? nil : "tidy_undo", inverseArgs: moved.isEmpty ? nil : ["id": r.id])
             } catch { return .fail((error as? Tidy.Refusal)?.text ?? "\(error)") }
         },
         WrenTool(name: "tidy_undo", summary: "Undo a tidy: every file it moved goes back where it was (when that place is still free), and the folders it made are removed if empty.",
@@ -1061,7 +1477,8 @@ enum WrenTools {
                 if renamed.count > 30 { text += "\n- and \(renamed.count - 30) more" }
                 if !skipped.isEmpty { text += "\nSkipped \(skipped.count): " + skipped.prefix(15).joined(separator: "; ") }
                 if !renamed.isEmpty { text += "\nNothing was overwritten, moved or deleted. Undo with files_rename_undo {id: \"\(r.id)\"}." }
-                return ToolResult(ok: !renamed.isEmpty || skipped.isEmpty, text: text, step: "Renamed \(renamed.count) file\(renamed.count == 1 ? "" : "s")")
+                return ToolResult(ok: !renamed.isEmpty || skipped.isEmpty, text: text, step: "Renamed \(renamed.count) file\(renamed.count == 1 ? "" : "s")",
+                                  inverseTool: renamed.isEmpty ? nil : "files_rename_undo", inverseArgs: renamed.isEmpty ? nil : ["id": r.id])
             } catch { return .fail((error as? Tidy.Refusal)?.text ?? "\(error)") }
         },
         WrenTool(name: "files_rename_undo", summary: "Undo a files_rename: every file it renamed gets its old name back (when that name is still free).",
@@ -1148,7 +1565,25 @@ extension WrenTools {
         case "alert", "alert_ack", "alert_status": return "Alerting you"
         case "teams_draft": return "Typing it in Teams"
         case "teams_send": return "Sending on Teams"
+        case "mail_draft": return "Drafting the email"
         case "mail_send": return "Sending the email"
+        case "tool_search": return "Finding the right tool"
+        case "search_everything": return "Searching across your notes and memory"
+        case "open_loops", "track_loop", "resolve_loop": return "Checking open loops"
+        case "recent_actions", "undo_action": return "Checking recent actions"
+        case "pending_approvals": return "Checking pending approvals"
+        case "payment_request": return "Staging payment for Touch ID"
+        case "delegated_tasks": return "Checking delegated tasks"
+        case "run_delegated_task": return "Running delegated Things 4 task"
+        case "reconcile_tasks": return "Checking completed work across your agents, mail & PRs"
+        case "calibration": return "Checking your calibration"
+        case "study_rebalance": return "Rebalancing your study week"
+        case "morning_questions": return "Preparing morning check-in"
+        case "slot_personal": return "Slotting personal tasks into your day"
+        case "check_slip": return "Checking for mid-day slips"
+        case "context_check": return "Checking your Mac context"
+        case "prep_next": return "Building walk-in prep card"
+        case "weekly_brief": return "Building your weekly briefing"
         case "class_schedule", "class_news", "whatsapp_chats", "set_class_channel": return "Checking your class channel"
         case "brief": return "Putting the brief together"
         case "meal_plan": return "Planning meals"

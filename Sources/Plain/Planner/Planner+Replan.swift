@@ -307,6 +307,29 @@ extension Planner {
 
     // MARK: Words
 
+    /// Suppresses pending email/submission/deadline captures that already match a real Sent Email,
+    /// so assignments you already emailed stop reappearing in `plan_changes` and Today.
+    static func activeCaptures(_ captures: [PlanCapture.Item], sentMail: [WorkEvidence.Hit]? = nil) -> [PlanCapture.Item] {
+        let pending = captures.filter(\.isPending)
+        guard !pending.isEmpty else { return [] }
+        let sent = sentMail ?? WorkEvidence.sentMail(Date().addingTimeInterval(-7 * 86400))
+        guard !sent.isEmpty else { return pending }
+        return pending.filter { c in
+            let hay = [c.title, c.course ?? "", c.how ?? "", c.quote].joined(separator: " ").lowercased()
+            let emailRelated = hay.contains("email") || hay.contains("mail") || hay.contains("submit") || hay.contains("assignment") || hay.contains("send")
+            guard emailRelated else { return true }
+            let course = c.course?.lowercased().trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let keywords = WorkEvidence.keywords(c.title).filter { !["email", "mail", "class", "school"].contains($0) }
+            let alreadySent = sent.contains { hit in
+                let text = hit.text.lowercased()
+                if !course.isEmpty && text.contains(course) { return true }
+                if !keywords.isEmpty && keywords.allSatisfy({ text.contains($0) }) { return true }
+                return false
+            }
+            return !alreadySent
+        }
+    }
+
     /// What's waiting about the plan, for the app's proactive check and the assistant: a revision to accept,
     /// and things from the chats to add. Stable while nothing changes.
     static func changesText(revision: RangeProposal?, captures: [PlanCapture.Item]) -> String {
@@ -316,11 +339,11 @@ extension Planner {
             let agent = kinds.count == 1 ? kinds.first! : nil
             out.append("REVISED PLAN \(p.id), waiting for the owner (nothing is on the calendar until they accept): \(p.headline ?? "")" + (agent.map { " [agent: \($0)]" } ?? ""))
             out.append((p.changes ?? []).map { "- " + Replanner.line($0) }.joined(separator: "\n"))
-            out.append("Accept or see it on the Calendar page (nod://open/calendar). Accepting calls plan_apply with id \(p.id); turning it down calls plan_dismiss.")
+            out.append("Accept or see it on the Calendar page (plain://plan). Accepting calls plan_apply with id \(p.id); turning it down calls plan_dismiss.")
         } else {
             out.append("The plan is up to date: nothing to revise.")
         }
-        let open = captures.filter(\.isPending)
+        let open = activeCaptures(captures)
         if !open.isEmpty {
             out.append("FOUND IN CHATS, to add to the plan (not added yet; the owner decides each with capture_accept or capture_dismiss):\n" + open.prefix(12).map { "- " + PlanCapture.describe($0) }.joined(separator: "\n"))
         }
@@ -332,7 +355,7 @@ extension Planner {
         e.dateEncodingStrategy = .iso8601
         e.outputFormatting = [.sortedKeys]
         struct Out: Encodable { var revision: RangeProposal?; var captures: [PlanCapture.Item]; var missed: String? }
-        return (try? e.encode(Out(revision: revision, captures: captures.filter(\.isPending), missed: missed))).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+        return (try? e.encode(Out(revision: revision, captures: activeCaptures(captures), missed: missed))).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
     }
 }
 

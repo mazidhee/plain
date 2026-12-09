@@ -115,7 +115,7 @@ struct AgentSettings: View {
             }
             SRow(title: "Sort new mail", detail: "Every 10 minutes through your day: needs a reply, to-do, or worth knowing. To-dos go into Things.") { PSwitch(on: $settings.mailTriage) }
             SDivider()
-            SRow(title: "Tell me when something's urgent", detail: "A notification, or a text with the reply drafted when you're away from the Mac.") { PSwitch(on: $settings.mailAlerts, enabled: settings.mailTriage) }
+            SRow(title: "Tell me when something's urgent", detail: "A planner notification or a text with the reply drafted when you're away. Also needs Proactive alerts in Settings → Rhythm.") { PSwitch(on: $settings.mailAlerts, enabled: settings.mailTriage) }
             SDivider()
             SRow(title: "Morning brief", detail: "When you sit down: the day ahead and the mail that needs you.") { PSwitch(on: $settings.morningBrief) }
             SDivider()
@@ -186,7 +186,7 @@ struct PhoneSection: View {
     private var agentOn: Bool { bridge.enabled && bridge.asAgent }
 
     var body: some View {
-        SCard(title: "Text from your phone", footer: "\(name) answers while this Mac is awake, and texts you reminders and urgent mail when you're away from it.") {
+        SCard(title: "Text from your phone", footer: "\(name) answers while this Mac is awake. Planner reminders and urgent mail are sent only when Proactive alerts are on in Settings → Rhythm.") {
             SRow(icon: .init(symbol: "message.fill", bg: 0x34B85A), title: "iMessage, as \(name)", detail: agentDetail) {
                 if agentOn && bridge.relayRunning { PButton("Send a test", .quiet) { bridge.test() } }
                 PSwitch(on: Binding(get: { agentOn }, set: { on in

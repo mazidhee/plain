@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum PlannerPage: String { case home, todos, day, brief, schedule, school, memory, chat, mail, review, bots, tasks, connections, stats }
+enum PlannerPage: String { case home, todos, day, brief, schedule, school, memory, chat, mail, review, bots, tasks, connections, stats, needsYou, people }
 
 /// The planner window: what still needs a home on the left, the day in the middle, Wren on the right.
 struct PlannerView: View {
@@ -11,7 +11,7 @@ struct PlannerView: View {
     var dashboard: DashboardData
     @StateObject private var page: Box<PlannerPage>
 
-    init(planner: Planner, model: AppModel, dashboard: DashboardData, startPage: PlannerPage = .home) {
+    init(planner: Planner, model: AppModel, dashboard: DashboardData, startPage: PlannerPage = .day) {
         self.planner = planner
         self.model = model
         self.dashboard = dashboard
@@ -37,7 +37,7 @@ struct PlannerView: View {
         let sidebar: CGFloat = sidebarCollapsed ? 60 : (width < 1180 ? 236 : 264)
         let side: CGFloat = width < 1320 ? 320 : 368
         let narrow = width < 1120
-        let wrenHere = page.value != .home && page.value != .todos && page.value != .school && page.value != .stats && page.value != .tasks && page.value != .chat && page.value != .bots
+        let wrenHere = page.value != .home && page.value != .todos && page.value != .school && page.value != .stats && page.value != .tasks && page.value != .chat && page.value != .bots && page.value != .needsYou && page.value != .people
         ZStack(alignment: .trailing) {
             HStack(spacing: 0) {
                 WorkspaceSidebar(planner: planner, page: page, collapsed: sidebarCollapsed, toggle: toggleSidebar)
@@ -46,7 +46,7 @@ struct PlannerView: View {
                 Rectangle().fill(P.rule).frame(width: 1)
                 VStack(spacing: 0) {
                 TopTabs(page: page)
-                Butterbar(planner: planner)
+                if page.value != .chat { Butterbar(planner: planner) }
                 Group {
                     switch page.value {
                     case .home: HomeDeskPage(planner: planner) { page.value = $0 }
@@ -63,6 +63,8 @@ struct PlannerView: View {
                     case .tasks: TasksPage(harness: harness) { id in harness.selected = id; page.value = .bots }
                     case .connections: ConnectionsPage(planner: planner)
                     case .stats: DashboardView(model: model, data: dashboard).onAppear { dashboard.load() }
+                    case .needsYou: NeedsYouPage(planner: planner) { q in planner.newChat(); planner.send(q); page.value = .chat }
+                    case .people: PeoplePage(planner: planner) { q in planner.newChat(); planner.send(q); page.value = .chat }
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -83,7 +85,11 @@ struct PlannerView: View {
                 }
             }
             .background(P.ink0)
-            .safeAreaInset(edge: .bottom, spacing: 0) { PlainStatusBar(planner: planner, open: { page.value = $0 }) }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if page.value != .chat {
+                    PlainStatusBar(planner: planner, open: { page.value = $0 })
+                }
+            }
             if narrow && wrenHere && narrowOpen.value {
                 wren(collapsed: false, narrow: true)
                     .frame(width: min(360, width - 120))

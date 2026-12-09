@@ -10,6 +10,8 @@ struct ThingsTask: Identifiable, Equatable, Hashable {
     var notes: String = ""
     var area: String?
     var tags: [String] = []
+    /// Optional explicit delegation owner from Things 4 ("me" | "plain" | "agent").
+    var assignee: String? = nil
 
     init?(json: [String: Any]) {
         guard let id = json["id"] as? String, let title = json["title"] as? String else { return nil }
@@ -22,10 +24,13 @@ struct ThingsTask: Identifiable, Equatable, Hashable {
         notes = String((json["notes"] as? String ?? "").prefix(400))
         area = (json["area"] as? [String: Any])?["title"] as? String
         tags = json["tags"] as? [String] ?? []
+        assignee = (json["assignee"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    init(id: String, title: String, trackedMinutes: Int = 0, context: String? = nil) {
+    init(id: String, title: String, trackedMinutes: Int = 0, context: String? = nil,
+         list: String? = nil, notes: String = "", area: String? = nil, tags: [String] = [], assignee: String? = nil) {
         self.id = id; self.title = title; self.trackedMinutes = trackedMinutes; self.context = context
+        self.list = list; self.notes = notes; self.area = area; self.tags = tags; self.assignee = assignee
     }
 }
 

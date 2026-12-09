@@ -7,25 +7,97 @@ struct TodayPage: View {
     @ObservedObject var planner: Planner
     @ObservedObject var model: AppModel
     @AppStorage("todayLayout") private var layout = "ribbon"
+    @AppStorage("morningCheckInDismissedDay") private var morningDismissedDay = ""
+    @StateObject private var personalInput = Box("")
+    @StateObject private var checkInStatus = Box<String?>(nil)
 
     var body: some View {
         let blocks = planner.blocks.filter { $0.state != .removed }
+        let slip = isToday ? IntraDayRipple.detect(
+            plan: planner.pending ?? planner.plan,
+            fixed: [],
+            now: model.now,
+            windDown: Day.at(planner.day, 22, 30)
+        ) : nil
+
         VStack(alignment: .leading, spacing: 0) {
             Color.clear.frame(height: 14)
             header(blocks)
                 .padding(.horizontal, 32)
                 .padding(.bottom, 14)
             if planner.pending != nil { DraftBar(planner: planner).padding(.horizontal, 32).padding(.bottom, 12) }
+            if let slip, layout == "ribbon" || layout == "calendar" {
+                SlipBanner(planner: planner, slip: slip).padding(.horizontal, 32).padding(.bottom, 12)
+            }
+            if isToday, (layout == "ribbon" || layout == "calendar"), morningDismissedDay != Day.key(planner.day),
+               Calendar.current.component(.hour, from: model.now) < 14 {
+                morningSlotBanner.padding(.horizontal, 32).padding(.bottom, 12)
+            }
             if let missed = (planner.pending ?? planner.plan).didntFit, !missed.isEmpty {
                 NoRoomTray(planner: planner, titles: missed).padding(.horizontal, 32).padding(.bottom, 12)
             }
             Rectangle().fill(P.rule).frame(height: 1)
-            if blocks.isEmpty {
+            if layout == "week" {
+                WeekPlannerView(planner: planner, openDay: { d in planner.show(d); layout = "ribbon" })
+            } else if layout == "month" {
+                MonthPlannerView(planner: planner, openDay: { d in planner.show(d); layout = "ribbon" })
+            } else if blocks.isEmpty {
                 EmptyDay(planner: planner, future: isFuture).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if layout == "calendar" {
                 DayTimeline(planner: planner, blocks: planner.blocks, day: planner.day, now: model.now) { b in planner.startBlock(b) }
             } else {
                 DayRibbon(planner: planner, model: model, blocks: blocks)
+            }
+        }
+    }
+
+    private var morningSlotBanner: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "sun.horizon.fill").font(.system(size: 12.5)).foregroundStyle(P.lamp)
+                Text("Anything personal to slot into today?").font(.system(size: 13, weight: .semibold)).foregroundStyle(P.cream)
+                Spacer()
+                Button("Nothing extra") { morningDismissedDay = Day.key(planner.day) }
+                    .buttonStyle(.plain).font(.system(size: 11.5)).foregroundStyle(P.dim)
+            }
+            HStack(spacing: 8) {
+                TextField("", text: $personalInput.value, prompt: Text("e.g. \"Laundry 45m at 5pm, gym 1h\"").foregroundColor(P.dim))
+                    .textFieldStyle(.plain).font(.system(size: 12.5)).foregroundStyle(P.cream)
+                    .padding(.horizontal, 10).frame(height: 30)
+                    .background(RoundedRectangle(cornerRadius: P.r(7)).fill(P.ink0))
+                    .overlay(RoundedRectangle(cornerRadius: P.r(7)).strokeBorder(P.rule))
+                    .onSubmit { slotPersonal(personalInput.value) }
+                PButton("Slot in", .primary) { slotPersonal(personalInput.value) }
+                    .disabled(personalInput.value.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            HStack(spacing: 6) {
+                ForEach(["Laundry 45m", "Gym 1h", "Errands 1h"], id: \.self) { chip in
+                    Button { slotPersonal(chip) } label: {
+                        Text("+ \(chip)").font(.system(size: 11, weight: .medium)).foregroundStyle(P.dust)
+                            .padding(.horizontal, 8).frame(height: 22)
+                            .background(Capsule().fill(P.ink3.opacity(0.7)))
+                    }.buttonStyle(.plain)
+                }
+                if let msg = checkInStatus.value {
+                    Text(msg).font(.system(size: 11.5)).foregroundStyle(P.free).lineLimit(1)
+                }
+                Spacer()
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .background(RoundedRectangle(cornerRadius: P.r(10), style: .continuous).fill(P.ink2))
+        .overlay(RoundedRectangle(cornerRadius: P.r(10), style: .continuous).strokeBorder(P.rule))
+    }
+
+    private func slotPersonal(_ raw: String) {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        personalInput.value = ""
+        Task {
+            let r = await WrenTools.run("slot_personal", ["text": text, "day": Day.key(planner.day)], planner: planner, recordUndo: true)
+            await MainActor.run {
+                checkInStatus.value = r.step ?? (r.ok ? "Slotted into today" : r.text)
+                if r.ok { morningDismissedDay = Day.key(planner.day) }
             }
         }
     }
@@ -127,22 +199,313 @@ struct LayoutSwitch: View {
     @Binding var layout: String
     var body: some View {
         HStack(spacing: 0) {
-            option("list.bullet", "ribbon", "Day as a list")
-            option("calendar.day.timeline.left", "calendar", "Day as a calendar")
+            option("Day", "ribbon", "Day as a focused ribbon")
+            option("Grid", "calendar", "Day as an hourly timeline")
+            option("Week", "week", "7-day week planner & study pacing")
+            option("Month", "month", "30-day foresight & deadlines")
         }
         .padding(2)
         .background(RoundedRectangle(cornerRadius: P.r(8), style: .continuous).fill(P.ink2))
     }
 
-    private func option(_ symbol: String, _ value: String, _ help: String) -> some View {
+    private func option(_ label: String, _ value: String, _ help: String) -> some View {
         Button { withAnimation(.snappy(duration: 0.2)) { layout = value } } label: {
-            Image(systemName: symbol).font(.system(size: 12, weight: .medium))
+            Text(label).font(.system(size: 11.5, weight: layout == value ? .semibold : .regular))
                 .foregroundStyle(layout == value ? P.cream : P.dim)
-                .frame(width: 30, height: 24)
+                .padding(.horizontal, 9).frame(height: 24)
                 .background(RoundedRectangle(cornerRadius: P.r(6), style: .continuous).fill(layout == value ? P.ink3 : .clear))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain).help(help)
+    }
+}
+
+/// Live mid-day slip detector banner offering minimal reflow for the rest of today.
+struct SlipBanner: View {
+    @ObservedObject var planner: Planner
+    var slip: IntraDayRipple.SlipProposal
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "clock.arrow.2.circlepath").font(.system(size: 13, weight: .semibold)).foregroundStyle(P.lamp)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(slip.headline)
+                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(P.cream)
+                    .fixedSize(horizontal: false, vertical: true)
+                if !slip.moves.isEmpty {
+                    Text(slip.moves.prefix(2).map { "\($0.title) → \(Day.range($0.newStart, $0.newEnd))" }.joined(separator: "  ·  "))
+                        .font(.system(size: 11.5)).foregroundStyle(P.dust).lineLimit(1)
+                }
+            }
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            PButton("Reflow day", .primary) {
+                planner.send("Apply this mid-day slip reflow for today: \(slip.headline)")
+                planner.pageRequest?(.chat)
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .background(RoundedRectangle(cornerRadius: P.r(10), style: .continuous).fill(P.ink2))
+        .overlay(RoundedRectangle(cornerRadius: P.r(10), style: .continuous).strokeBorder(P.lamp.opacity(0.35)))
+    }
+}
+
+/// 7-day adaptive week planner: shows load bars, blocks per day, study rebalancing, and overload trade-offs.
+struct WeekPlannerView: View {
+    @ObservedObject var planner: Planner
+    var openDay: (Date) -> Void
+    @StateObject private var proposal = Box<RangeProposal?>(ProposalStore.latest())
+    @StateObject private var working = Box(false)
+    @StateObject private var status = Box<String?>(nil)
+
+    var body: some View {
+        let cal = Calendar.current
+        let start = cal.startOfDay(for: Date())
+        let days = (0..<7).compactMap { cal.date(byAdding: .day, value: $0, to: start) }
+        let prop = proposal.value
+        let loadsByDay = Dictionary(uniqueKeysWithValues: (prop?.days ?? []).map { ($0.day, $0) })
+
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                // Toolbar
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("7-Day Plan").font(.system(size: 16, weight: .semibold)).foregroundStyle(P.cream)
+                        Text(prop?.summary ?? "Plan the next 7 days from your calendar, classes, Tide study pacing and Things 4.")
+                            .font(.system(size: 12.5)).foregroundStyle(P.dust).lineLimit(2)
+                    }
+                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                    PButton("Rebalance study", .normal) { rebalanceStudy() }.disabled(working.value)
+                    PButton(working.value ? "Planning…" : "Plan 7 days", .primary) { planWeek() }.disabled(working.value)
+                }
+
+                if let msg = status.value {
+                    Text(msg)
+                        .font(.system(size: 12.5)).foregroundStyle(P.cream)
+                        .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                        .background(RoundedRectangle(cornerRadius: P.r(10)).fill(P.ink2))
+                        .overlay(RoundedRectangle(cornerRadius: P.r(10)).strokeBorder(P.lamp.opacity(0.35)))
+                }
+
+                // 7-day responsive grid
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 12)], spacing: 12) {
+                    ForEach(days, id: \.self) { day in
+                        let key = Day.key(day)
+                        let saved = planner.store.load(key)?.blocks.filter { $0.state != .removed } ?? []
+                        let proposed = (prop?.blocks ?? []).filter { $0.day == key && $0.state != .dropped }
+                        let load = loadsByDay[key]
+                        weekDayCard(day: day, saved: saved, proposed: proposed, load: load)
+                    }
+                }
+
+                // Overload trade-off cards when present
+                if let tradeOffs = prop?.tradeOffs, !tradeOffs.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        SectionLabel("Overload Trade-Offs", count: "\(tradeOffs.count)")
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 240), spacing: 10)], spacing: 10) {
+                            ForEach(tradeOffs) { opt in
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text(opt.label).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(P.cream)
+                                    Text(opt.impact).font(.system(size: 12)).foregroundStyle(P.dust).fixedSize(horizontal: false, vertical: true)
+                                    Spacer(minLength: 4)
+                                    PButton("Apply this option", .normal) {
+                                        planner.newChat()
+                                        planner.send(opt.ask)
+                                        planner.pageRequest?(.chat)
+                                    }
+                                }
+                                .padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                                .background(RoundedRectangle(cornerRadius: P.r(12)).fill(P.ink2))
+                                .overlay(RoundedRectangle(cornerRadius: P.r(12)).strokeBorder(P.lamp.opacity(0.3)))
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 32).padding(.vertical, 22)
+        }
+        .scrollIndicators(.never)
+        .onAppear { proposal.value = ProposalStore.latest() }
+    }
+
+    private func weekDayCard(day: Date, saved: [PlanBlock], proposed: [RangePlanner.Block], load: RangePlanner.DayLoad?) -> some View {
+        let isToday = Calendar.current.isDateInToday(day)
+        let loadColor: Color = {
+            switch load?.status {
+            case "over": return P.busy
+            case "full": return Color(hex: 0xD97706)
+            case "balanced": return P.free
+            default: return P.dim
+            }
+        }()
+        return Button { openDay(day) } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Text(Day.dayLabel(day))
+                        .font(.system(size: 13.5, weight: .bold))
+                        .foregroundStyle(isToday ? P.lamp : P.cream)
+                    Spacer()
+                    if let st = load?.status {
+                        Text(st).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(loadColor)
+                            .padding(.horizontal, 6).frame(height: 18)
+                            .background(Capsule().fill(loadColor.opacity(0.14)))
+                    }
+                }
+                if let load {
+                    Text("Study \(Day.duration(load.study)) · Work \(Day.duration(load.work)) · Free \(Day.duration(load.free))")
+                        .font(.system(size: 11)).foregroundStyle(P.dim).lineLimit(1)
+                }
+                if !saved.isEmpty {
+                    ForEach(saved.prefix(5)) { b in
+                        HStack(spacing: 6) {
+                            Circle().fill(P.color(b.kind)).frame(width: 5, height: 5)
+                            Text(Day.hhmm(b.start)).font(.system(size: 10.5).monospacedDigit()).foregroundStyle(P.dim)
+                            Text(b.title).font(.system(size: 11.5)).foregroundStyle(P.cream).lineLimit(1)
+                        }
+                    }
+                    if saved.count > 5 { Text("+\(saved.count - 5) more").font(.system(size: 10.5)).foregroundStyle(P.dim) }
+                } else if !proposed.isEmpty {
+                    ForEach(proposed.prefix(5)) { b in
+                        HStack(spacing: 6) {
+                            Circle().fill(P.color(b.kind)).frame(width: 5, height: 5)
+                            Text(Day.hhmm(b.start)).font(.system(size: 10.5).monospacedDigit()).foregroundStyle(P.dim)
+                            Text(b.title).font(.system(size: 11.5)).foregroundStyle(P.dust).lineLimit(1)
+                        }
+                    }
+                    if proposed.count > 5 { Text("+\(proposed.count - 5) more").font(.system(size: 10.5)).foregroundStyle(P.dim) }
+                } else {
+                    Text("No blocks planned yet").font(.system(size: 11.5)).foregroundStyle(P.dim).padding(.vertical, 6)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(14).frame(maxWidth: .infinity, minHeight: 150, alignment: .topLeading)
+            .background(RoundedRectangle(cornerRadius: P.r(12), style: .continuous).fill(P.ink2))
+            .overlay(RoundedRectangle(cornerRadius: P.r(12), style: .continuous).strokeBorder(isToday ? P.lamp.opacity(0.5) : P.rule))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func planWeek() {
+        working.value = true
+        Task {
+            let start = Calendar.current.startOfDay(for: Date())
+            let end = Calendar.current.date(byAdding: .day, value: 6, to: start)!
+            let p = await planner.planRange(from: start, to: end, fresh: false)
+            await MainActor.run {
+                proposal.value = p
+                status.value = p.summary
+                working.value = false
+            }
+        }
+    }
+
+    private func rebalanceStudy() {
+        working.value = true
+        Task {
+            let res = await WrenTools.run("study_rebalance", [:], planner: planner, recordUndo: false)
+            await MainActor.run {
+                status.value = res.text
+                working.value = false
+            }
+        }
+    }
+}
+
+/// 30-day foresight grid: seasons, exam ramps, deadlines, and daily study/learn/work budgets.
+struct MonthPlannerView: View {
+    @ObservedObject var planner: Planner
+    var openDay: (Date) -> Void
+    @StateObject private var outline = Box<MonthPlanner.Outline?>(MonthPlanner.load())
+    @StateObject private var working = Box(false)
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("30-Day Foresight").font(.system(size: 16, weight: .semibold)).foregroundStyle(P.cream)
+                        Text(outline.value?.summary ?? "See exam ramps, deadlines, holidays, and daily study/work budgets across the next month.")
+                            .font(.system(size: 12.5)).foregroundStyle(P.dust).lineLimit(2)
+                    }
+                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                    PButton(working.value ? "Building…" : "Build 30-day outline", .primary) { buildMonth() }
+                        .disabled(working.value)
+                }
+
+                if let m = outline.value {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 7), spacing: 8) {
+                        ForEach(m.days, id: \.day) { d in
+                            monthCell(d)
+                        }
+                    }
+                } else {
+                    VStack(spacing: 10) {
+                        Image(systemName: "calendar").font(.system(size: 28)).foregroundStyle(P.dim)
+                        Text("No 30-day outline yet").font(.system(size: 15, weight: .semibold)).foregroundStyle(P.cream)
+                        Text("Click \"Build 30-day outline\" to map the next month around your exams, classes, holidays and Things 4 deadlines.")
+                            .font(.system(size: 12.5)).foregroundStyle(P.dust).multilineTextAlignment(.center).frame(maxWidth: 400)
+                    }
+                    .frame(maxWidth: .infinity).padding(.vertical, 50)
+                }
+            }
+            .padding(.horizontal, 32).padding(.vertical, 22)
+        }
+        .scrollIndicators(.never)
+        .onAppear { outline.value = MonthPlanner.load() }
+    }
+
+    private func monthCell(_ d: MonthPlanner.DayOutline) -> some View {
+        let dt = Day.date(d.day)
+        let isToday = dt.map { Calendar.current.isDateInToday($0) } ?? false
+        let toneTint: Color = {
+            switch d.tone {
+            case "exams": return P.busy
+            case "ramp": return Color(hex: 0xD97706)
+            case "holiday", "family": return P.free
+            case "break": return Color(hex: 0x60A5FA)
+            default: return P.dim
+            }
+        }()
+        return Button { if let dt { openDay(dt) } } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 4) {
+                    Text(String(d.day.suffix(2)))
+                        .font(.system(size: 12.5, weight: .bold).monospacedDigit())
+                        .foregroundStyle(isToday ? P.lamp : P.cream)
+                    Spacer()
+                    if d.tone != "normal" {
+                        Circle().fill(toneTint).frame(width: 6, height: 6)
+                    }
+                }
+                if let lbl = d.label {
+                    Text(lbl).font(.system(size: 10, weight: .medium)).foregroundStyle(toneTint).lineLimit(1)
+                }
+                ForEach(d.deadlines.prefix(2), id: \.title) { dl in
+                    Text("• \(dl.title)").font(.system(size: 10)).foregroundStyle(P.busy).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                if d.budgets.study > 0 || d.budgets.work > 0 {
+                    Text("S \(Day.duration(d.budgets.study)) · W \(Day.duration(d.budgets.work))")
+                        .font(.system(size: 9.5).monospacedDigit()).foregroundStyle(P.dim).lineLimit(1)
+                }
+            }
+            .padding(9).frame(maxWidth: .infinity, minHeight: 86, alignment: .topLeading)
+            .background(RoundedRectangle(cornerRadius: P.r(9), style: .continuous).fill(P.ink2))
+            .overlay(RoundedRectangle(cornerRadius: P.r(9), style: .continuous).strokeBorder(isToday ? P.lamp.opacity(0.6) : P.rule))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func buildMonth() {
+        working.value = true
+        Task {
+            let (m, _) = await planner.planMonth()
+            await MainActor.run {
+                outline.value = m
+                working.value = false
+            }
+        }
     }
 }
 

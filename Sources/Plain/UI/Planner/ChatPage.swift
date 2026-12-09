@@ -1,16 +1,34 @@
 import SwiftUI
 
-/// Talking with Wren at full width, with every past chat on the right.
+/// A focused conversation view; history stays in the workspace sidebar.
 struct ChatPage: View {
     @ObservedObject var planner: Planner
 
     var body: some View {
         VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.system(size: 14, weight: .semibold)).foregroundStyle(P.cream).lineLimit(1)
+                    if let working = planner.working {
+                        Text("\(planner.identity.displayName) is \(working.prefix(1).lowercased() + working.dropFirst())…")
+                            .font(.system(size: 11.5)).foregroundStyle(P.lamp).lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 8)
+                HeaderIcon(symbol: "square.and.pencil", help: "New chat") { planner.newChat() }
+                    .disabled(planner.messages.isEmpty)
+            }
+            .padding(.horizontal, 24)
+            .frame(height: 48)
+            .background(P.ink0)
+            Rectangle().fill(P.rule).frame(height: 1)
             WrenThread(planner: planner, wide: true)
         }
     }
 
-    private var title: String { planner.chats.first { $0.id == planner.chatID }?.displayTitle ?? WrenChat.fallbackTitle(planner.messages) }
+    private var title: String {
+        planner.chats.first { $0.id == planner.chatID }?.displayTitle ?? WrenChat.fallbackTitle(planner.messages)
+    }
 }
 
 /// Every chat, grouped by when it last moved: search, new chat, rename, pin and delete.

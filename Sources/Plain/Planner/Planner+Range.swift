@@ -43,6 +43,8 @@ struct RangeProposal: Codable, Equatable {
     /// The detailed days as one continuous flow: the transitions, breaks and free time between everything,
     /// labelled, from waking to bed. Shown, never written to the calendar.
     var flow: [DayFlow.Item]?
+    /// Concrete 2–3 trade-off strategies when a proposal has overloaded or at-risk items.
+    var tradeOffs: [TradeOffEngine.Option]? = nil
 
     var isRevision: Bool { revisionOf != nil }
     /// Shown to the user: not a revision they turned down or one a newer revision replaced.
@@ -265,7 +267,15 @@ extension Planner {
             let school = (try? await TideAPI.deadlines())?.deadlines ?? []
             var picked = 0, deadlines = 0
             var seenTitles = Set<String>()
+            // Cross-agent & completion check: skip tasks already verified done via Sent Mail, GitHub PRs,
+            // git/worktrees, Antigravity, Codex, Claude Code, or Plain's own agents.
+            let reconciled = Dictionary(uniqueKeysWithValues: TaskReconciler.scan(todos, days: 5, now: now).map { ($0.todoID, $0) })
+            var skippedDone: [TaskReconciler.Match] = []
             for t in todos where !keptThings.contains(t.id) {
+                if let match = reconciled[t.id], match.confidence == .verifiedDone {
+                    skippedDone.append(match)
+                    continue
+                }
                 // One of each (repeating to-dos come in several copies), and not what's already on a kept plan.
                 let name = t.title.lowercased().trimmingCharacters(in: .whitespaces)
                 guard seenTitles.insert(name).inserted, !keptTitles.contains(where: { $0.contains(name) }) else { continue }
@@ -297,6 +307,9 @@ extension Planner {
                 if t.isUrgent { why.append("urgent in Things") } else if t.isImportant { why.append("high priority in Things") }
                 if inToday { why.append("in Things Today") }
                 if t.trackedMinutes > 0 { why.append("\(Day.duration(t.trackedMinutes)) done so far") }
+                if let m = reconciled[t.id], m.confidence == .likelyDone {
+                    why.append("likely done via \(m.sources.joined(separator: "+")) — verify before starting")
+                }
                 if t.tags.contains(where: { $0.lowercased() == "tide" }) {
                     let tags = Set(t.tags.map { $0.lowercased() })
                     r.tideTodos["things-\(t.id)"] = (t.title, tags.contains("learning"), tags.contains("drill"))
@@ -305,6 +318,10 @@ extension Planner {
                                      notBefore: t.startDate, deadline: due, priority: overdue || t.isUrgent ? 1 : t.isImportant ? 2 : 3,
                                      splittable: est > rules.maxChunk, thingsID: t.id, reason: why.isEmpty ? "Open in Things" : why.joined(separator: " · "),
                                      source: "things", due: due.map { $0 <= cal.date(byAdding: .day, value: 1, to: to)! } ?? false))
+            }
+            if !skippedDone.isEmpty {
+                let names = skippedDone.prefix(4).map { "\($0.title) [\($0.sources.joined(separator: "+"))]" }.joined(separator: "; ")
+                r.sources.append("Skipped \(skippedDone.count) already-done task\(skippedDone.count == 1 ? "" : "s"): \(names)")
             }
             r.sources.append("Things 4: \(picked) to-do\(picked == 1 ? "" : "s") to place\(deadlines > 0 ? ", \(deadlines) with a deadline" : "")")
         } else {
@@ -509,6 +526,8 @@ extension Planner {
                               blocks: result.blocks, fixed: r.fixed.filter { $0.kind != .planned }, warnings: warnings, days: result.loads, later: result.later, study: study.status,
                               sources: r.sources, problems: r.problems, fingerprint: r.fingerprint, summary: summary)
         p.flow = flow(frames: r.frames, fixed: r.fixed, blocks: result.blocks, rules: rules)
+        let opts = TradeOffEngine.options(for: p, rules: rules)
+        if !opts.isEmpty { p.tradeOffs = opts }
         return p
     }
 

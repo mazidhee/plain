@@ -10,6 +10,7 @@ struct RhythmSettings: View {
     @ObservedObject var drift = DriftGuard.shared
     @AppStorage("eveningBriefOff") private var eveningOff = false
     @AppStorage("eveningBriefTime") private var eveningTime = ""
+    @AppStorage("plannerProactiveAlerts") private var proactiveAlerts = false
     @AppStorage("wakeAlarm") private var wakeAlarm = true
     @StateObject private var chats = Box<[String]?>(nil)
     @StateObject private var alarmNote = Box<String?>(nil)
@@ -24,6 +25,16 @@ struct RhythmSettings: View {
     private var name: String { planner.identity.displayName }
 
     var body: some View {
+        SCard(title: "Proactive alerts", footer: "When off, Plain won't send push notifications, phone texts or pop-out reminders, including bot alerts. Required approvals remain in Needs You.") {
+            SRow(title: "Banners, texts and pop-outs", detail: "Allow Plain to interrupt you with updates and reminders. macOS only asks for notification access when you turn this on.") {
+                PSwitch(on: Binding(get: { proactiveAlerts }, set: { enabled in
+                    proactiveAlerts = enabled
+                    if enabled { Planner.requestAlertAuthorization() }
+                }))
+            }
+        }
+        .onChange(of: proactiveAlerts) { _, _ in planner.checkNudge(Date()) }
+
         SCard(title: "Briefs", footer: "Each line in a brief says where it came from. The evening one lets you carry what's left over to tomorrow in one go.") {
             SRow(title: "Morning brief", detail: "When you sit down after waking: where you left off, today, classes, mail, Teams, Claude Code, habits and the news.") {
                 PSwitch(on: $settings.morningBrief)

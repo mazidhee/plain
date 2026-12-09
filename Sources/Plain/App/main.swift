@@ -13,12 +13,12 @@ func argument(after flag: String) -> String? {
 let knownFlags: Set<String> = ["--mcp", "--selftest", "--snapshot", "--engine", "--serve-tools"]
 if args.count > 1, args.dropFirst().first.map({ $0.hasPrefix("-") && !knownFlags.contains($0) && !$0.hasPrefix("-NS") && !$0.hasPrefix("-Apple") }) == true {
     print("""
-    Plain's Mac engine. It normally runs inside the Plain app.
-      --engine         run as the app's engine (started by Plain)
-      --serve-tools    answer tool calls only, no loops (for tests; use PLAIN_DATA_DIR)
+    Plain: native macOS personal agent and planner.
+      (no flags)       launch Plain (window + menu bar)
       --selftest       run the self-tests (use PLAIN_DATA_DIR)
-      --mcp <bot>      serve tools over stdio
+      --mcp <bot>      serve Plain's tools over MCP stdio
       --snapshot <dir> render screenshots
+      --serve-tools    answer tool calls only, no loops (for tests; use PLAIN_DATA_DIR)
     """)
     exit(args.contains("--help") || args.contains("-h") ? 0 : 2)
 }
@@ -205,8 +205,9 @@ if let bot = argument(after: "--mcp") {
             let open = raw.removeValue(forKey: "_private") as? String == "allow"
             let agent = raw.removeValue(forKey: "_agent") as? String
             Task { [raw] in
+                let p = Planner.shared
                 let key = raw["_session"] as? String
-                let result = WrenTools.named(r.tool) == nil ? ToolResult.fail("No tool \(r.tool).") : await ArdiaCLI.$sessionKey.withValue(key) { await PrivateTopics.$agent.withValue(agent) { await PrivateTopics.$allowed.withValue(open) { await WrenTools.run(r.tool, raw, planner: planner) } } }
+                let result = WrenTools.named(r.tool) == nil ? ToolResult.fail("No tool \(r.tool).") : await ArdiaCLI.$sessionKey.withValue(key) { await PrivateTopics.$agent.withValue(agent) { await PrivateTopics.$allowed.withValue(open) { await WrenTools.run(r.tool, raw, planner: p) } } }
                 MCPBridge.answer(r.id, result.text, error: !result.ok)
             }
         }

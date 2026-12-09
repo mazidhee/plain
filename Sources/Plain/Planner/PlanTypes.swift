@@ -105,6 +105,8 @@ struct PlannerTodo: Identifiable, Equatable, Hashable {
     var tags: [String] = []
     var trackedMinutes = 0
     var notes = ""
+    /// Optional explicit delegation owner from Things 4 ("me" | "plain" | "agent").
+    var assignee: String? = nil
 
     init?(json: [String: Any]) {
         guard let id = json["id"] as? String, let title = json["title"] as? String,
@@ -119,10 +121,11 @@ struct PlannerTodo: Identifiable, Equatable, Hashable {
         tags = json["tags"] as? [String] ?? []
         trackedMinutes = json["tracked_minutes"] as? Int ?? 0
         notes = String((json["notes"] as? String ?? "").prefix(300))
+        assignee = json["assignee"] as? String
     }
 
-    init(id: String, title: String, context: String? = nil, area: String? = nil, deadline: Date? = nil, tags: [String] = []) {
-        self.id = id; self.title = title; self.context = context; self.area = area; self.deadline = deadline; self.tags = tags
+    init(id: String, title: String, context: String? = nil, area: String? = nil, deadline: Date? = nil, tags: [String] = [], assignee: String? = nil) {
+        self.id = id; self.title = title; self.context = context; self.area = area; self.deadline = deadline; self.tags = tags; self.assignee = assignee
     }
 
     /// Marked urgent in Things (priority or a tag like "urgent" or "asap").

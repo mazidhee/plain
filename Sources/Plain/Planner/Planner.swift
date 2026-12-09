@@ -393,7 +393,8 @@ final class Planner: ObservableObject {
     }
 
     func notify(id: String, title: String, body: String, action: String, block: String? = nil) {
-        guard Bundle.main.bundleIdentifier != nil else { return }
+        guard UserDefaults.standard.bool(forKey: "plannerProactiveAlerts"),
+              Bundle.main.bundleIdentifier != nil else { return }
         let c = UNMutableNotificationContent()
         c.title = title
         c.body = body
@@ -401,6 +402,18 @@ final class Planner: ObservableObject {
         c.userInfo = ["url": action, "block": block ?? ""]
         c.categoryIdentifier = block != nil ? "plain.block" : "plain.planner"
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "\(id)-\(UUID().uuidString)", content: c, trigger: nil))
+    }
+
+    static func requestAlertAuthorization() {
+        guard UserDefaults.standard.bool(forKey: "plannerProactiveAlerts"),
+              Bundle.main.bundleIdentifier != nil else { return }
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, error in
+            if let error {
+                ClaudeCLI.log("notification permission failed: \(error)")
+            } else if !granted {
+                ClaudeCLI.log("notification permission wasn't granted")
+            }
+        }
     }
 
     /// Opens the check-in for tomorrow (or for `date`).
@@ -1060,6 +1073,8 @@ final class Planner: ObservableObject {
     // MARK: Reminders while blocks run
 
     func checkNudge(_ now: Date) {
+        let alertsEnabled = UserDefaults.standard.bool(forKey: "plannerProactiveAlerts")
+        if !alertsEnabled, nudge != nil { nudge = nil; onNudge?(nil) }
         let key = Day.key(now)
         guard var p = store.load(key), p.isApproved else { if nudge != nil { nudge = nil; onNudge?(nil) }; return }
         let active = p.blocks.firstIndex { b in
@@ -1087,6 +1102,7 @@ final class Planner: ObservableObject {
             notify(id: "nudge", title: "Timer on: \(todo)", body: rest.isEmpty ? "Until \(Day.time.string(from: b.end))." : "Then " + rest.joined(separator: ", ") + ".", action: "plain://plan")
             return
         }
+        guard alertsEnabled else { return }
         let last = p.blocks[i].nudgedAt ?? .distantPast
         guard now.timeIntervalSince(last) >= Double(settings.nudgeMinutes * 60) else { return }
         p.blocks[i].nudgedAt = now
@@ -1577,6 +1593,7 @@ final class Planner: ObservableObject {
 
     /// Sends a line to the phone, over Telegram or iMessage, whichever is on.
     func remoteNotify(_ text: String) {
+        guard UserDefaults.standard.bool(forKey: "plannerProactiveAlerts") else { return }
         if telegram.isConnected { telegram.send(text) } else if imessage.enabled { imessage.reply(text) }
     }
 
@@ -1962,29 +1979,89 @@ final class Planner: ObservableObject {
 
     struct TurnFailure: Error { var error: Error; var steps: [String] }
 
-    /// One turn of the tool loop: Claude asks for tools, Plain runs them and hands back what happened,
-    /// until Claude answers without asking for more. Returns the answer and the steps that really happened.
-    func agentTurn(_ prompt: String, rounds: Int = 7) async throws -> (ChatAnswer, [String]) {
-        let system = identity.system(Self.chatSystem + "\n" + Self.toolRules + WrenTools.catalog(self))
-        var transcript = prompt
+    /// Active cancellation token for the current chat turn (Esc / Stop kills the subprocess immediately).
+    var activeRunCancel: ClaudeCLI.RunCancel?
+
+    func stopCurrentTurn() {
+        activeRunCancel?.cancel()
+        activeRunCancel = nil
+        working = nil
+    }
+
+    /// Frontier multi-turn tool loop:
+    /// - Domain-scoped progressive tool discovery (`AgentRuntime.scopedCatalog` + `tool_search`)
+    /// - Persistent `agy` stream-json session across rounds when available (warm KV cache), falling back cleanly
+    /// - Micro-compaction of bulky older tool outputs (`AgentRuntime.formatHistory`)
+    /// - Hard Tier-2/Tier-3 SafetyGate enforcement (`WrenTools.$enforceSafetyWall = true`)
+    /// - Live cancellation (`activeRunCancel`)
+    func agentTurn(_ prompt: String, rounds: Int = 10) async throws -> (ChatAnswer, [String]) {
+        let cancel = ClaudeCLI.RunCancel()
+        await MainActor.run { self.activeRunCancel = cancel }
+        defer { Task { @MainActor in if self.activeRunCancel === cancel { self.activeRunCancel = nil } } }
+
+        var extraTools = Set<String>()
+        let baseSystem = identity.system(Self.chatSystem + "\n" + Self.toolRules + AgentRuntime.scopedCatalog(for: prompt, planner: self, extraTools: extraTools))
+        var toolRounds: [AgentRuntime.ToolRound] = []
         var steps: [String] = []
+
+        // Keep one Antigravity process alive across rounds when running on Antigravity.
+        let cfg = ClaudeCLI.config
+        let modelName = cfg.backend == .antigravity ? ClaudeCLI.effectiveAgyModel(for: settings.model, configured: cfg.model, purpose: "chat") : settings.model
+        let persistent = cfg.backend == .antigravity ? AgentRuntime.PersistentAgySession(model: modelName, purpose: "chat") : nil
+        defer { persistent?.close() }
+        var usedPersistent = persistent != nil
+
         do {
             for round in 0..<rounds {
-                let raw = try await ClaudeCLI.ask(transcript, system: system, model: settings.model, purpose: "chat")
+                if cancel.isCancelled { throw ClaudeCLI.Failure.failed("Stopped.") }
+                let raw: String
+                if usedPersistent, let session = persistent {
+                    let message: String
+                    if round == 0 {
+                        message = ClaudeCLI.agyMessage(prompt, system: baseSystem)
+                    } else {
+                        let latest = toolRounds.last.map { AgentRuntime.formatHistory([$0]) } ?? ""
+                        message = "\(latest)\n\nContinue. Ask for more tools only if you still need them; otherwise give your final answer with \"reply\" and no \"actions\". Say something happened only if a result above says OK; if one FAILED, say plainly what didn't work."
+                    }
+                    do {
+                        raw = try await session.send(message, cancel: cancel)
+                    } catch {
+                        if cancel.isCancelled { throw error }
+                        usedPersistent = false
+                        session.close()
+                        let fallbackPrompt = toolRounds.isEmpty ? prompt : prompt + "\n\n" + AgentRuntime.formatHistory(toolRounds)
+                            + "\n\nContinue. Ask for more tools only if you still need them; otherwise give your final answer with \"reply\" and no \"actions\"."
+                        raw = try await ClaudeCLI.ask(fallbackPrompt, system: baseSystem, model: settings.model, purpose: "chat", cancel: cancel)
+                    }
+                } else {
+                    let dynamicSystem = extraTools.isEmpty ? baseSystem
+                        : identity.system(Self.chatSystem + "\n" + Self.toolRules + AgentRuntime.scopedCatalog(for: prompt, planner: self, extraTools: extraTools))
+                    let turnPrompt = toolRounds.isEmpty ? prompt : prompt + "\n\n" + AgentRuntime.formatHistory(toolRounds)
+                        + "\n\nContinue. Ask for more tools only if you still need them; otherwise give your final answer with \"reply\" and no \"actions\". Say something happened only if a result above says OK; if one FAILED, say plainly what didn't work."
+                    raw = try await ClaudeCLI.ask(turnPrompt, system: dynamicSystem, model: settings.model, purpose: "chat", cancel: cancel)
+                }
+
                 guard let data = ClaudeCLI.extractJSON(raw) else { throw ClaudeCLI.Failure.badAnswer(String(raw.prefix(200))) }
                 let answer: ChatAnswer
                 do { answer = try JSONDecoder().decode(ChatAnswer.self, from: data) } catch { throw ClaudeCLI.Failure.badAnswer("\(error)") }
                 let actions = Self.actions(in: data)
                 if actions.isEmpty || round == rounds - 1 { return (answer, steps) }
-                var results: [String] = []
+
+                var entries: [(tool: String, args: String, ok: Bool, text: String)] = []
                 for act in actions.prefix(8) {
+                    if cancel.isCancelled { throw ClaudeCLI.Failure.failed("Stopped.") }
                     await MainActor.run { self.working = WrenTools.verb(act.tool) }
-                    let r = await WrenTools.run(act.tool, act.args, planner: self)
+                    let r = await WrenTools.$enforceSafetyWall.withValue(true) {
+                        await WrenTools.run(act.tool, act.args, planner: self)
+                    }
+                    if act.tool == "tool_search", r.ok {
+                        // Promote discovered tool names into extraTools if fallback mode rebuilds system prompt.
+                        for t in WrenTools.all where r.text.contains("- \(t.name)(") { extraTools.insert(t.name) }
+                    }
                     if r.ok, let st = r.step { steps.append(st) }
-                    results.append("\(act.tool)(\(Self.argText(act.args))) → \(r.ok ? "OK" : "FAILED"): \(r.text)")
+                    entries.append((tool: act.tool, args: Self.argText(act.args), ok: r.ok, text: r.text))
                 }
-                transcript += "\n\nYou asked for tools. Results:\n" + results.joined(separator: "\n\n")
-                    + "\n\nContinue. Ask for more tools only if you still need them; otherwise give your final answer with \"reply\" and no \"actions\". Say something happened only if a result above says OK; if one FAILED, say plainly what didn't work."
+                toolRounds.append(AgentRuntime.ToolRound(round: round, entries: entries))
             }
         } catch { throw TurnFailure(error: error, steps: steps) }
         throw TurnFailure(error: ClaudeCLI.Failure.failed("No answer after the tools."), steps: steps)
