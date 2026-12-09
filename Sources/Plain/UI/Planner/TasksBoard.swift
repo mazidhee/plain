@@ -23,7 +23,7 @@ struct TasksBoard: View {
         let onPlan = Dictionary(blocks.flatMap { b in (b.thingsIDs).map { ($0, b.start) } }, uniquingKeysWith: { a, _ in a })
         let all = planner.rankTodos(planner.todos, on: today).filter { !ticked.value.contains($0.id) }
         let partitioned = ThingsDelegation.partition(all)
-        let runsByID = Dictionary(uniqueKeysWithValues: ThingsDelegation.load().map { ($0.id, $0) })
+        let runsByID = Dictionary(ThingsDelegation.load().map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let shown = all.filter { t in
             let isAgent = ThingsDelegation.isDelegated(t)
             let okOwner = ownerFilter.value == "all" || (ownerFilter.value == "plain" && isAgent) || (ownerFilter.value == "me" && !isAgent)

@@ -1320,7 +1320,7 @@ enum WrenTools {
         WrenTool(name: "delegated_tasks", summary: "List Things 4 tasks delegated to Plain ('For Plain' / tagged plain, wren, agent, or [Plain] prefix) alongside their current run status.") { p, _ in
             let todos = await MainActor.run { p.todos }
             let (_, forPlain) = ThingsDelegation.partition(todos)
-            let runs = Dictionary(uniqueKeysWithValues: ThingsDelegation.load().map { ($0.id, $0) })
+            let runs = Dictionary(ThingsDelegation.load().map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             if forPlain.isEmpty && runs.isEmpty {
                 return .read("No Things 4 tasks are currently delegated to Plain.")
             }

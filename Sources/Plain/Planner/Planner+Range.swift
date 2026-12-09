@@ -269,7 +269,7 @@ extension Planner {
             var seenTitles = Set<String>()
             // Cross-agent & completion check: skip tasks already verified done via Sent Mail, GitHub PRs,
             // git/worktrees, Antigravity, Codex, Claude Code, or Plain's own agents.
-            let reconciled = Dictionary(uniqueKeysWithValues: TaskReconciler.scan(todos, days: 5, now: now).map { ($0.todoID, $0) })
+            let reconciled = Dictionary(TaskReconciler.scan(todos, days: 5, now: now).map { ($0.todoID, $0) }, uniquingKeysWith: { a, _ in a })
             var skippedDone: [TaskReconciler.Match] = []
             for t in todos where !keptThings.contains(t.id) {
                 if let match = reconciled[t.id], match.confidence == .verifiedDone {
