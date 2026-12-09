@@ -1094,7 +1094,7 @@ enum WrenTools {
             _ = PlainDB.shared.upsertFact(text: line, kind: kind, scope: scope, source: "chat")
             return .done("Remembered: \(line)")
         },
-    ] + planning + replanning + classNews + Health.tools + EngineJobs.tools + harnessCoreTools + planning3Tools + horizonTools
+    ] + planning + replanning + classNews + Health.tools + EngineJobs.tools + harnessCoreTools + planning3Tools + horizonTools + codeTools
 
     // MARK: Planning 3.0 & Proactivity 4.0 Tools
 

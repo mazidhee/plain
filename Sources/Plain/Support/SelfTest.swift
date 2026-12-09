@@ -33,6 +33,7 @@ enum SelfTest {
         harness2Checks()
         planning3Checks()
         planning4Checks()
+        codeSessionChecks()
         delegationChecks()
         localOnlyChecks()
         claudeSessionChecks()
