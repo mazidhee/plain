@@ -334,13 +334,39 @@ enum WrenTools {
                              undo: "tick_todo", undoArgs: ["todo": t.id, "done": !doneNow])
             } catch { return .fail("Things wouldn't \(doneNow ? "complete" : "reopen") \(t.title): \(error)") }
         },
-        WrenTool(name: "add_todo", summary: "Add a to-do to Things 4.",
-                 args: [("title", "starts with a verb"), ("when?", "today, tomorrow, evening, or empty for the inbox"), ("notes?", "details")], effect: .write) { p, a in
+        WrenTool(name: "add_todo", summary: "Add a to-do to Things 4. For work an agent takes on (\"do this for me\"), set agent to who does it (Plain, Work, School, Career, or a coding session: Claude Code, Codex) and link to the chat it came from, so the owner can follow it in Things 4; then task_progress as it goes. Answers with the to-do's id.",
+                 args: [("title", "starts with a verb"), ("when?", "today, tomorrow, evening, or empty for the inbox"), ("notes?", "details"),
+                        ("agent?", "who does it, when it isn't the owner"), ("link?", "the chat it came from, e.g. nod://chats/<id>"), ("deadline?", "YYYY-MM-DD")], effect: .write) { p, a in
             var body: [String: Any] = ["title": a.s("title")]
             if !a.s("notes").isEmpty { body["notes"] = a.s("notes") }
             if ["today", "tomorrow", "evening", "anytime", "someday"].contains(a.s("when").lowercased()) { body["when"] = a.s("when").lowercased() }
-            do { _ = try await p.things.create(body); _ = await p.refreshTodos(); return .done("Added \(a.s("title")) to Things") }
+            if !a.s("agent").isEmpty { body["agent"] = a.s("agent") }
+            if !a.s("link").isEmpty { body["link"] = a.s("link") }
+            if Day.date(a.s("deadline")) != nil { body["deadline"] = a.s("deadline") }
+            do { let id = try await p.things.create(body); _ = await p.refreshTodos(); return .done("Added \(a.s("title")) to Things (id \(id))\(a.s("agent").isEmpty ? "" : " for \(a.s("agent"))").") }
             catch { return .fail("Things didn't take it: \(error)") }
+        },
+        WrenTool(name: "task_progress", summary: "How an agent's to-do in Things 4 is going, so the owner can follow it there: start (it's being worked on), ask (a question the owner answers in the task's thread; it shows as waiting on them), note (an update), or finish (done, with a one-line result; review true leaves it open as \"ready for your review\").",
+                 args: [("id", "the to-do's id"), ("step", "start, ask, note or finish"), ("text?", "the question, update or result"), ("review?", "true to leave it open for the owner to check")], effect: .write) { _, a in
+            let id = a.s("id"), text = a.s("text")
+            guard !id.isEmpty else { return .fail("Say which to-do (its id).") }
+            let c = ThingsClient()
+            do {
+                switch a.s("step").lowercased() {
+                case "start": try await c.request("POST", "tasks/\(id)/start", body: [:] as [String: Any]); return .done("Started it in Things.")
+                case "ask":
+                    guard !text.isEmpty else { return .fail("Say the question.") }
+                    try await c.request("POST", "tasks/\(id)/comments", body: ["text": text, "kind": "question"]); return .done("Asked in Things; it's waiting on the owner.")
+                case "note":
+                    guard !text.isEmpty else { return .fail("Say the update.") }
+                    try await c.request("POST", "tasks/\(id)/comments", body: ["text": text, "kind": "update"]); return .done("Noted on the to-do.")
+                case "finish":
+                    var body: [String: Any] = ["summary": text.isEmpty ? "Done." : text]
+                    if a.s("review").lowercased() == "true" { body["review"] = true }
+                    try await c.request("POST", "tasks/\(id)/finish", body: body); return .done(body["review"] != nil ? "Ready for the owner's review in Things." : "Finished in Things.")
+                default: return .fail("step is start, ask, note or finish.")
+                }
+            } catch { return .fail("Things didn't take it: \(error)") }
         },
         WrenTool(name: "add_event", summary: "Put an event on the user's calendar. Put links, meeting IDs and passcodes in notes.",
                  args: [("title", "the event"), ("day", "today, tomorrow, a weekday or YYYY-MM-DD"), ("start", "HH:MM"), ("end?", "HH:MM, an hour after start if not said"),
