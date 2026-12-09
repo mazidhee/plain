@@ -908,7 +908,7 @@ enum WrenTools {
             case .ok(let plan): return await MailSend.send(plan)
             }
         },
-        WrenTool(name: "save_brief", summary: "Save today's brief for the Today page (only Plain's own page; nothing is sent). brief is JSON: {\"summary\": one warm sentence about the day, \"focus\": [{\"title\", \"why\", \"ask\": what to tell the assistant to start it}] (1-3, the things that matter most), \"needsYou\": [{\"from\", \"what\", \"source\": mail|whatsapp|teams|school}], \"comingUp\": [{\"when\": YYYY-MM-DD, \"what\"}] (next 14 days), \"note\"?: anything else}.",
+        WrenTool(name: "save_brief", summary: "Save today's brief for the Today page and Things 4's Home and Brief page (nothing is sent to anyone). brief is JSON: {\"summary\": one warm sentence about the day, \"focus\": [{\"title\", \"why\", \"ask\": what to tell the assistant to start it}] (1-3, the things that matter most), \"needsYou\": [{\"from\", \"what\", \"source\": mail|whatsapp|teams|school}], \"comingUp\": [{\"when\": YYYY-MM-DD, \"what\"}] (next 14 days), \"note\"?: anything else}.",
                  args: [("brief", "the JSON"), ("day?", "YYYY-MM-DD, default today")]) { _, a in
             let raw = a.raw["brief"]
             let obj: Any? = (raw as? [String: Any]) ?? (raw as? String).flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) }
@@ -920,7 +920,8 @@ enum WrenTools {
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             guard let d = try? JSONSerialization.data(withJSONObject: brief, options: [.prettyPrinted]) else { return .fail("Couldn't save the brief.") }
             try? d.write(to: dir.appendingPathComponent("\(day).json"), options: .atomic)
-            return .read("Saved the brief for \(day). It's on the Today page.")
+            let shown = await BriefToThings.send(brief, day: day)
+            return .read("Saved the brief for \(day). It's on the Today page\(shown ? " and on Home in Things 4" : "")." )
         },
         WrenTool(name: "code_handoff", summary: "Hand work to Claude Code in the background, on the user's own Claude login and Claude Code permission settings: continue one of their sessions (by id, title or project; if it's open in their terminal right now this works on a copy so nothing collides), or start a new session in a folder (made if missing). Returns a job id; the result arrives later (code_jobs). Only after the user said yes to this exact hand-off.",
                  args: [("instruction", "what Claude Code should do, complete and standalone"), ("session?", "the session to continue: id, title or project"), ("folder?", "for a new session: the folder, e.g. ~/Documents/code/new-thing"), ("title?", "a short name for the job")],

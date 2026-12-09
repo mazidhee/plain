@@ -20,5 +20,11 @@ extension SelfTest {
         check(CodeSessions.target("/r/x", in: [stale]) == nil, "code: only a shell there means open a new tab")
         check(CodeSessions.target("/r/y/", in: [busy])?.state == "working", "code: a working session is the target to queue for")
         check(CodeSessions.quote("it's done") == "'it'\"'\"'s done'", "code: the instruction is one shell word")
+
+        // The morning brief as Things 4 shows it.
+        let md = BriefToThings.markdown(["summary": "A light Thursday.", "focus": [["title": "ECN 451 revision", "why": "exam in 5 weeks"]],
+                                         "needsYou": [["from": "Kehinde", "what": "PR comments", "source": "teams"]], "comingUp": [["when": "2031-03-14", "what": "FYB form"]]])
+        check(md.hasPrefix("A light Thursday.") && md.contains("## What matters today\n\n- **ECN 451 revision**: exam in 5 weeks"), "brief: summary first, then what matters", md)
+        check(md.contains("- Kehinde: PR comments (teams)") && md.contains("## Coming up") && md.contains("FYB form"), "brief: who's waiting and what's coming up")
     }
 }
