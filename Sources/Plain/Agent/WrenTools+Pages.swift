@@ -50,5 +50,16 @@ extension WrenTools {
                 return .done("Made the page \(a.s("title")) in Things 4 (id \(made?["id"] as? String ?? "?")).")
             } catch { return .fail("Things 4 didn't take it: \(error)") }
         },
+        WrenTool(name: "project_update", summary: "Keep a project's home in Things 4 current: it's the agents' shared workspace, so call it every time you work on a project. standing is where it stands in two to four sentences: what's done, where you stopped, what's blocked and on what, and what you need from the owner. Things 4 shows it with your face and the time. Never invent progress.",
+                 args: [("project", "the project id or title"), ("standing", "where it stands now"), ("agent?", "who you are: Dee, Work, School or Career")], effect: .write) { _, a in
+            guard !a.s("project").isEmpty, !a.s("standing").isEmpty else { return .fail("Give project and standing.") }
+            let ref = a.s("project").addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? a.s("project")
+            var body: [String: Any] = ["standing": a.s("standing")]
+            if !a.s("agent").isEmpty { body["agent"] = a.s("agent") }
+            do {
+                try await ThingsClient().request("PATCH", "projects/\(ref)/home", body: body)
+                return .done("Updated where \(a.s("project")) stands in Things 4.")
+            } catch { return .fail("Things 4 didn't take it: \(error)") }
+        },
     ]
 }
