@@ -110,7 +110,17 @@ enum CodeSessions {
     }
     static func open(repo: String, text: String, name: String?) -> Outcome {
         let esc = ArdiaBrowser.esc
-        let line = "claude" + (name.map { " -n " + quote($0) } ?? "") + " " + quote(text)
+        // The instruction goes in a file and the typed line only reads it: a terminal cuts a typed line
+        // off at 1,024 characters (MAX_CANON), which left long briefs as an unfinished quote at the prompt.
+        let dir = PlainPaths.file("handoffs")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let brief = dir.appendingPathComponent("brief-\(Int(Date().timeIntervalSince1970))-\(UUID().uuidString.prefix(6)).md")
+        let line: String
+        if (try? text.write(to: brief, atomically: true, encoding: .utf8)) != nil {
+            line = "claude" + (name.map { " -n " + quote($0) } ?? "") + " \"$(cat " + quote(brief.path) + ")\""
+        } else {
+            line = "claude" + (name.map { " -n " + quote($0) } ?? "") + " " + quote(text)
+        }
         let r = ArdiaBrowser.script("""
         tell application "Ghostty"
             set cfg to new surface configuration

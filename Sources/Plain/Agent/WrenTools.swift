@@ -342,8 +342,21 @@ enum WrenTools {
             if ["today", "tomorrow", "evening", "anytime", "someday"].contains(a.s("when").lowercased()) { body["when"] = a.s("when").lowercased() }
             if !a.s("agent").isEmpty { body["agent"] = a.s("agent") }
             if !a.s("link").isEmpty { body["link"] = a.s("link") }
-            if Day.date(a.s("deadline")) != nil { body["deadline"] = a.s("deadline") }
-            do { let id = try await p.things.create(body); _ = await p.refreshTodos(); return .done("Added \(a.s("title")) to Things (id \(id))\(a.s("agent").isEmpty ? "" : " for \(a.s("agent"))").") }
+            // The due date, however it came ("deadline", "due", an ISO time): never silently dropped.
+            let rawDue = ["deadline", "due", "due_date", "dueDate"].map { a.s($0) }.first { !$0.isEmpty } ?? ""
+            var note = ""
+            if !rawDue.isEmpty {
+                let day = String(rawDue.prefix(10))
+                if Day.date(day) != nil { body["deadline"] = day } else { note = " It has no due date: \"\(rawDue)\" isn't a YYYY-MM-DD date, so tell the owner or add it again with one." }
+            }
+            // A date in when (YYYY-MM-DD) schedules it for that day instead of the inbox.
+            if body["when"] == nil, Day.date(String(a.s("when").prefix(10))) != nil { body["when"] = String(a.s("when").prefix(10)) }
+            do {
+                let id = try await p.things.create(body); _ = await p.refreshTodos()
+                let due = (body["deadline"] as? String).map { ", due \($0)" } ?? ""
+                let place = (body["when"] as? String).map { " for \($0)" } ?? " in the Inbox"
+                return .done("Added \(a.s("title")) to Things\(place)\(due) (id \(id))\(a.s("agent").isEmpty ? "" : " for \(a.s("agent"))").\(note)")
+            }
             catch { return .fail("Things didn't take it: \(error)") }
         },
         WrenTool(name: "task_progress", summary: "How an agent's to-do in Things 4 is going, so the owner can follow it there: start (it's being worked on), ask (a question the owner answers in the task's thread; it shows as waiting on them), note (an update), or finish (done, with a one-line result; review true leaves it open as \"ready for your review\").",
@@ -1146,7 +1159,7 @@ enum WrenTools {
             _ = PlainDB.shared.upsertFact(text: line, kind: kind, scope: scope, source: "chat")
             return .done("Remembered: \(line)")
         },
-    ] + planning + replanning + classNews + Health.tools + EngineJobs.tools + harnessCoreTools + planning3Tools + horizonTools + codeTools + pageTools + meetingTools
+    ] + planning + replanning + classNews + Health.tools + EngineJobs.tools + harnessCoreTools + planning3Tools + horizonTools + codeTools + pageTools + databaseTools + meetingTools
 
     // MARK: Planning 3.0 & Proactivity 4.0 Tools
 
