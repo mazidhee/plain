@@ -936,7 +936,7 @@ enum WrenTools {
             case .ok(let plan): return await MailSend.send(plan)
             }
         },
-        WrenTool(name: "save_brief", summary: "Save today's brief for the Today page and Things 4's Home and Brief page (nothing is sent to anyone). brief is JSON: {\"summary\": one warm sentence about the day, \"focus\": [{\"title\", \"why\", \"ask\": what to tell the assistant to start it}] (1-3, the things that matter most), \"needsYou\": [{\"from\", \"what\", \"source\": mail|whatsapp|teams|school}], \"comingUp\": [{\"when\": YYYY-MM-DD, \"what\"}] (next 14 days), \"note\"?: anything else}.",
+        WrenTool(name: "save_brief", summary: "Save today's brief for the Today page and Things 4's Home and Brief page (nothing is sent to anyone). brief is JSON: {\"summary\": one warm sentence about the day, \"focus\": [{\"title\", \"why\", \"ask\": what to tell the assistant to start it}] (1-3, the things that matter most), \"needsYou\": [{\"from\", \"what\", \"source\": mail|whatsapp|teams|school}], \"comingUp\": [{\"when\": YYYY-MM-DD, \"what\"}] (next 14 days), \"note\"?: anything else, \"letter\": Dee's short letter for Home in Things 4: one or two short paragraphs in plain words, the one thing to sort out today and what's coming up in a sentence; no lists, no headings, nothing invented}.",
                  args: [("brief", "the JSON"), ("day?", "YYYY-MM-DD, default today")]) { _, a in
             let raw = a.raw["brief"]
             let obj: Any? = (raw as? [String: Any]) ?? (raw as? String).flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) }
@@ -1052,6 +1052,29 @@ enum WrenTools {
             guard let d = try? JSONSerialization.data(withJSONObject: recap, options: [.prettyPrinted]) else { return .fail("Couldn't save the recap.") }
             try? d.write(to: dir.appendingPathComponent("\(week).json"), options: .atomic)
             return .read("Saved the recap for the week of \(week). It's on the Recap page.")
+        },
+        WrenTool(name: "save_review", summary: "Save the weekly brief (Fridays) or the monthly brief (the 1st) to Things 4's Briefs page (nothing is sent to anyone). review is JSON: {\"letter\": the week or month in one or two short paragraphs, honest about what slipped, \"stats\": [{\"value\": \"34 / 41\", \"label\": \"to-dos done\", \"change\"?: \"+6\" or \"−3.5h\" against the last period}] (at most 4, each from a read: Things done, focused time, Tide study, Tide streak), \"sections\": [{\"name\": Rank|School|Personal|Career, \"minutes\"}] (time by section, only from logged focus, Tide and the calendar), \"feedback\": [{\"agent\": Dee|Work|School|Career, \"text\": that agent's honest note on its area, with facts}], \"next\"?: only the owner's own words about what matters next, never a guess}. Leave out any number you didn't read.",
+                 args: [("kind", "weekly or monthly"), ("review", "the JSON"), ("period?", "weekly: YYYY-Www (default this week); monthly: YYYY-MM (default this month)")], effect: .write) { _, a in
+            let kind = a.s("kind").lowercased()
+            guard kind == "weekly" || kind == "monthly" else { return .fail("kind is weekly or monthly.") }
+            let raw = a.raw["review"]
+            let obj: Any? = (raw as? [String: Any]) ?? (raw as? String).flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) }
+            guard var review = obj as? [String: Any], let letter = review["letter"] as? String, !letter.isEmpty else { return .fail("review must be JSON with at least a letter.") }
+            let cal = Calendar(identifier: .iso8601), now = Date()
+            let period = !a.s("period").isEmpty ? a.s("period") : kind == "weekly"
+                ? String(format: "%04d-W%02d", cal.component(.yearForWeekOfYear, from: now), cal.component(.weekOfYear, from: now))
+                : String(Day.key(now).prefix(7))
+            let pattern = kind == "weekly" ? #"^\d{4}-W\d{2}$"# : #"^\d{4}-\d{2}$"#
+            guard period.range(of: pattern, options: .regularExpression) != nil else { return .fail("period is \(kind == "weekly" ? "YYYY-Www" : "YYYY-MM").") }
+            review["kind"] = kind; review["period"] = period
+            review["madeAt"] = ISO8601DateFormatter().string(from: now)
+            let dir = PlainPaths.directory.appendingPathComponent("reviews", isDirectory: true)
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            if let d = try? JSONSerialization.data(withJSONObject: review, options: [.prettyPrinted]) {
+                try? d.write(to: dir.appendingPathComponent("\(kind)-\(period).json"), options: .atomic)
+            }
+            let shown = await BriefToThings.sendReview(kind: kind, period: period, review: review)
+            return .read("Saved the \(kind) brief for \(period)\(shown ? "; it's under Briefs in Things 4" : ", but Things 4 didn't take it (closed or older); it's kept on the Mac").")
         },
         WrenTool(name: "todo_update", summary: "Update one Things 4 to-do you're working on: append a progress line (shown to the user as Plain's progress), set its status, add checklist steps, log time spent, or complete it. Use the Things 4 id.",
                  args: [("id", "the Things 4 id"), ("progress?", "one short line about what just happened"), ("state?", "backlog, todo, in-progress, waiting or done"), ("steps?", "checklist steps to add, one per line"), ("minutes?", "time you spent on it"), ("complete?", "true when it's done")],
