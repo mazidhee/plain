@@ -58,12 +58,16 @@ extension WrenTools {
         WrenTool(name: "meetings", summary: "The owner's recent meetings recorded in Wispr Flow on this Mac: title, when, length, who was there, whether Wispr Flow summarised it, and its id. Reads only.",
                  args: [("days?", "how far back, default 14"), ("query?", "words in the title")]) { _, a in
             guard FileManager.default.fileExists(atPath: WisprMeetings.db) else { return .fail("Wispr Flow isn't on this Mac (no flow.sqlite).") }
-            let list = WisprMeetings.list(days: a.int("days") ?? 14, query: a.s("query"))
-            guard !list.isEmpty else { return .read("No Wispr Flow meetings in that time.", step: "Looked at your meetings") }
+            let all = WisprMeetings.list(days: a.int("days") ?? 14, query: a.s("query"))
+            // A private topic (BofA by default) hides only its own meetings, not the whole list.
+            let list = all.filter { !PrivateTopics.hides("\($0.title) \($0.participants) \($0.summary)") }
+            let hidden = all.count - list.count
+            guard !list.isEmpty else { return .read(hidden > 0 ? "\(hidden) meeting\(hidden == 1 ? "" : "s") in that time \(hidden == 1 ? "is" : "are") on a private topic, so left out." : "No Wispr Flow meetings in that time.", step: "Looked at your meetings") }
             let lines = list.map { m in
                 "\(m.title) · \(String(m.created.prefix(16))) · \(m.minutes) min\(m.participants.isEmpty ? "" : " · \(m.participants)")\(m.summary.isEmpty ? "" : " · summarised") · id \(m.id)"
             }
-            return .read(lines.joined(separator: "\n"), step: "Looked at \(list.count) meetings in Wispr Flow")
+            let note = hidden > 0 ? "\n(\(hidden) more on a private topic, left out.)" : ""
+            return .read(lines.joined(separator: "\n") + note, step: "Looked at \(list.count) meetings in Wispr Flow")
         },
         WrenTool(name: "meeting_read", summary: "Read one Wispr Flow meeting: its title, when, who, Wispr Flow's summary and the transcript (\"[mm:ss] Speaker: words\"). Give a Wispr Flow link, the meeting id or its title. Use it before writing a meeting brief; quote and time-stamp what you take from it. Reads only.",
                  args: [("meeting", "a Wispr Flow link, the meeting id or its title"), ("transcript?", "false for the summary only")]) { _, a in
